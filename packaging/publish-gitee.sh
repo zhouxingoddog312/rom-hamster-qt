@@ -40,7 +40,13 @@ fail() {
 }
 
 json_field() {
-    python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"
+    # Gitee 在 Release 不存在时可能返回 HTTP 200 + null，这里统一按空处理。
+    python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = None
+print("" if not isinstance(d, dict) else d.get(sys.argv[1], ""))' "$1"
 }
 
 [ -d "$dist" ] || fail "dist/ 不存在，先跑打包脚本"
@@ -81,16 +87,26 @@ code=$(curl -sS -o "$tmp/rel.json" -w '%{http_code}' \
     --get "$api/releases/tags/$tag" --data-urlencode "access_token=$token") ||
     fail "无法访问 Gitee API"
 case "$code" in
-200)
+200 | 404) ;;
+*)
+    cp "$tmp/rel.json" "$tmp/body"
+    fail "查询 Gitee Release 失败（HTTP $code）"
+    ;;
+esac
+
+rid=""
+if [ "$code" = 200 ]; then
     rid=$(json_field id <"$tmp/rel.json")
+fi
+
+if [ -n "$rid" ]; then
     echo "    已存在，复用 release id=$rid"
     # 说明文字随提交历史更新；失败不影响上传，仅提示。
     ucode=$(curl -sS -o "$tmp/rel-update.json" -w '%{http_code}' -X PATCH "$api/releases/$rid" \
         -d "access_token=$token" --data-urlencode "name=$tag" \
         --data-urlencode "body@$body_file") || ucode=000
     [ "$ucode" = 200 ] || echo "    注意：更新发布说明失败（HTTP $ucode），继续上传资产" >&2
-    ;;
-404)
+else
     echo "    不存在，创建"
     ccode=$(curl -sS -o "$tmp/rel.json" -w '%{http_code}' -X POST "$api/releases" \
         -d "access_token=$token" --data-urlencode "tag_name=$tag" \
@@ -101,12 +117,7 @@ case "$code" in
     *) cp "$tmp/rel.json" "$tmp/body"; fail "创建 Gitee Release 失败（HTTP $ccode）" ;;
     esac
     [ -n "$rid" ] || fail "创建 Gitee Release 后没有拿到 id"
-    ;;
-*)
-    cp "$tmp/rel.json" "$tmp/body"
-    fail "查询 Gitee Release 失败（HTTP $code）"
-    ;;
-esac
+fi
 
 echo "==> 读取已有附件"
 xcode=$(curl -sS -o "$tmp/attach.json" -w '%{http_code}' \
@@ -116,6 +127,8 @@ xcode=$(curl -sS -o "$tmp/attach.json" -w '%{http_code}' \
 python3 - "$tmp/attach.json" <<'PY' >"$tmp/existing.txt"
 import json, sys
 data = json.load(open(sys.argv[1]))
+if not isinstance(data, list):
+    data = []
 for item in data:
     print("%s\t%s" % (item.get("id"), item.get("name")))
 PY
@@ -164,6 +177,8 @@ final=$(curl -sS --get "$api/releases/$rid/attach_files" \
 printf '%s' "$final" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
+if not isinstance(data, list):
+    data = []
 names = sorted(item.get("name") for item in data)
 expected = sorted(line.strip() for line in open(sys.argv[2]) if line.strip())
 print("    Gitee Release %s 共 %d 个附件：" % (sys.argv[1], len(names)))
