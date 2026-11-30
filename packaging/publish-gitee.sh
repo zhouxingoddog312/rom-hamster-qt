@@ -130,14 +130,14 @@ data = json.load(open(sys.argv[1]))
 if not isinstance(data, list):
     data = []
 for item in data:
-    print("%s\t%s" % (item.get("id"), item.get("name")))
+    print("%s\t%s\t%s" % (item.get("id"), item.get("name"), item.get("size", "")))
 PY
 
 printf '%s\n' "$assets" | sed '/^$/d' | sort -u >"$tmp/expected.txt"
 
 # 自愈：删除任何不在本次发布清单里的旧附件（例如历史误传的调试日志）。
 echo "==> 清理非本次发布清单的附件"
-while IFS="$(printf '\t')" read -r fid fname; do
+while IFS="$(printf '\t')" read -r fid fname _fsize; do
     [ -n "$fid" ] || continue
     grep -qxF "$fname" "$tmp/expected.txt" && continue
     echo "    删除 $fname（id=$fid，不在本次发布清单内）"
@@ -151,6 +151,13 @@ echo "==> 上传资产"
 printf '%s\n' "$assets" | while IFS= read -r name; do
     [ -n "$name" ] || continue
     fid=$(awk -F '\t' -v n="$name" '$2 == n {print $1; exit}' "$tmp/existing.txt")
+    fsize=$(awk -F '\t' -v n="$name" '$2 == n {print $3; exit}' "$tmp/existing.txt")
+    local_size=$(wc -c <"$dist/$name" | tr -d ' ')
+    # 重跑时同名同大小直接复用，避免再次上传大文件。
+    if [ -n "$fsize" ] && [ "$fsize" = "$local_size" ]; then
+        echo "    跳过 $name（已存在且大小一致，$local_size 字节）"
+        continue
+    fi
     if [ -n "$fid" ]; then
         echo "    替换 $name（删除旧附件 id=$fid）"
         dcode=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
@@ -158,8 +165,11 @@ printf '%s\n' "$assets" | while IFS= read -r name; do
         [ "$dcode" = 204 ] || [ "$dcode" = 200 ] ||
             echo "    注意：删除旧附件失败（HTTP $dcode），继续尝试上传" >&2
     fi
-    echo "    上传 $name"
+    echo "    上传 $name（$local_size 字节）"
+    # 关闭 Expect: 100-continue，否则大文件在部分网关下会一直挂起。
     upcode=$(curl -sS -o "$tmp/up.json" -w '%{http_code}' -X POST \
+        -H 'Expect:' --connect-timeout 30 --max-time 1800 \
+        --retry 3 --retry-delay 5 --retry-all-errors \
         "$api/releases/$rid/attach_files?access_token=$token" \
         -F "file=@$dist/$name") || upcode=000
     case "$upcode" in
