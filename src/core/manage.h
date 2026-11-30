@@ -23,6 +23,40 @@ RhErr rh_manage_update(RhStore *store, const RhGame *game);
 RhErr rh_manage_delete(RhStore *store, const char *id,
                        const char *library_root, gboolean delete_files);
 
+/* ---------------------------------------------------------------------------
+ * 单文件管理：定向补入 / 替换 / 重命名。
+ * kind 为 NULL 表示 ROM，否则为媒体类型（covers/screenshots/...）。
+ * filename 是相对游戏目录的记录名（媒体含 "covers/" 等前缀）。
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    gchar   *target_path;   /* 落盘后的绝对路径 */
+    gint64   size;          /* 新文件大小 */
+    gboolean replaced;      /* 目标位置原有文件被替换 */
+    gboolean hash_changed;  /* 新文件 SHA1 与原记录不同（允许，但提示） */
+} RhManageFileResult;
+
+/* 清理调用方分配的结果结构体（只释放内部字符串）。 */
+void rh_manage_file_result_clear(RhManageFileResult *result);
+
+/*
+ * 把 source_path 的内容写入指定记录对应的位置，并回写大小与哈希。
+ * 只校验源文件是普通文件且扩展名与记录一致（类型检查），不重新扫描库。
+ * 目标已存在且 replace 为 FALSE 时返回 RH_ERR_EXISTS；
+ * 调用方若希望旧文件进回收站，应在调用前自行移走。
+ */
+RhErr rh_manage_install_file(RhStore *store, const char *library_root,
+                             const char *game_id, const char *kind,
+                             const char *filename, const char *source_path,
+                             gboolean replace, RhManageFileResult *out);
+
+/*
+ * 重命名单个文件：磁盘改名 + 库记录更新。new_name 只接受不含路径分隔符的
+ * 基本文件名，且扩展名必须与原名一致；媒体的目录前缀保持不变。
+ */
+RhErr rh_manage_rename_file(RhStore *store, const char *library_root,
+                            const char *game_id, const char *kind,
+                            const char *old_name, const char *new_name);
+
 /*
  * 按现有 disc_no 排序后重排为 1..n（disc_no=0 的不参与），
  * 两个以上不同碟号则把 is_multi_disc 置 1。
@@ -43,7 +77,8 @@ GPtrArray *rh_manage_stats_by_platform(RhStore *store, RhErr *out_err);
 typedef enum {
     RH_INTEGRITY_MISSING_DIR = 1,
     RH_INTEGRITY_MISSING_ROM = 2,
-    RH_INTEGRITY_SIZE_MISMATCH = 3
+    RH_INTEGRITY_SIZE_MISMATCH = 3,
+    RH_INTEGRITY_MISSING_MEDIA = 4
 } RhIntegrityKind;
 
 typedef struct {
@@ -58,6 +93,7 @@ typedef struct {
     GPtrArray *issues;       /* RhIntegrityIssue* */
     gint64     games_checked;
     gint64     roms_checked;
+    gint64     media_checked;
 } RhIntegrityReport;
 
 RhIntegrityReport *rh_integrity_report_new(void);

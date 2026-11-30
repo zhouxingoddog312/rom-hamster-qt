@@ -14,6 +14,7 @@ const char *rh_err_str(RhErr err)
     case RH_ERR_ENCRYPTED:      return "archive is encrypted";
     case RH_ERR_NOT_FOUND:      return "not found";
     case RH_ERR_CANCELLED:      return "cancelled";
+    case RH_ERR_EXISTS:         return "already exists";
     }
     return "unknown error";
 }

@@ -358,6 +358,112 @@
         <source>(No description)</source>
         <translation>（无说明）</translation>
     </message>
+    <message>
+        <source>Status</source>
+        <translation>状态</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>正常</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation>缺失</translation>
+    </message>
+    <message>
+        <source>Missing (click to import)</source>
+        <translation>缺失（点击补入）</translation>
+    </message>
+    <message>
+        <source>Size mismatch</source>
+        <translation>大小不符</translation>
+    </message>
+    <message>
+        <source>Import / Replace…</source>
+        <translation>补入 / 替换…</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>重命名…</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>删除…</translation>
+    </message>
+    <message>
+        <source>Import Missing File</source>
+        <translation>补入缺失文件</translation>
+    </message>
+    <message>
+        <source>Replace File</source>
+        <translation>替换文件</translation>
+    </message>
+    <message>
+        <source>Expected file type (*.%1)</source>
+        <translation>需要的文件类型（*.%1）</translation>
+    </message>
+    <message>
+        <source>The existing file will be moved to the Recycle Bin / Trash:
+%1</source>
+        <translation>原有文件将移到回收站：
+%1</translation>
+    </message>
+    <message>
+        <source>Replace Failed</source>
+        <translation>替换失败</translation>
+    </message>
+    <message>
+        <source>Unable to move the old file to the Recycle Bin / Trash.</source>
+        <translation>无法把旧文件移到回收站。</translation>
+    </message>
+    <message>
+        <source>Import Failed</source>
+        <translation>导入失败</translation>
+    </message>
+    <message>
+        <source>File Imported</source>
+        <translation>文件已导入</translation>
+    </message>
+    <message>
+        <source>The new file's hash differs from the previous record; size and hashes have been updated.</source>
+        <translation>新文件的哈希与原记录不同；大小与哈希已更新。</translation>
+    </message>
+    <message>
+        <source>Rename File</source>
+        <translation>重命名文件</translation>
+    </message>
+    <message>
+        <source>New filename (the extension must stay the same):</source>
+        <translation>新文件名（扩展名必须保持不变）：</translation>
+    </message>
+    <message>
+        <source>Rename Failed</source>
+        <translation>重命名失败</translation>
+    </message>
+    <message>
+        <source>A file with that name already exists.</source>
+        <translation>已存在同名文件。</translation>
+    </message>
+    <message>
+        <source>Invalid name, or the extension differs from the original.</source>
+        <translation>文件名非法，或扩展名与原文件不一致。</translation>
+    </message>
+    <message>
+        <source>Delete File</source>
+        <translation>删除文件</translation>
+    </message>
+    <message>
+        <source>%1 will be moved to the Recycle Bin / Trash and removed from the library.</source>
+        <translation>%1 将移到回收站并从库中移除。</translation>
+    </message>
+    <message>
+        <source>Delete Failed</source>
+        <translation>删除失败</translation>
+    </message>
+    <message>
+        <source>Unable to move the file to the Recycle Bin / Trash.</source>
+        <translation>无法把文件移到回收站。</translation>
+    </message>
 </context>
 <context>
     <name>GameTableModel</name>

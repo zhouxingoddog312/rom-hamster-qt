@@ -17,6 +17,7 @@ extern "C" {
 #include "detail.h"
 #include "export.h"
 #include "import.h"
+#include "manage.h"
 #include "platform.h"
 #include "query.h"
 #include "rh-ctx.h"

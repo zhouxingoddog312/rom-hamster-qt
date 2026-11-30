@@ -87,6 +87,15 @@ RhErr store_game_delete(RhStore *store, const char *id);
 /* 删除单个 ROM/媒体行（kind 为 NULL 表示 ROM），空游戏一并清理。 */
 RhErr store_delete_file_row(RhStore *store, const char *dir_path,
                             const char *filename, const char *kind);
+/* 重命名单个 ROM/媒体行；重名返回 RH_ERR_EXISTS，原行不存在返回 RH_ERR_NOT_FOUND。 */
+RhErr store_rename_file_row(RhStore *store, const char *game_id,
+                            const char *kind, const char *old_name,
+                            const char *new_name);
+/* 替换 ROM 内容后回写大小与三种哈希，并清空 canon_sha1（待 dedup 重算）。 */
+RhErr store_rom_replace_hashes(RhStore *store, const char *game_id,
+                               const char *filename, gint64 size,
+                               const char *crc32, const char *md5,
+                               const char *sha1);
 gboolean store_game_id_exists(RhStore *store, const char *id, RhErr *out_err);
 
 RhGame    *store_game_get(RhStore *store, const char *id, RhErr *out_err);

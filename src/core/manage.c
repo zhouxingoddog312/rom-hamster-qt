@@ -1,7 +1,10 @@
 #include "manage.h"
 
 #include <glib/gstdio.h>
+#include <stdio.h>
 #include <string.h>
+
+#include "rh-hash.h"
 
 static gboolean path_is_relative_safe(const char *path)
 {
@@ -82,6 +85,264 @@ RhErr rh_manage_delete(RhStore *store, const char *id,
         err = remove_tree(dir);
 
     g_free(dir);
+    return err;
+}
+
+void rh_manage_file_result_clear(RhManageFileResult *result)
+{
+    if (result == NULL)
+        return;
+    g_free(result->target_path);
+    result->target_path = NULL;
+}
+
+static const char *file_extension(const char *name)
+{
+    const char *base = strrchr(name, '/');
+    base = base != NULL ? base + 1 : name;
+    const char *dot = strrchr(base, '.');
+    return dot != NULL ? dot : "";
+}
+
+static gboolean extension_matches(const char *a, const char *b)
+{
+    const char *ea = file_extension(a);
+    const char *eb = file_extension(b);
+    return ea[0] != '\0' && eb[0] != '\0' && g_ascii_strcasecmp(ea, eb) == 0;
+}
+
+/* 流式复制；g_fopen 在 Windows 上走宽字符，不经 ANSI。 */
+static RhErr copy_file_stream(const char *src, const char *dst)
+{
+    FILE *in = g_fopen(src, "rb");
+    if (in == NULL)
+        return RH_ERR_IO;
+    FILE *out = g_fopen(dst, "wb");
+    if (out == NULL) {
+        fclose(in);
+        return RH_ERR_IO;
+    }
+
+    RhErr err = RH_OK;
+    char buf[256 * 1024];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            err = RH_ERR_IO;
+            break;
+        }
+    }
+    if (ferror(in))
+        err = RH_ERR_IO;
+    if (fclose(out) != 0)
+        err = RH_ERR_IO;
+    fclose(in);
+    if (err != RH_OK)
+        g_remove(dst);
+    return err;
+}
+
+/* 找到指定记录，返回其旧 SHA1（无记录返回 NULL 且 *found 为 FALSE）。 */
+static gchar *find_old_sha1(RhStore *store, const char *game_id,
+                            const char *kind, const char *filename,
+                            gboolean *found, RhErr *out_err)
+{
+    *found = FALSE;
+    *out_err = RH_OK;
+    gchar *sha1 = NULL;
+
+    if (kind == NULL) {
+        GPtrArray *roms = store_roms_for_game(store, game_id, out_err);
+        if (*out_err != RH_OK) {
+            g_ptr_array_unref(roms);
+            return NULL;
+        }
+        for (guint i = 0; i < roms->len; i++) {
+            RhRomFile *rom = g_ptr_array_index(roms, i);
+            if (g_strcmp0(rom->filename, filename) == 0) {
+                *found = TRUE;
+                sha1 = g_strdup(rom->sha1);
+                break;
+            }
+        }
+        g_ptr_array_unref(roms);
+    } else {
+        GPtrArray *media = store_media_for_game(store, game_id, kind, out_err);
+        if (*out_err != RH_OK) {
+            g_ptr_array_unref(media);
+            return NULL;
+        }
+        for (guint i = 0; i < media->len; i++) {
+            RhMediaFile *item = g_ptr_array_index(media, i);
+            if (g_strcmp0(item->filename, filename) == 0) {
+                *found = TRUE;
+                sha1 = g_strdup(item->sha1);
+                break;
+            }
+        }
+        g_ptr_array_unref(media);
+    }
+    return sha1;
+}
+
+RhErr rh_manage_install_file(RhStore *store, const char *library_root,
+                             const char *game_id, const char *kind,
+                             const char *filename, const char *source_path,
+                             gboolean replace, RhManageFileResult *out)
+{
+    if (store == NULL || library_root == NULL || game_id == NULL ||
+        filename == NULL || source_path == NULL)
+        return RH_ERR_INVALID;
+    if (kind != NULL && !rh_media_kind_valid(kind))
+        return RH_ERR_INVALID;
+
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get(store, game_id, &err);
+    if (err != RH_OK)
+        return err;
+    if (game == NULL)
+        return RH_ERR_NOT_FOUND;
+    if (!path_is_relative_safe(game->dir_path)) {
+        rh_game_free(game);
+        return RH_ERR_INVALID;
+    }
+
+    gboolean found = FALSE;
+    gchar *old_sha1 = find_old_sha1(store, game_id, kind, filename, &found, &err);
+    if (err != RH_OK || !found) {
+        g_free(old_sha1);
+        rh_game_free(game);
+        return err != RH_OK ? err : RH_ERR_NOT_FOUND;
+    }
+
+    /* 类型检查：源必须是普通文件，且扩展名与该槽位一致。 */
+    if (!g_file_test(source_path, G_FILE_TEST_IS_REGULAR) ||
+        !extension_matches(source_path, filename)) {
+        g_free(old_sha1);
+        rh_game_free(game);
+        return RH_ERR_INVALID;
+    }
+
+    gchar *target = g_build_filename(library_root, game->dir_path, filename, NULL);
+    gboolean exists = g_file_test(target, G_FILE_TEST_EXISTS);
+    if (exists && !replace) {
+        g_free(old_sha1);
+        rh_game_free(game);
+        g_free(target);
+        return RH_ERR_EXISTS;
+    }
+
+    gchar *parent = g_path_get_dirname(target);
+    if (g_mkdir_with_parents(parent, 0755) != 0)
+        err = RH_ERR_IO;
+    g_free(parent);
+
+    gchar *tmp = g_strdup_printf("%s.rh-tmp-%u", target, g_random_int());
+    if (err == RH_OK)
+        err = copy_file_stream(source_path, tmp);
+
+    RhHashResult hash;
+    rh_hash_result_clear(&hash);
+    if (err == RH_OK)
+        err = rh_hash_file(tmp, NULL, &hash);
+
+    if (err == RH_OK && exists && g_remove(target) != 0)
+        err = RH_ERR_IO;
+    if (err == RH_OK && g_rename(tmp, target) != 0)
+        err = RH_ERR_IO;
+    if (err != RH_OK)
+        g_remove(tmp);
+
+    if (err == RH_OK) {
+        gchar crc[9];
+        g_snprintf(crc, sizeof crc, "%08x", hash.crc32);
+        if (kind == NULL) {
+            err = store_rom_replace_hashes(store, game_id, filename,
+                                           (gint64)hash.size, crc,
+                                           hash.md5, hash.sha1);
+        } else {
+            err = store_media_set_hash(store, game_id, kind, filename,
+                                       (gint64)hash.size, crc, hash.sha1);
+        }
+    }
+
+    if (err == RH_OK && out != NULL) {
+        out->target_path = g_strdup(target);
+        out->size = (gint64)hash.size;
+        out->replaced = exists;
+        out->hash_changed = old_sha1 != NULL && old_sha1[0] != '\0' &&
+                            g_strcmp0(old_sha1, hash.sha1) != 0;
+    }
+
+    g_free(tmp);
+    g_free(target);
+    g_free(old_sha1);
+    rh_game_free(game);
+    return err;
+}
+
+RhErr rh_manage_rename_file(RhStore *store, const char *library_root,
+                            const char *game_id, const char *kind,
+                            const char *old_name, const char *new_name)
+{
+    if (store == NULL || library_root == NULL || game_id == NULL ||
+        old_name == NULL || new_name == NULL)
+        return RH_ERR_INVALID;
+    if (kind != NULL && !rh_media_kind_valid(kind))
+        return RH_ERR_INVALID;
+    if (new_name[0] == '\0' || strcmp(new_name, ".") == 0 ||
+        strcmp(new_name, "..") == 0 || strchr(new_name, '/') != NULL ||
+        strchr(new_name, '\\') != NULL)
+        return RH_ERR_INVALID;
+    if (!extension_matches(old_name, new_name))
+        return RH_ERR_INVALID;
+
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get(store, game_id, &err);
+    if (err != RH_OK)
+        return err;
+    if (game == NULL)
+        return RH_ERR_NOT_FOUND;
+    if (!path_is_relative_safe(game->dir_path)) {
+        rh_game_free(game);
+        return RH_ERR_INVALID;
+    }
+
+    gboolean found = FALSE;
+    gchar *old_sha1 = find_old_sha1(store, game_id, kind, old_name, &found, &err);
+    g_free(old_sha1);
+    if (err != RH_OK || !found) {
+        rh_game_free(game);
+        return err != RH_OK ? err : RH_ERR_NOT_FOUND;
+    }
+
+    /* 媒体的目录前缀（如 "covers/"）保持不变，只允许改基本文件名。 */
+    const char *slash = strrchr(old_name, '/');
+    gchar *prefix = slash != NULL ? g_strndup(old_name, slash - old_name + 1)
+                                  : g_strdup("");
+    gchar *new_rel = g_strconcat(prefix, new_name, NULL);
+    g_free(prefix);
+
+    gchar *old_path = g_build_filename(library_root, game->dir_path, old_name, NULL);
+    gchar *new_path = g_build_filename(library_root, game->dir_path, new_rel, NULL);
+
+    if (!g_file_test(old_path, G_FILE_TEST_IS_REGULAR))
+        err = RH_ERR_NOT_FOUND;
+    else if (g_file_test(new_path, G_FILE_TEST_EXISTS))
+        err = RH_ERR_EXISTS;
+    else if (g_rename(old_path, new_path) != 0)
+        err = RH_ERR_IO;
+
+    if (err == RH_OK) {
+        err = store_rename_file_row(store, game_id, kind, old_name, new_rel);
+        if (err != RH_OK)
+            g_rename(new_path, old_path); /* 回滚磁盘改名 */
+    }
+
+    g_free(old_path);
+    g_free(new_path);
+    g_free(new_rel);
+    rh_game_free(game);
     return err;
 }
 
@@ -281,6 +542,29 @@ RhErr rh_manage_integrity(RhStore *store, const char *library_root,
             g_free(rel);
         }
         g_ptr_array_unref(roms);
+
+        GPtrArray *media = store_media_for_game(store, game->id, NULL, &err);
+        if (err != RH_OK) {
+            g_free(dir);
+            break;
+        }
+        for (guint m = 0; m < media->len; m++) {
+            RhMediaFile *item = g_ptr_array_index(media, m);
+            out->media_checked++;
+
+            gchar *file = g_build_filename(dir, item->filename, NULL);
+            gchar *rel = g_build_filename(game->dir_path, item->filename, NULL);
+            GStatBuf st;
+            if (g_stat(file, &st) != 0) {
+                add_issue(out, game->id, rel, RH_INTEGRITY_MISSING_MEDIA, 0, 0);
+            } else if (item->has_size && (gint64)st.st_size != item->size) {
+                add_issue(out, game->id, rel, RH_INTEGRITY_SIZE_MISMATCH,
+                          item->size, (gint64)st.st_size);
+            }
+            g_free(file);
+            g_free(rel);
+        }
+        g_ptr_array_unref(media);
         g_free(dir);
     }
 

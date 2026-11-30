@@ -184,8 +184,18 @@ static void test_integrity_and_delete(void)
     missing->has_size = TRUE;
     missing->size = 4;
     g_ptr_array_add(roms, missing);
-    g_assert_cmpint(store_game_insert(store, game, roms, NULL, NULL), ==, RH_OK);
+
+    GPtrArray *media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+    RhMediaFile *cover = rh_media_file_new();
+    cover->kind = g_strdup("covers");
+    cover->filename = g_strdup("covers/Tetris.png");
+    cover->has_size = TRUE;
+    cover->size = 8;
+    g_ptr_array_add(media, cover);
+
+    g_assert_cmpint(store_game_insert(store, game, roms, media, NULL), ==, RH_OK);
     g_ptr_array_unref(roms);
+    g_ptr_array_unref(media);
 
     gchar *file = g_build_filename(game_dir, "Tetris.gb", NULL);
     g_assert_true(g_file_set_contents(file, "ABCD", 4, NULL));
@@ -199,18 +209,23 @@ static void test_integrity_and_delete(void)
     g_assert_cmpint(err, ==, RH_OK);
     g_assert_cmpint(report->games_checked, ==, 2);
     g_assert_cmpint(report->roms_checked, ==, 2);
+    g_assert_cmpint(report->media_checked, ==, 1);
 
     gboolean saw_missing_rom = FALSE;
     gboolean saw_missing_dir = FALSE;
+    gboolean saw_missing_media = FALSE;
     for (guint i = 0; i < report->issues->len; i++) {
         RhIntegrityIssue *issue = g_ptr_array_index(report->issues, i);
         if (issue->kind == RH_INTEGRITY_MISSING_ROM)
             saw_missing_rom = TRUE;
         if (issue->kind == RH_INTEGRITY_MISSING_DIR)
             saw_missing_dir = TRUE;
+        if (issue->kind == RH_INTEGRITY_MISSING_MEDIA)
+            saw_missing_media = TRUE;
     }
     g_assert_true(saw_missing_rom);
     g_assert_true(saw_missing_dir);
+    g_assert_true(saw_missing_media);
     rh_integrity_report_free(report);
 
     g_assert_cmpint(rh_manage_delete(store, "c0000006", root, TRUE), ==, RH_OK);
@@ -225,6 +240,215 @@ static void test_integrity_and_delete(void)
     close_temp_store(store, dir, path);
 }
 
+/* 在 root 下创建 gb/Tetris 游戏，含 1 个 ROM 记录与 1 个封面记录。 */
+static void setup_file_game(RhStore *store, const char *root, gchar **out_dir)
+{
+    gchar *game_dir = g_build_filename(root, "gb", "Tetris", NULL);
+    g_assert_cmpint(g_mkdir_with_parents(game_dir, 0755), ==, 0);
+
+    RhGame *game = rh_game_new();
+    game->id = g_strdup("f0000001");
+    game->platform = g_strdup("gb");
+    game->name = g_strdup("Tetris");
+    game->game_main_name = g_strdup("Tetris");
+    game->dir_path = g_strdup("gb/Tetris");
+
+    GPtrArray *roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
+    RhRomFile *rom = rh_rom_file_new();
+    rom->filename = g_strdup("Tetris.gb");
+    rom->has_size = TRUE;
+    rom->size = 4;
+    rom->sha1 = g_strdup("old-sha1");
+    g_ptr_array_add(roms, rom);
+    RhRomFile *lost = rh_rom_file_new();
+    lost->filename = g_strdup("lost.gb");
+    lost->has_size = TRUE;
+    lost->size = 4;
+    g_ptr_array_add(roms, lost);
+
+    GPtrArray *media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+    RhMediaFile *cover = rh_media_file_new();
+    cover->kind = g_strdup("covers");
+    cover->filename = g_strdup("covers/Tetris.png");
+    cover->has_size = TRUE;
+    cover->size = 3;
+    g_ptr_array_add(media, cover);
+
+    g_assert_cmpint(store_game_insert(store, game, roms, media, NULL), ==, RH_OK);
+    g_ptr_array_unref(roms);
+    g_ptr_array_unref(media);
+
+    gchar *rom_path = g_build_filename(game_dir, "Tetris.gb", NULL);
+    g_assert_true(g_file_set_contents(rom_path, "ABCD", 4, NULL));
+    g_free(rom_path);
+    *out_dir = game_dir;
+}
+
+static void write_source(const char *root, const char *name, const char *text)
+{
+    gchar *path = g_build_filename(root, name, NULL);
+    g_assert_true(g_file_set_contents(path, text, -1, NULL));
+    g_free(path);
+}
+
+static void test_install_file(void)
+{
+    gchar *dir = NULL, *path = NULL;
+    RhStore *store = open_temp_store(&dir, &path);
+    gchar *root = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    gchar *game_dir = NULL;
+    setup_file_game(store, root, &game_dir);
+    write_source(root, "source.gb", "NEWDATA");
+    write_source(root, "source.nes", "NEWDATA");
+    write_source(root, "v2.gb", "V2");
+    write_source(root, "cover.png", "PNG");
+
+    gchar *source = g_build_filename(root, "source.gb", NULL);
+    gchar *target = g_build_filename(game_dir, "lost.gb", NULL);
+    RhManageFileResult result = {0};
+
+    /* 扩展名不匹配：只做类型检查，拒绝导入。 */
+    gchar *wrong = g_build_filename(root, "source.nes", NULL);
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", NULL,
+                                           "lost.gb", wrong, FALSE, &result),
+                    ==, RH_ERR_INVALID);
+
+    /* 缺失补入：落到记录对应的位置，回写大小与哈希。 */
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", NULL,
+                                           "lost.gb", source, FALSE, &result),
+                    ==, RH_OK);
+    g_assert_false(result.replaced);
+    g_assert_false(result.hash_changed); /* 原记录无 sha1 */
+    g_assert_cmpint(result.size, ==, 7);
+    gchar *content = NULL;
+    g_assert_true(g_file_get_contents(target, &content, NULL, NULL));
+    g_assert_cmpstr(content, ==, "NEWDATA");
+    g_free(content);
+    rh_manage_file_result_clear(&result);
+
+    RhErr err = RH_OK;
+    GPtrArray *roms = store_roms_for_game(store, "f0000001", &err);
+    gboolean checked = FALSE;
+    for (guint i = 0; i < roms->len; i++) {
+        RhRomFile *rom = g_ptr_array_index(roms, i);
+        if (g_strcmp0(rom->filename, "lost.gb") == 0) {
+            g_assert_cmpint(rom->size, ==, 7);
+            g_assert_nonnull(rom->sha1);
+            g_assert_nonnull(rom->md5);
+            g_assert_nonnull(rom->crc32);
+            checked = TRUE;
+        }
+    }
+    g_assert_true(checked);
+    g_ptr_array_unref(roms);
+
+    /* 已存在且不允许覆盖。 */
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", NULL,
+                                           "lost.gb", source, FALSE, &result),
+                    ==, RH_ERR_EXISTS);
+
+    /* 替换：允许哈希不同，但标记 hash_changed。 */
+    gchar *v2 = g_build_filename(root, "v2.gb", NULL);
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", NULL,
+                                           "Tetris.gb", v2, TRUE, &result),
+                    ==, RH_OK);
+    g_assert_true(result.replaced);
+    g_assert_true(result.hash_changed); /* 原 sha1 = "old-sha1" */
+    rh_manage_file_result_clear(&result);
+
+    /* 媒体补入：自动创建 covers 子目录。 */
+    gchar *cover_src = g_build_filename(root, "cover.png", NULL);
+    gchar *cover_dst = g_build_filename(game_dir, "covers", "Tetris.png", NULL);
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", "covers",
+                                           "covers/Tetris.png", cover_src,
+                                           FALSE, &result),
+                    ==, RH_OK);
+    g_assert_true(g_file_test(cover_dst, G_FILE_TEST_IS_REGULAR));
+    rh_manage_file_result_clear(&result);
+
+    /* 未登记的槽位不能补入。 */
+    g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", NULL,
+                                           "ghost.gb", source, FALSE, &result),
+                    ==, RH_ERR_NOT_FOUND);
+
+    g_free(cover_dst);
+    g_free(cover_src);
+    g_free(v2);
+    g_free(wrong);
+    g_free(target);
+    g_free(source);
+    close_temp_store(store, dir, path);
+}
+
+static void test_rename_file(void)
+{
+    gchar *dir = NULL, *path = NULL;
+    RhStore *store = open_temp_store(&dir, &path);
+    gchar *root = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    gchar *game_dir = NULL;
+    setup_file_game(store, root, &game_dir);
+
+    /* 改扩展名被拒绝。 */
+    g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
+                                          "Tetris.gb", "Tetris.nes"),
+                    ==, RH_ERR_INVALID);
+
+    /* 正常改名：磁盘与库记录同步。 */
+    g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
+                                          "Tetris.gb", "Tetris DX.gb"),
+                    ==, RH_OK);
+    gchar *old_path = g_build_filename(game_dir, "Tetris.gb", NULL);
+    gchar *new_path = g_build_filename(game_dir, "Tetris DX.gb", NULL);
+    g_assert_false(g_file_test(old_path, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(new_path, G_FILE_TEST_IS_REGULAR));
+
+    RhErr err = RH_OK;
+    GPtrArray *roms = store_roms_for_game(store, "f0000001", &err);
+    gboolean found = FALSE;
+    for (guint i = 0; i < roms->len; i++) {
+        RhRomFile *rom = g_ptr_array_index(roms, i);
+        if (g_strcmp0(rom->filename, "Tetris DX.gb") == 0)
+            found = TRUE;
+        g_assert_cmpstr(rom->filename, !=, "Tetris.gb");
+    }
+    g_assert_true(found);
+    g_ptr_array_unref(roms);
+
+    /* 重名冲突。 */
+    g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
+                                          "Tetris DX.gb", "lost.gb"),
+                    ==, RH_ERR_EXISTS);
+
+    /* 磁盘文件缺失时报 NOT_FOUND。 */
+    g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
+                                          "lost.gb", "other.gb"),
+                    ==, RH_ERR_NOT_FOUND);
+
+    /* 媒体：只改基本文件名，covers/ 前缀保留。 */
+    gchar *cover = g_build_filename(game_dir, "covers", "Tetris.png", NULL);
+    gchar *cover_parent = g_path_get_dirname(cover);
+    g_assert_cmpint(g_mkdir_with_parents(cover_parent, 0755), ==, 0);
+    g_free(cover_parent);
+    g_assert_true(g_file_set_contents(cover, "PNG", 3, NULL));
+    g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", "covers",
+                                          "covers/Tetris.png", "Front.png"),
+                    ==, RH_OK);
+    gchar *front = g_build_filename(game_dir, "covers", "Front.png", NULL);
+    g_assert_true(g_file_test(front, G_FILE_TEST_IS_REGULAR));
+
+    GPtrArray *media = store_media_for_game(store, "f0000001", "covers", &err);
+    g_assert_cmpuint(media->len, ==, 1);
+    RhMediaFile *item = g_ptr_array_index(media, 0);
+    g_assert_cmpstr(item->filename, ==, "covers/Front.png");
+    g_ptr_array_unref(media);
+
+    g_free(front);
+    g_free(cover);
+    g_free(new_path);
+    g_free(old_path);
+    close_temp_store(store, dir, path);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -232,5 +456,7 @@ int main(int argc, char **argv)
     g_test_add_func("/manage/renumber-discs", test_renumber_discs);
     g_test_add_func("/manage/stats", test_stats);
     g_test_add_func("/manage/integrity-and-delete", test_integrity_and_delete);
+    g_test_add_func("/manage/install-file", test_install_file);
+    g_test_add_func("/manage/rename-file", test_rename_file);
     return g_test_run();
 }

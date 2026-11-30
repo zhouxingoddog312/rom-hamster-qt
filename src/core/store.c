@@ -796,6 +796,82 @@ RhErr store_delete_file_row(RhStore *store, const char *dir_path,
     return err;
 }
 
+RhErr store_rename_file_row(RhStore *store, const char *game_id,
+                            const char *kind, const char *old_name,
+                            const char *new_name)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (game_id == NULL || old_name == NULL || new_name == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    if (kind == NULL) {
+        err = prepare(store->db,
+                      "UPDATE roms SET filename = ?, filename_raw = NULL"
+                      " WHERE game_id = ? AND filename = ?;", &stmt);
+    } else {
+        err = prepare(store->db,
+                      "UPDATE media SET filename = ?, filename_raw = NULL"
+                      " WHERE game_id = ? AND kind = ? AND filename = ?;", &stmt);
+    }
+    if (err != RH_OK)
+        return err;
+
+    bind_text(stmt, 1, new_name);
+    bind_text(stmt, 2, game_id);
+    if (kind == NULL) {
+        bind_text(stmt, 3, old_name);
+    } else {
+        bind_text(stmt, 3, kind);
+        bind_text(stmt, 4, old_name);
+    }
+
+    int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_CONSTRAINT)
+        err = RH_ERR_EXISTS;
+    else if (rc != SQLITE_DONE)
+        err = RH_ERR_DB;
+    else if (sqlite3_changes(store->db) == 0)
+        err = RH_ERR_NOT_FOUND;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_rom_replace_hashes(RhStore *store, const char *game_id,
+                               const char *filename, gint64 size,
+                               const char *crc32, const char *md5,
+                               const char *sha1)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (game_id == NULL || filename == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    err = prepare(store->db,
+                  "UPDATE roms SET size = ?, crc32 = ?, md5 = ?, sha1 = ?,"
+                  " canon_sha1 = NULL WHERE game_id = ? AND filename = ?;",
+                  &stmt);
+    if (err != RH_OK)
+        return err;
+
+    sqlite3_bind_int64(stmt, 1, size);
+    bind_text(stmt, 2, crc32);
+    bind_text(stmt, 3, md5);
+    bind_text(stmt, 4, sha1);
+    bind_text(stmt, 5, game_id);
+    bind_text(stmt, 6, filename);
+
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    if (err == RH_OK && sqlite3_changes(store->db) == 0)
+        err = RH_ERR_NOT_FOUND;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
 /* ===========================================================================
  * 读取
  * ========================================================================= */

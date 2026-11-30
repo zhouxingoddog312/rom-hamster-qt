@@ -1,18 +1,24 @@
 #include "window-detail.h"
 
+#include <QByteArray>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
 #include <QImageReader>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRunnable>
@@ -121,28 +127,37 @@ private:
 
 DetailWindow::DetailWindow(RhStore *store, const QString &root, const QString &gameId,
                            QWidget *parent)
-    : QDialog(parent), m_root(root)
+    : QDialog(parent), m_store(store), m_root(root), m_gameId(gameId)
 {
     setWindowTitle(tr("Game Details"));
     resize(980, 760);
+    m_layout = new QVBoxLayout(this);
 
     RhErr err = RH_OK;
     m_detail = rh_detail_load(store, gameId.toUtf8().constData(), FALSE, &err);
+    if (m_detail == nullptr)
+        m_loadError = QString::fromUtf8(rh_err_str(err));
+    buildContent();
+}
 
-    QVBoxLayout *layout = new QVBoxLayout(this);
+DetailWindow::~DetailWindow()
+{
+    if (m_detail != nullptr)
+        rh_detail_free(m_detail);
+}
 
+void DetailWindow::buildContent()
+{
     QLabel *title = new QLabel(this);
     QFont titleFont = title->font();
     titleFont.setPointSizeF(titleFont.pointSizeF() + 2.0);
     titleFont.setBold(true);
     title->setFont(titleFont);
-    layout->addWidget(title);
+    m_layout->addWidget(title);
 
     if (m_detail == nullptr) {
         title->setText(tr("Unable to Load Game Details"));
-        QLabel *reason = new QLabel(
-            tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))), this);
-        layout->addWidget(reason);
+        m_layout->addWidget(new QLabel(tr("Error: %1").arg(m_loadError), this));
         return;
     }
 
@@ -175,7 +190,7 @@ DetailWindow::DetailWindow(RhStore *store, const QString &root, const QString &g
     addRow(tr("Directory"), m_dirPath);
     addRow(tr("ROM Size"), formatBytes(m_detail->rom_bytes));
     addRow(tr("Media Size"), formatBytes(m_detail->media_bytes));
-    layout->addWidget(meta);
+    m_layout->addWidget(meta);
 
     m_tabs = new QTabWidget(this);
     m_tabs->addTab(buildRomTab(), tr("ROM Files"));
@@ -186,13 +201,29 @@ DetailWindow::DetailWindow(RhStore *store, const QString &root, const QString &g
     m_tabs->addTab(buildMediaTab(QStringLiteral("miximages"), false), tr("Composite Images"));
     m_tabs->addTab(buildDescriptionTab(), tr("Description"));
     m_tabs->addTab(buildMediaTab(QStringLiteral("patcher"), false), tr("Patches"));
-    layout->addWidget(m_tabs, 1);
+    m_layout->addWidget(m_tabs, 1);
 }
 
-DetailWindow::~DetailWindow()
+void DetailWindow::rebuild()
 {
-    if (m_detail != nullptr)
+    if (m_detail != nullptr) {
         rh_detail_free(m_detail);
+        m_detail = nullptr;
+    }
+    RhErr err = RH_OK;
+    m_detail = rh_detail_load(m_store, m_gameId.toUtf8().constData(), FALSE, &err);
+    if (m_detail == nullptr) {
+        /* 最后一个文件被删除后游戏记录会被清理，此时关闭详情页。 */
+        accept();
+        return;
+    }
+    while (QLayoutItem *item = m_layout->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            widget->deleteLater();
+        delete item;
+    }
+    m_tabs = nullptr;
+    buildContent();
 }
 
 QString DetailWindow::filePath(const QString &filename) const
@@ -201,12 +232,33 @@ QString DetailWindow::filePath(const QString &filename) const
         m_dirPath.isEmpty() ? filename : m_dirPath + QLatin1Char('/') + filename);
 }
 
+int DetailWindow::fileStatus(const QString &filename, qint64 expectedSize) const
+{
+    const QFileInfo info(filePath(filename));
+    if (!info.exists() || !info.isFile())
+        return 1;
+    if (expectedSize >= 0 && info.size() != expectedSize)
+        return 2;
+    return 0;
+}
+
 QWidget *DetailWindow::buildRomTab()
 {
-    QTableWidget *table = new QTableWidget(m_detail->roms->len, 6, this);
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *layout = new QVBoxLayout(page);
+
+    auto statusText = [this](int status) {
+        if (status == 1)
+            return tr("Missing (click to import)");
+        if (status == 2)
+            return tr("Size mismatch");
+        return tr("OK");
+    };
+
+    QTableWidget *table = new QTableWidget(m_detail->roms->len, 7, page);
     table->setHorizontalHeaderLabels({tr("Filename"), tr("Size"), tr("Disc No."),
                                       QStringLiteral("CRC32"), QStringLiteral("MD5"),
-                                      QStringLiteral("SHA1")});
+                                      QStringLiteral("SHA1"), tr("Status")});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->verticalHeader()->setVisible(false);
@@ -216,8 +268,9 @@ QWidget *DetailWindow::buildRomTab()
         const RhRomFile *rom =
             static_cast<const RhRomFile *>(g_ptr_array_index(m_detail->roms, i));
         const int row = static_cast<int>(i);
-        table->setItem(row, 0, new QTableWidgetItem(
-            QString::fromUtf8(rom->filename != nullptr ? rom->filename : "")));
+        const QString filename =
+            QString::fromUtf8(rom->filename != nullptr ? rom->filename : "");
+        table->setItem(row, 0, new QTableWidgetItem(filename));
         table->setItem(row, 1, new QTableWidgetItem(
             rom->has_size ? formatBytes(rom->size) : QString()));
         table->setItem(row, 2, new QTableWidgetItem(
@@ -228,15 +281,65 @@ QWidget *DetailWindow::buildRomTab()
             QString::fromUtf8(rom->md5 != nullptr ? rom->md5 : "")));
         table->setItem(row, 5, new QTableWidgetItem(
             QString::fromUtf8(rom->sha1 != nullptr ? rom->sha1 : "")));
+        table->setItem(row, 6, new QTableWidgetItem(
+            statusText(fileStatus(filename, rom->has_size ? rom->size : -1))));
     }
     table->resizeColumnsToContents();
-    return table;
+    layout->addWidget(table, 1);
+
+    auto currentName = [table]() -> QString {
+        const int row = table->currentRow();
+        QTableWidgetItem *item = row >= 0 ? table->item(row, 0) : nullptr;
+        return item != nullptr ? item->text() : QString();
+    };
+
+    QHBoxLayout *ops = new QHBoxLayout();
+    QPushButton *install = new QPushButton(tr("Import / Replace…"), page);
+    QPushButton *rename = new QPushButton(tr("Rename…"), page);
+    QPushButton *remove = new QPushButton(tr("Delete…"), page);
+    ops->addStretch(1);
+    ops->addWidget(install);
+    ops->addWidget(rename);
+    ops->addWidget(remove);
+    layout->addLayout(ops);
+
+    connect(install, &QPushButton::clicked, this, [this, currentName]() {
+        const QString name = currentName();
+        if (!name.isEmpty())
+            installFile(QString(), name, QFileInfo::exists(filePath(name)));
+    });
+    connect(rename, &QPushButton::clicked, this, [this, currentName]() {
+        const QString name = currentName();
+        if (!name.isEmpty())
+            renameFile(QString(), name);
+    });
+    connect(remove, &QPushButton::clicked, this, [this, currentName]() {
+        const QString name = currentName();
+        if (!name.isEmpty())
+            removeFile(QString(), name);
+    });
+    connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int column) {
+        if (column != 6)
+            return;
+        QTableWidgetItem *item = table->item(row, 0);
+        if (item != nullptr && fileStatus(item->text(), -1) == 1)
+            installFile(QString(), item->text(), false);
+    });
+    return page;
 }
 
 QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
 {
     QWidget *page = new QWidget(this);
     QVBoxLayout *layout = new QVBoxLayout(page);
+
+    auto statusText = [this](int status) {
+        if (status == 1)
+            return tr("Missing");
+        if (status == 2)
+            return tr("Size mismatch");
+        return QString();
+    };
 
     QSplitter *splitter = new QSplitter(Qt::Vertical, page);
     QListWidget *list = new QListWidget(splitter);
@@ -250,7 +353,6 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     splitter->setStretchFactor(1, 1);
     layout->addWidget(splitter, 1);
 
-    QStringList files;
     for (guint i = 0; i < m_detail->media->len; i++) {
         const RhMediaFile *media =
             static_cast<const RhMediaFile *>(g_ptr_array_index(m_detail->media, i));
@@ -258,24 +360,43 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             continue;
         const QString filename =
             QString::fromUtf8(media->filename != nullptr ? media->filename : "");
-        files.append(filename);
-        QListWidgetItem *item = new QListWidgetItem(filename, list);
+        const int status = fileStatus(filename, media->has_size ? media->size : -1);
+        const QString statusLabel = statusText(status);
+        QListWidgetItem *item = new QListWidgetItem(
+            statusLabel.isEmpty() ? filename
+                                  : QStringLiteral("%1 [%2]").arg(filename, statusLabel),
+            list);
+        item->setData(Qt::UserRole, filename);
         item->setToolTip(filename);
-    }
-
-    if (files.isEmpty()) {
-        preview->setText(tr("(None)"));
-        return page;
     }
 
     QPushButton *open = new QPushButton(
         externalPlayer ? tr("Open with External Player") : tr("Open with System Application"),
         page);
     open->setEnabled(false);
-    layout->addWidget(open, 0, Qt::AlignRight);
 
-    QObject::connect(list, &QListWidget::currentTextChanged, this,
-                     [this, preview, open](const QString &filename) {
+    QHBoxLayout *ops = new QHBoxLayout();
+    QPushButton *install = new QPushButton(tr("Import / Replace…"), page);
+    QPushButton *rename = new QPushButton(tr("Rename…"), page);
+    QPushButton *remove = new QPushButton(tr("Delete…"), page);
+    ops->addWidget(open);
+    ops->addStretch(1);
+    ops->addWidget(install);
+    ops->addWidget(rename);
+    ops->addWidget(remove);
+    layout->addLayout(ops);
+
+    auto itemName = [](QListWidgetItem *item) -> QString {
+        return item != nullptr ? item->data(Qt::UserRole).toString() : QString();
+    };
+    auto currentName = [list, itemName]() -> QString {
+        return itemName(list->currentItem());
+    };
+
+    QObject::connect(list, &QListWidget::currentItemChanged, this,
+                     [this, preview, open, itemName](QListWidgetItem *current,
+                                                     QListWidgetItem *) {
+                         const QString filename = itemName(current);
                          open->setEnabled(!filename.isEmpty());
                          if (filename.isEmpty())
                              return;
@@ -303,10 +424,32 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                          QThreadPool::globalInstance()->start(task);
                      });
 
-    QObject::connect(open, &QPushButton::clicked, this, [this, list]() {
-        const QListWidgetItem *item = list->currentItem();
-        if (item != nullptr)
-            QDesktopServices::openUrl(QUrl::fromLocalFile(filePath(item->text())));
+    QObject::connect(list, &QListWidget::itemDoubleClicked, this,
+                     [this, kind, itemName](QListWidgetItem *item) {
+                         const QString filename = itemName(item);
+                         if (!filename.isEmpty() && fileStatus(filename, -1) == 1)
+                             installFile(kind, filename, false);
+                     });
+
+    QObject::connect(open, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(filePath(filename)));
+    });
+    QObject::connect(install, &QPushButton::clicked, this, [this, kind, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            installFile(kind, filename, QFileInfo::exists(filePath(filename)));
+    });
+    QObject::connect(rename, &QPushButton::clicked, this, [this, kind, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            renameFile(kind, filename);
+    });
+    QObject::connect(remove, &QPushButton::clicked, this, [this, kind, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            removeFile(kind, filename);
     });
 
     return page;
@@ -345,6 +488,132 @@ QWidget *DetailWindow::buildDescriptionTab()
     }
 
     return page;
+}
+
+void DetailWindow::installFile(const QString &kind, const QString &filename, bool replace)
+{
+    const QString target = filePath(filename);
+    const QString suffix = QFileInfo(filename).suffix();
+    const QString source = QFileDialog::getOpenFileName(
+        this, replace ? tr("Replace File") : tr("Import Missing File"), QString(),
+        tr("Expected file type (*.%1)").arg(suffix));
+    if (source.isEmpty())
+        return;
+
+    if (replace && QFileInfo::exists(target)) {
+        if (QMessageBox::question(
+                this, tr("Replace File"),
+                tr("The existing file will be moved to the Recycle Bin / Trash:\n%1")
+                    .arg(target),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+            != QMessageBox::Yes)
+            return;
+        if (!QFile::moveToTrash(target)) {
+            QMessageBox::warning(this, tr("Replace Failed"),
+                                 tr("Unable to move the old file to the Recycle Bin / Trash."));
+            return;
+        }
+    }
+
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const QByteArray root = m_root.toUtf8();
+    const QByteArray id = m_gameId.toUtf8();
+    const QByteArray name = filename.toUtf8();
+    const QByteArray src = QDir::toNativeSeparators(source).toUtf8();
+    const QByteArray kindUtf8 = kind.toUtf8();
+    RhManageFileResult result = {};
+    const RhErr err = rh_manage_install_file(
+        m_store, root.constData(), id.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData(), name.constData(),
+        src.constData(), replace ? TRUE : FALSE, &result);
+    QGuiApplication::restoreOverrideCursor();
+
+    if (err != RH_OK) {
+        QMessageBox::warning(
+            this, tr("Import Failed"),
+            tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+    const bool hashChanged = result.hash_changed;
+    rh_manage_file_result_clear(&result);
+    if (hashChanged) {
+        QMessageBox::information(
+            this, tr("File Imported"),
+            tr("The new file's hash differs from the previous record; "
+               "size and hashes have been updated."));
+    }
+    rebuild();
+}
+
+void DetailWindow::renameFile(const QString &kind, const QString &filename)
+{
+    const QString oldBase = QFileInfo(filename).fileName();
+    bool ok = false;
+    const QString newName =
+        QInputDialog::getText(this, tr("Rename File"),
+                              tr("New filename (the extension must stay the same):"),
+                              QLineEdit::Normal, oldBase, &ok)
+            .trimmed();
+    if (!ok || newName.isEmpty() || newName == oldBase)
+        return;
+
+    const QByteArray root = m_root.toUtf8();
+    const QByteArray id = m_gameId.toUtf8();
+    const QByteArray oldName = filename.toUtf8();
+    const QByteArray newNameUtf8 = newName.toUtf8();
+    const QByteArray kindUtf8 = kind.toUtf8();
+    const RhErr err = rh_manage_rename_file(
+        m_store, root.constData(), id.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData(), oldName.constData(),
+        newNameUtf8.constData());
+
+    if (err == RH_ERR_EXISTS) {
+        QMessageBox::warning(this, tr("Rename Failed"),
+                             tr("A file with that name already exists."));
+        return;
+    }
+    if (err == RH_ERR_INVALID) {
+        QMessageBox::warning(this, tr("Rename Failed"),
+                             tr("Invalid name, or the extension differs from the original."));
+        return;
+    }
+    if (err != RH_OK) {
+        QMessageBox::warning(this, tr("Rename Failed"),
+                             tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+    rebuild();
+}
+
+void DetailWindow::removeFile(const QString &kind, const QString &filename)
+{
+    if (QMessageBox::question(
+            this, tr("Delete File"),
+            tr("%1 will be moved to the Recycle Bin / Trash and removed from the library.")
+                .arg(filename),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    const QString path = filePath(filename);
+    if (QFile::exists(path) && !QFile::moveToTrash(path)) {
+        QMessageBox::warning(this, tr("Delete Failed"),
+                             tr("Unable to move the file to the Recycle Bin / Trash."));
+        return;
+    }
+
+    const QByteArray dirPath = m_dirPath.toUtf8();
+    const QByteArray name = filename.toUtf8();
+    const QByteArray kindUtf8 = kind.toUtf8();
+    const RhErr err = store_delete_file_row(
+        m_store, dirPath.constData(), name.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData());
+    if (err != RH_OK) {
+        QMessageBox::warning(this, tr("Delete Failed"),
+                             tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+    rebuild();
 }
 
 #include "window-detail.moc"
