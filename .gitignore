@@ -37,6 +37,7 @@ qrc_*.cpp
 .vscode/
 .idea/
 .vs/
+.trae/
 *.user
 *.sln
 *.vcxproj*

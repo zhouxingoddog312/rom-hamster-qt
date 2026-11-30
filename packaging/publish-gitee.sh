@@ -6,6 +6,7 @@
 #   GITEE_TOKEN=<个人访问令牌> sh packaging/publish-gitee.sh v0.1.0
 #   GITEE_REPO=owner/repo 可覆盖默认仓库（默认 goddog312/rom-hamster-qt）
 #   DIST_DIR=... 可覆盖产物目录（默认仓库下 dist/）
+#   RH_GITEE_UPLOAD_JOBS=3 可覆盖并发上传数（默认 3；设为 1 回到串行）
 #
 # 幂等：Release 已存在时复用；同名附件先删除再上传，保证重跑后内容最新。
 # 只上传正式产物与 SHA256SUMS，任何调试/日志文件都不会被本脚本带上。
@@ -102,10 +103,23 @@ fi
 if [ -n "$rid" ]; then
     echo "    已存在，复用 release id=$rid"
     # 说明文字随提交历史更新；失败不影响上传，仅提示。
-    ucode=$(curl -sS -o "$tmp/rel-update.json" -w '%{http_code}' -X PATCH "$api/releases/$rid" \
-        -d "access_token=$token" --data-urlencode "name=$tag" \
-        --data-urlencode "body@$body_file") || ucode=000
-    [ "$ucode" = 200 ] || echo "    注意：更新发布说明失败（HTTP $ucode），继续上传资产" >&2
+    # Gitee 的更新接口要求 JSON，表单编码会返回 HTTP 400。
+    python3 - "$tag" "$body_file" "$token" >"$tmp/update-request.json" <<'PY'
+import json, sys
+tag, body_path, token = sys.argv[1:4]
+with open(body_path, encoding="utf-8") as fh:
+    body = fh.read()
+json.dump({"access_token": token, "tag_name": tag, "name": tag, "body": body},
+          sys.stdout, ensure_ascii=False)
+PY
+    ucode=$(curl -sS -o "$tmp/rel-update.json" -w '%{http_code}' -X PATCH \
+        -H 'Content-Type: application/json' --data-binary @"$tmp/update-request.json" \
+        "$api/releases/$rid") || ucode=000
+    if [ "$ucode" != 200 ]; then
+        echo "    注意：更新发布说明失败（HTTP $ucode），继续上传资产" >&2
+        head -c 500 "$tmp/rel-update.json" >&2 || true
+        echo >&2
+    fi
 else
     echo "    不存在，创建"
     ccode=$(curl -sS -o "$tmp/rel.json" -w '%{http_code}' -X POST "$api/releases" \
@@ -148,15 +162,16 @@ while IFS="$(printf '\t')" read -r fid fname _fsize; do
 done <"$tmp/existing.txt"
 
 echo "==> 上传资产"
-printf '%s\n' "$assets" | while IFS= read -r name; do
-    [ -n "$name" ] || continue
+# 单个资产的跳过/替换/上传逻辑；在 worker 子 shell 里执行，失败返回 1 由外层汇总。
+upload_one() {
+    name=$1
     fid=$(awk -F '\t' -v n="$name" '$2 == n {print $1; exit}' "$tmp/existing.txt")
     fsize=$(awk -F '\t' -v n="$name" '$2 == n {print $3; exit}' "$tmp/existing.txt")
     local_size=$(wc -c <"$dist/$name" | tr -d ' ')
     # 重跑时同名同大小直接复用，避免再次上传大文件。
     if [ -n "$fsize" ] && [ "$fsize" = "$local_size" ]; then
         echo "    跳过 $name（已存在且大小一致，$local_size 字节）"
-        continue
+        return 0
     fi
     if [ -n "$fid" ]; then
         echo "    替换 $name（删除旧附件 id=$fid）"
@@ -166,20 +181,51 @@ printf '%s\n' "$assets" | while IFS= read -r name; do
             echo "    注意：删除旧附件失败（HTTP $dcode），继续尝试上传" >&2
     fi
     echo "    上传 $name（$local_size 字节）"
+    safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
+    upjson="$tmp/up-$safe.json"
     # 关闭 Expect: 100-continue，否则大文件在部分网关下会一直挂起。
-    upcode=$(curl -sS -o "$tmp/up.json" -w '%{http_code}' -X POST \
+    upcode=$(curl -sS -o "$upjson" -w '%{http_code}' -X POST \
         -H 'Expect:' --connect-timeout 30 --max-time 1800 \
         --retry 3 --retry-delay 5 --retry-all-errors \
         "$api/releases/$rid/attach_files?access_token=$token" \
         -F "file=@$dist/$name") || upcode=000
     case "$upcode" in
-    200 | 201) ;;
+    200 | 201) return 0 ;;
     *)
-        cp "$tmp/up.json" "$tmp/body"
-        fail "上传 $name 失败（HTTP $upcode）"
+        echo "错误：上传 $name 失败（HTTP $upcode）" >&2
+        head -c 500 "$upjson" >&2 || true
+        echo >&2
+        return 1
         ;;
     esac
+}
+
+printf '%s\n' "$assets" | sed '/^$/d' | sort -u >"$tmp/upload-list.txt"
+jobs=${RH_GITEE_UPLOAD_JOBS:-3}
+case "$jobs" in '' | *[!0-9]*) jobs=3 ;; esac
+[ "$jobs" -ge 1 ] 2>/dev/null || jobs=1
+echo "    并发数：$jobs"
+
+# 按行号取模分给 N 个 worker；每个 worker 串行处理自己的清单。
+pids=""
+k=1
+while [ "$k" -le "$jobs" ]; do
+    (
+        awk -v k="$k" -v n="$jobs" 'NR % n == (k % n)' "$tmp/upload-list.txt" |
+            while IFS= read -r name; do
+                [ -n "$name" ] || continue
+                upload_one "$name" || exit 1
+            done
+    ) &
+    pids="$pids $!"
+    k=$((k + 1))
 done
+
+failed=0
+for pid in $pids; do
+    wait "$pid" || failed=1
+done
+[ "$failed" -eq 0 ] || fail "有资产上传失败；重新运行会跳过已上传且大小一致的文件"
 
 echo "==> 校验附件清单"
 final=$(curl -sS --get "$api/releases/$rid/attach_files" \
