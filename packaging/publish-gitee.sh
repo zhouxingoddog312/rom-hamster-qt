@@ -184,9 +184,11 @@ upload_one() {
     safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
     upjson="$tmp/up-$safe.json"
     # 关闭 Expect: 100-continue，否则大文件在部分网关下会一直挂起。
+    # 低于 10 KB/s 持续 60 秒即中断并重试，避免 0 字节空等满 max-time。
     upcode=$(curl -sS -o "$upjson" -w '%{http_code}' -X POST \
         -H 'Expect:' --connect-timeout 30 --max-time 1800 \
-        --retry 3 --retry-delay 5 --retry-all-errors \
+        --speed-limit 10240 --speed-time 60 \
+        --retry 5 --retry-delay 5 --retry-all-errors \
         "$api/releases/$rid/attach_files?access_token=$token" \
         -F "file=@$dist/$name") || upcode=000
     case "$upcode" in
