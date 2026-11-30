@@ -1,15 +1,12 @@
 name: Release
 
-# 打 v* 标签时在四个平台打包，并同时发布到 GitHub 与 Gitee 两个 Release
-# （ARCHITECTURE.md §9.1）。
+# 打 v* 标签时在四个平台打包，并发布到 GitHub Release（ARCHITECTURE.md §9.1）。
 #   Linux  : CLI deb + CLI tarball，GUI deb + AppImage
 #   Windows: CLI zip，GUI zip + Inno Setup 安装包
 # 全部产物汇总成 SHA256SUMS 后一起上传；不做签名。
 #
-# 双端发布：GitHub 用 softprops/action-gh-release，Gitee 用
-# packaging/publish-gitee.sh。Gitee 侧需要仓库 secret `GITEE_TOKEN`
-# （Gitee 私人令牌，projects 权限）；仓库名可用变量 `GITEE_REPO` 覆盖，
-# 默认 goddog312/rom-hamster-qt。
+# 只自动发布 GitHub；Gitee 不再走 CI（附件 API 对大文件不稳定），
+# 需要同步时从 GitHub Release 下载资产后人工上传。
 #
 # 资产白名单：发布只允许正式产物与 SHA256SUMS。构建诊断日志一律写到
 # runner 的临时目录并只作为 Actions artifact 保留，绝不进入 dist/。
@@ -319,24 +316,3 @@ jobs:
           name: release-assets
           path: dist/*
           if-no-files-found: error
-
-  gitee-release:
-    name: publish Gitee release
-    # 与 GitHub 发布同源：复用 release job 校验过的同一份资产，保证两端一致。
-    needs: release
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # 需要完整标签历史才能生成「上一版..本版」的发布说明。
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-assets
-          path: dist
-      - name: Publish to Gitee
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          GITEE_REPO: ${{ vars.GITEE_REPO || 'goddog312/rom-hamster-qt' }}
-        run: sh packaging/publish-gitee.sh "$GITHUB_REF_NAME"
