@@ -472,8 +472,8 @@
     </message>
     <message>
         <location filename="../../../rhwork/src/gui/window-main.cpp" line="125"/>
-        <source>DAT Sources…</source>
-        <translation>DAT 源…</translation>
+        <source>DAT Downloads…</source>
+        <translation>DAT 下载与更新…</translation>
     </message>
     <message>
         <location filename="../../../rhwork/src/gui/window-main.cpp" line="131"/>
@@ -1130,6 +1130,46 @@ Upgrade rom-hamster before writing to it.</source>
         <source>Version %1 is available. Open the download page?</source>
         <translation>发现新版本 %1，是否打开下载页？</translation>
     </message>
+    <message>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>Program Settings…</source>
+        <translation>程序设置…</translation>
+    </message>
+    <message>
+        <source>Platform Rules…</source>
+        <translation>平台规则…</translation>
+    </message>
+    <message>
+        <source>DAT Source List…</source>
+        <translation>DAT 源清单…</translation>
+    </message>
+    <message>
+        <source>Front-end Specs…</source>
+        <translation>前端规格…</translation>
+    </message>
+    <message>
+        <source>Open Config Directory</source>
+        <translation>打开配置目录</translation>
+    </message>
+    <message>
+        <source>Front-end Specs</source>
+        <translation>前端规格</translation>
+    </message>
+    <message>
+        <source>Specification:</source>
+        <translation>规格文件：</translation>
+    </message>
+    <message>
+        <source>No front-end specification files were found.</source>
+        <translation>未找到前端规格文件。</translation>
+    </message>
+    <message>
+        <source>Cannot create the configuration directory: %1</source>
+        <translation>无法创建配置目录：%1</translation>
+    </message>
 </context>
 <context>
     <name>ExportDialog</name>
@@ -1232,6 +1272,132 @@ Upgrade rom-hamster before writing to it.</source>
     <message>
         <source>Export failed: %1</source>
         <translation>导出失败：%1</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsDialog</name>
+    <message>
+        <source>Program Settings</source>
+        <translation>程序设置</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>浏览…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>打开</translation>
+    </message>
+    <message>
+        <source>In-memory database</source>
+        <translation>内存数据库</translation>
+    </message>
+    <message>
+        <source>Library root:</source>
+        <translation>库根目录：</translation>
+    </message>
+    <message>
+        <source>Database file:</source>
+        <translation>数据库文件：</translation>
+    </message>
+    <message>
+        <source>Configuration directory:</source>
+        <translation>配置目录：</translation>
+    </message>
+    <message>
+        <source>Data directory:</source>
+        <translation>数据目录：</translation>
+    </message>
+    <message>
+        <source>Changing the library root takes effect after restarting the program. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
+        <translation>修改库根目录后需重启程序生效。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
+    </message>
+    <message>
+        <source>Select ROM Library Root Directory</source>
+        <translation>选择 ROM 库根目录</translation>
+    </message>
+    <message>
+        <source>Open Directory</source>
+        <translation>打开目录</translation>
+    </message>
+    <message>
+        <source>Cannot create the directory: %1</source>
+        <translation>无法创建目录：%1</translation>
+    </message>
+    <message>
+        <source>The library root cannot be empty.</source>
+        <translation>库根目录不能为空。</translation>
+    </message>
+    <message>
+        <source>Cannot create the library root: %1</source>
+        <translation>无法创建库根目录：%1</translation>
+    </message>
+    <message>
+        <source>The library root has been updated. Restart the program to open the new library.</source>
+        <translation>库根目录已更新，重启程序后将打开新的库。</translation>
+    </message>
+</context>
+<context>
+    <name>ConfigEditorDialog</name>
+    <message>
+        <source>Saved to: %1</source>
+        <translation>保存到：%1</translation>
+    </message>
+    <message>
+        <source>Platform rules are reloaded after restarting the program.</source>
+        <translation>平台规则在重启程序后重新加载。</translation>
+    </message>
+    <message>
+        <source>The DAT source list is reloaded the next time the DAT dialog opens.</source>
+        <translation>DAT 源清单在下次打开 DAT 对话框时重新加载。</translation>
+    </message>
+    <message>
+        <source>The front-end spec is reloaded the next time the export dialog opens.</source>
+        <translation>前端规格在下次打开导出对话框时重新加载。</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Restore Template</source>
+        <translation>恢复出厂模板</translation>
+    </message>
+    <message>
+        <source>Factory template loaded. Save to apply it as the user override.</source>
+        <translation>已载入出厂模板，保存后写入用户覆盖。</translation>
+    </message>
+    <message>
+        <source>The factory template could not be read: %1</source>
+        <translation>无法读取出厂模板：%1</translation>
+    </message>
+    <message>
+        <source>Save Configuration</source>
+        <translation>保存配置</translation>
+    </message>
+    <message>
+        <source>Cannot create the configuration directory: %1</source>
+        <translation>无法创建配置目录：%1</translation>
+    </message>
+    <message>
+        <source>Cannot write a temporary file in %1</source>
+        <translation>无法在 %1 写入临时文件</translation>
+    </message>
+    <message>
+        <source>Invalid Configuration</source>
+        <translation>配置无效</translation>
+    </message>
+    <message>
+        <source>The configuration was not saved: %1</source>
+        <translation>配置未保存：%1</translation>
+    </message>
+    <message>
+        <source>Cannot write %1</source>
+        <translation>无法写入 %1</translation>
+    </message>
+    <message>
+        <source>Saved: %1</source>
+        <translation>已保存：%1</translation>
     </message>
 </context>
 </TS>

@@ -16,31 +16,7 @@
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
-/* 规格文件候选：安装/开发数据目录下的 frontends/，外加用户覆盖目录。 */
-static QStringList frontendSpecFiles()
-{
-    QStringList dirs;
-    GPtrArray *candidates = rh_path_data_dir_candidates();
-    for (guint i = 0; i < candidates->len; i++) {
-        const char *dir = static_cast<const char *>(g_ptr_array_index(candidates, i));
-        dirs.append(QDir(QString::fromUtf8(dir)).filePath(QStringLiteral("frontends")));
-    }
-    g_ptr_array_free(candidates, TRUE);
-    dirs.append(QDir(QString::fromUtf8(g_get_user_config_dir()))
-                    .filePath(QStringLiteral("rom-hamster/frontends")));
-
-    QStringList files;
-    for (const QString &dir : dirs) {
-        const QFileInfoList entries =
-            QDir(dir).entryInfoList({QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
-        for (const QFileInfo &entry : entries) {
-            const QString path = entry.absoluteFilePath();
-            if (!files.contains(path))
-                files.append(path);
-        }
-    }
-    return files;
-}
+#include "config-paths.h"
 
 ExportThread::ExportThread(const QString &dbPath, const QString &root,
                            const RhPlatformRules *rules, const QString &specPath,
@@ -118,7 +94,7 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
     auto *specRow = new QHBoxLayout();
     m_spec = new QComboBox(this);
     m_spec->setMinimumWidth(360);
-    const QStringList specs = frontendSpecFiles();
+    const QStringList specs = guiFrontendSpecFiles();
     for (const QString &path : specs) {
         m_spec->addItem(QFileInfo(path).completeBaseName(), path);
         m_spec->setItemData(m_spec->count() - 1, path, Qt::ToolTipRole);

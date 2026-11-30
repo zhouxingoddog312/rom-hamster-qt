@@ -213,6 +213,8 @@ if(RH_GUI)
         src/gui/dedup-dialog.cpp
         src/gui/export-dialog.cpp
         src/gui/import-dups-dialog.cpp
+        src/gui/config-editor-dialog.cpp
+        src/gui/settings-dialog.cpp
         src/gui/version-check.cpp
         resources/resources.qrc
         ${RH_TRANSLATIONS_QRC}

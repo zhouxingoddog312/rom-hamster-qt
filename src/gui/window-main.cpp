@@ -35,6 +35,8 @@
 
 #include <QApplication>
 
+#include "config-editor-dialog.h"
+#include "config-paths.h"
 #include "dat-dialog.h"
 #include "dedup-dialog.h"
 #include "export-dialog.h"
@@ -42,6 +44,7 @@
 #include "import-job.h"
 #include "model-games.h"
 #include "rh-version.h"
+#include "settings-dialog.h"
 #include "window-detail.h"
 
 MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &root,
@@ -133,7 +136,7 @@ void MainWindow::buildActions()
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_root));
     });
 
-    QAction *datSources = new QAction(tr("DAT Sources…"), this);
+    QAction *datSources = new QAction(tr("DAT Downloads…"), this);
     connect(datSources, &QAction::triggered, this, [this]() {
         DatDialog dialog(m_dbPath, this);
         dialog.exec();
@@ -178,6 +181,62 @@ void MainWindow::buildActions()
         dialog.exec();
     });
 
+    QAction *programSettings = new QAction(tr("Program Settings…"), this);
+    connect(programSettings, &QAction::triggered, this, [this]() {
+        SettingsDialog dialog(m_dbPath, m_root, this);
+        dialog.exec();
+    });
+
+    QAction *platformRules = new QAction(tr("Platform Rules…"), this);
+    connect(platformRules, &QAction::triggered, this, [this]() {
+        ConfigEditorDialog dialog(ConfigKind::PlatformRules, guiPlatformsOverridePath(),
+                                  guiDataFile(QStringLiteral("platforms.conf")),
+                                  tr("Platform Rules"), this);
+        dialog.exec();
+    });
+
+    QAction *datSourceList = new QAction(tr("DAT Source List…"), this);
+    connect(datSourceList, &QAction::triggered, this, [this]() {
+        ConfigEditorDialog dialog(ConfigKind::DatSources, guiDatSourcesOverridePath(),
+                                  guiDataFile(QStringLiteral("dats/sources.conf")),
+                                  tr("DAT Source List"), this);
+        dialog.exec();
+    });
+
+    QAction *frontendSpecs = new QAction(tr("Front-end Specs…"), this);
+    connect(frontendSpecs, &QAction::triggered, this, [this]() {
+        const QStringList specs = guiFrontendSpecFiles();
+        if (specs.isEmpty()) {
+            QMessageBox::information(
+                this, tr("Front-end Specs"),
+                tr("No front-end specification files were found."));
+            return;
+        }
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(
+            this, tr("Front-end Specs"), tr("Specification:"), specs, 0, false, &ok);
+        if (!ok || chosen.isEmpty())
+            return;
+        const QString target = QDir(guiFrontendsOverrideDir())
+                                   .filePath(QFileInfo(chosen).completeBaseName()
+                                             + QStringLiteral(".conf"));
+        ConfigEditorDialog dialog(ConfigKind::FrontendSpec, target, chosen,
+                                  tr("Front-end Specs"), this);
+        dialog.exec();
+    });
+
+    QAction *openConfigDir = new QAction(tr("Open Config Directory"), this);
+    connect(openConfigDir, &QAction::triggered, this, [this]() {
+        const QString dir = guiConfigDir();
+        if (!QDir().mkpath(dir)) {
+            QMessageBox::warning(this, tr("Open Config Directory"),
+                                 tr("Cannot create the configuration directory: %1")
+                                     .arg(QDir::toNativeSeparators(dir)));
+            return;
+        }
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
+
     QMenu *importMenu = menuBar()->addMenu(tr("Import Games"));
     importMenu->addAction(m_importAction);
     importMenu->addAction(m_importFilesAction);
@@ -187,7 +246,6 @@ void MainWindow::buildActions()
     manageMenu->addAction(m_detailAction);
     manageMenu->addSeparator();
     manageMenu->addAction(findDuplicates);
-    manageMenu->addAction(datSources);
     manageMenu->addSeparator();
     manageMenu->addAction(openDir);
     manageMenu->addSeparator();
@@ -195,6 +253,16 @@ void MainWindow::buildActions()
 
     QMenu *exportMenu = menuBar()->addMenu(tr("Export Games"));
     exportMenu->addAction(exportManifest);
+
+    QMenu *settingsMenu = menuBar()->addMenu(tr("Settings"));
+    settingsMenu->addAction(programSettings);
+    settingsMenu->addSeparator();
+    settingsMenu->addAction(platformRules);
+    settingsMenu->addAction(datSources);
+    settingsMenu->addAction(datSourceList);
+    settingsMenu->addAction(frontendSpecs);
+    settingsMenu->addSeparator();
+    settingsMenu->addAction(openConfigDir);
 
     QMenu *aboutMenu = menuBar()->addMenu(tr("About"));
     aboutMenu->addAction(about);

@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "config-paths.h"
 #include "core-bridge.h"
 #include "rh-version.h"
 #include "version-check.h"
@@ -50,23 +51,6 @@ QIcon applicationIcon()
                      QSize(size, size));
     }
     return icon;
-}
-
-/* 数据文件（platforms.conf）查找：候选目录由核心统一提供（§10.2），
- * 这里只负责拼文件名并检查是否存在。 */
-QString findDataFile(const QString &name)
-{
-    GPtrArray *dirs = rh_path_data_dir_candidates();
-    QString found;
-    for (guint i = 0; i < dirs->len && found.isEmpty(); i++) {
-        const char *dir = static_cast<const char *>(g_ptr_array_index(dirs, i));
-        const QString candidate =
-            QDir(QString::fromUtf8(dir)).filePath(name);
-        if (QFileInfo::exists(candidate))
-            found = QDir::cleanPath(candidate);
-    }
-    g_ptr_array_free(dirs, TRUE);
-    return found;
 }
 
 QString singleInstanceName()
@@ -260,7 +244,7 @@ int main(int argc, char *argv[])
 
     /* --- 平台规则（缺失时仍可浏览，导入会被禁用） --- */
     RhPlatformRules *rules = nullptr;
-    const QString rulesPath = findDataFile(QStringLiteral("platforms.conf"));
+    const QString rulesPath = guiActivePlatformsPath();
     if (!rulesPath.isEmpty()) {
         gchar *message = nullptr;
         rules = rh_platform_rules_load(rulesPath.toUtf8().constData(), &err, &message);
