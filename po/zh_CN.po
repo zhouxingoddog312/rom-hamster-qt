@@ -8,7 +8,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: rom-hamster 0.1.0\n"
+"Project-Id-Version: rom-hamster 0.1.1\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-21 16:27+0800\n"
 "PO-Revision-Date: 2026-11-21 10:50+0800\n"

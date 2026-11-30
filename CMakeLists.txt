@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(rom-hamster
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "Windows 11 / Linux 双端 ROM 库管理器"
     LANGUAGES C CXX
 )

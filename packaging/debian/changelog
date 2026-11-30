@@ -1,3 +1,13 @@
+rom-hamster (0.1.1) unstable; urgency=medium
+
+  * 实机验收修复：递归导入子目录、按文件导入、同名 ROM 共存、DAT 下载。
+  * 查重退出码改为 0/1/2 三分语义，GUI 支持查看与删除重复项。
+  * 菜单按导入/管理/导出游戏三段组织，新增导出对话框。
+  * 新增设置菜单，可编辑平台规则、DAT 源清单与前端规格。
+  * Windows GUI 构建目录增加非 ASCII 路径守卫。
+
+ -- zhouxingoddog312 <zhouxingoddog312@users.noreply.github.com>  Mon, 30 Nov 2026 18:30:00 +0800
+
 rom-hamster (0.1.0) unstable; urgency=medium
 
   * 首个可安装包：CLI、核心库、/etc 配置与平台规则、man page。
