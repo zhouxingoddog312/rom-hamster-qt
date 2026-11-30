@@ -6,7 +6,7 @@
 #   GITEE_TOKEN=<个人访问令牌> sh packaging/publish-gitee.sh v0.1.0
 #   GITEE_REPO=owner/repo 可覆盖默认仓库（默认 goddog312/rom-hamster-qt）
 #   DIST_DIR=... 可覆盖产物目录（默认仓库下 dist/）
-#   RH_GITEE_UPLOAD_JOBS=3 可覆盖并发上传数（默认 3；设为 1 回到串行）
+#   RH_GITEE_UPLOAD_JOBS=1 可覆盖并发上传数（默认 1 串行，大文件并发会被 Gitee 阻塞）
 #
 # 幂等：Release 已存在时复用；同名附件先删除再上传，保证重跑后内容最新。
 # 只上传正式产物与 SHA256SUMS，任何调试/日志文件都不会被本脚本带上。
@@ -184,11 +184,11 @@ upload_one() {
     safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
     upjson="$tmp/up-$safe.json"
     # 关闭 Expect: 100-continue，否则大文件在部分网关下会一直挂起。
-    # 低于 10 KB/s 持续 60 秒即中断并重试，避免 0 字节空等满 max-time。
+    # 单次最多 15 分钟；失败后最多再试 2 次，避免整轮空等数小时。
     upcode=$(curl -sS -o "$upjson" -w '%{http_code}' -X POST \
-        -H 'Expect:' --connect-timeout 30 --max-time 1800 \
+        -H 'Expect:' --connect-timeout 30 --max-time 900 \
         --speed-limit 10240 --speed-time 60 \
-        --retry 5 --retry-delay 5 --retry-all-errors \
+        --retry 2 --retry-delay 15 --retry-all-errors \
         "$api/releases/$rid/attach_files?access_token=$token" \
         -F "file=@$dist/$name") || upcode=000
     case "$upcode" in
@@ -202,9 +202,18 @@ upload_one() {
     esac
 }
 
-printf '%s\n' "$assets" | sed '/^$/d' | sort -u >"$tmp/upload-list.txt"
-jobs=${RH_GITEE_UPLOAD_JOBS:-3}
-case "$jobs" in '' | *[!0-9]*) jobs=3 ;; esac
+# 小文件优先：即使大文件重试失败，其余资产也已经上传完成，重跑只需补大文件。
+: >"$tmp/upload-list.txt"
+printf '%s\n' "$assets" | sed '/^$/d' | sort -u |
+    while IFS= read -r name; do
+        size=$(wc -c <"$dist/$name" | tr -d ' ')
+        printf '%s\t%s\n' "$size" "$name"
+    done |
+    sort -n -k1,1 | cut -f2- >"$tmp/upload-list.txt"
+# Gitee 附件接口在大文件并发时会互相阻塞（0 字节挂起），默认串行，
+# 与 v0.1.0 已验证的发布方式保持一致；确认网络条件好时再手动调高。
+jobs=${RH_GITEE_UPLOAD_JOBS:-1}
+case "$jobs" in '' | *[!0-9]*) jobs=1 ;; esac
 [ "$jobs" -ge 1 ] 2>/dev/null || jobs=1
 echo "    并发数：$jobs"
 
