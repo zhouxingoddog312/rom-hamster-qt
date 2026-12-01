@@ -1,7 +1,17 @@
 # rom-hamster（C/C++ + Qt 6）架构与依赖说明
 
-> 版本：v0.8（2026-11-18）
-> 本版修订：
+> 版本：v0.9（2026-12-01）
+> 本版修订（文档与实现对齐，不改变任何行为）：
+> 1. 补齐 v0.8 之后已落地的三块内容：schema v5/v6（`roms.dat_name`、`roms.canon_sha1`、
+>    `media.crc32/sha1`）、重复文件识别（`dedup`）、DAT 阶段一~五（源清单、下载与续传、
+>    标准文件名、导出名切换、GUI DAT 对话框）。
+> 2. §2.3/§5/§9.3/§10/§11 按实际代码修正：CLI 实际子命令集合；`rh-config` 五层配置与
+>    `init`/`import`/`config` 子命令**尚未实现**（现状口径见 §10 开头）；GUI 未使用 `.ui`，
+>    控件树全部由代码构建；新增设置菜单与详情页文件级操作。
+> 3. §14 补 DAT 五阶段、去重与 v0.1.0/v0.1.1 发布记录；§16 补本版新增已定项；
+>    实机验收清单改指向 `specs/release-current/checklist.md`。
+>
+> v0.8（2026-11-18）修订：
 > 1. 吸收 DAT 生态调研结论：匹配顺序改为 `sha1 → md5 → crc32`（先按 size 缩小范围，无 size 条目豁免）；Redump `<disk>` 以 `entry_type='disk'` 入库（只取 name/sha1/md5），`<sample>` 只计数不入库；`dats.file_sha1` 记录 DAT 文件自身哈希（解析时顺带计算，不额外读盘）；重导时内容未变直接跳过，`force` 可强制重建；schema 升到 v4（`entry_type`、`file_sha1`、`(size, crc32)` 复合索引），新增 v3→v4 迁移。
 > 2. §3.5、§5、§7.5、§15.2 的匹配顺序与上述保持一致（刮削查询键同步为强到弱）。
 > 3. §14 M2 增加 `import` 执行阶段：临时名 → 原子改名 → 单条事务（游戏 + ROM/媒体/补丁 + `job_items` 同事务），失败回滚已复制文件，取消只发生在条目边界；DAT 匹配在复制流中顺带算 CRC32，唯一命中才回填 `dat_id`/`dat_source`；碟号解析（至少两个不同碟号才算多碟）、按碟号排序的 m3u（`generate_m3u` 选项，默认关闭）、补丁类型判定已接入。压缩包六级分流落到 `classify`（纯条目名判定）与预扫描；作业按 `job_items` 来源标签续做。
@@ -49,7 +59,7 @@
 | 图标 | 素材在 `resources/icons/`：`rom-hamster.svg`（512×512）为源，`rom-hamster-{16,32,48,256}.png` 由它导出；GUI 经 `.qrc` 的 `/icons` 前缀加载；安装时映射到 hicolor；`.ico` 由构建从 256 PNG 生成 | §1.1 §9.3 |
 | 二进制命名 | CLI `rom-hamster`、GUI `rom-hamster-gui`，Windows 加 `.exe` | §9.3 |
 | 打包 | Linux：deb 三包 + CLI tarball + GUI AppImage；Windows：zip + Inno Setup | §9 |
-| 配置 | 五层合并 + 来源记录 + `config --explain`；双端路径映射 | §10 |
+| 配置（目标） | 五层合并 + 来源记录 + `config --explain`；双端路径映射；**当前未实现**，见「配置现状」行 | §10 |
 | 既有收藏 | 以库目录为契约；不读取第三方管理器或历史格式的数据库/配置 | §12 |
 | i18n | CLI 用 gettext；GUI 用 Qt Linguist（`.ts`/`.qm`） | §11 |
 | 首启与拖拽 | GUI 启动即弹目录选择；`dragEnterEvent`/`dropEvent` 走同一导入管线，进 M4 | §11 |
@@ -57,7 +67,11 @@
 | 代码托管 | Gitee 主仓 + GitHub 同名镜像（单向）；CI 由 GitHub Actions 在镜像上自动跑四组矩阵 | §8.4 README |
 | 升级 | 三端原地覆盖；启动时 schema 迁移 + 降级防护 | §9.4 |
 | 版本检查 | GUI 启动静默检查；仅提示并打开下载页，不下载不安装 | §11 |
-| 已定项 | 8 项决策与 2 个遗留问题 | §16 |
+| 去重 | 整文件 `sha1` + 去头 `canon_sha1`；只识别不删文件，导入时按项选忽略/共存/覆盖 | §14 |
+| DAT 下载 | 自建清单 + 多镜像；`.part` + sha1 校验 + 原子替换 + 续传/重试；只写库不写盘 | §14 |
+| 配置现状 | 五层合并与 `config --explain` **未实现**；实际为 GUI `QSettings` + 三级文件查找 | §10 |
+| CLI 命令面 | `list/search`、`show`、`edit`、`delete`、`stats`、`export`、`dat`、`dedup`、`help`、`version`；无 `init`/`import`/`config` | §9.3 |
+| 已定项 | 13 项决策与 1 个遗留问题 | §16 |
 
 ---
 
@@ -70,7 +84,7 @@
 
 | 产物 | 说明 | 图形依赖 |
 |---|---|---|
-| `rom-hamster`（CLI） | 全部功能可通过命令与子命令使用；可脚本化、可在纯命令行系统运行 | 无 |
+| `rom-hamster`（CLI） | 检索、详情、编辑、删除、统计、导出、DAT、去重均可用；**导入交互只在 GUI**，CLI 不提供 | 无 |
 | `rom-hamster-gui` | 同一套核心，Qt 6 Widgets 前端（C++17） | Qt 6 Core/Gui/Widgets |
 | `libromham` | 核心库（C11），两个前端共享，不含任何 GUI 工具包符号 | 无 |
 
@@ -220,6 +234,27 @@ rom-hamster/
 │  └─ windows/                 # .iss + windeployqt 脚本
 └─ tools/
 ```
+
+### 2.3 实际文件清单（v0.9）
+
+上图是设计时的目录规划；以下差异以实现为准：
+
+- **未使用 `.ui`**：GUI 全部用 C++ 代码构建控件树，`.qrc` 只收录图标与 Qt 翻译。
+  同一条 §11「界面构建」的"Qt Widgets"要求以本节为准，"`.ui`"不再作为约束。
+- **尚未落地的模块**：`rh-fs`（能力并入 `rh-path`/`rh-archive`）、`rh-config`（见 §10
+  开头的实现状态）、`job`（作业持久化由 `store` 的 `jobs/job_items` 接口 + `import`
+  承担）、`plugin`（代码型扩展点 vtable 尚未接入）。
+- **实际的 core 源文件**：`rh-ctx`、`rh-err`、`rh-str`、`rh-path`、`rh-fname`、`rh-hash`、
+  `rh-records`、`rh-ui.h`、`platform`、`classify`、`rh-archive`、`store`、`store-schema`、
+  `dat`、`dat-source`、`dat-fetch`、`library`、`import`、`export`、`query`、`detail`、
+  `manage`、`dedup`。
+- **实际的 GUI 文件**：`main.cpp`、`ui-qt.cpp`、`window-main.cpp`、`window-detail.cpp`、
+  `model-games.cpp`、`import-job.cpp`、`import-dups-dialog.cpp`、`dedup-dialog.cpp`、
+  `dat-dialog.cpp`、`export-dialog.cpp`、`settings-dialog.cpp`、`config-editor-dialog.cpp`、
+  `version-check.cpp`、`config-paths.h`。
+- **实际的 CLI 文件**：`main.c`、`cli-common.c`、`i18n.c`、`cmd-query.c`、`cmd-detail.c`、
+  `cmd-manage.c`、`cmd-export.c`、`cmd-dat.c`、`cmd-dedup.c`。CLI 不含导入交互，
+  因此没有 `ui-cli.c`，`rh_ui` 目前只有 Qt 一份实现。
 
 ---
 
@@ -460,8 +495,14 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
   `dat_entries` 尚未写入过用户数据，重建不涉及数据取舍。
 - **v3 → v4**：`dats` 加 `file_sha1`（识别原地替换的同名 DAT），`dat_entries` 加
   `entry_type`（旧行默认 `rom`），并新建 `(size, crc32)` 复合索引。
+- **v4 → v5**：`roms` 加 `dat_name`，保存 DAT 命中的标准 ROM 名；导入时唯一命中可据此
+  改名（默认关闭改名，只存标准名），导出时可按 `original/dat/display` 三种名字切换。
+- **v5 → v6**：`roms` 加 `canon_sha1`（去头摘要），`media` 加 `crc32`/`sha1`，并补
+  `roms(sha1)`、`roms(size)`、`roms(canon_sha1)`、`media(sha1)`、`media(size)` 五个索引，
+  供重复文件识别使用。
 
-新建库先建 v1 再在同一事务里依次执行 v2、v3、v4 的语句；旧库打开时按同一组语句单事务迁移，失败回滚并保留原库。
+新建库先建 v1 再在同一事务里依次执行 v2…v6 的语句；旧库打开时按同一组语句单事务迁移，
+失败回滚并保留原库。v1→v2→…→v6 的每一段都有独立单测（`core/store`）。
 
 ### 3.5 已定决策（不再讨论）
 
@@ -599,6 +640,11 @@ typedef struct {
 | `detail` | 组装只读 `RhGameDetail` |
 | `manage` | 编辑/删除/碟片/补丁/统计/完整性 |
 | `job` | 作业生命周期、进度、取消、队列持久化 |
+| `dat-source` | 解析 DAT 源清单（`sources.conf`）与环境变量/用户覆盖的查找顺序 |
+| `dat-fetch` | 按清单下载 DAT：`.part` → sha1 校验 → 原子替换；镜像回退、断点续传、重试（libcurl） |
+| `dedup` | 去头判定、缺失摘要回填、重复簇报告；只读，不删任何文件 |
+
+实现状态（v0.9）：上表 `rh-fs`、`rh-config`、`job`、`plugin` 尚未落地，实际文件清单见 §2.3。
 
 硬边界见 §5.1。
 
@@ -607,7 +653,7 @@ typedef struct {
 - **分类优先级链**（classify）：压缩包 → 通用补丁（`.ips/.bps/.ups/.ppf/.xdelta/.xdelta3/.patch/.ips32`）→ 平台二义后缀 → 平台专属补丁 → ROM 本体（且当扩展名同时是媒体类型时，用 `dual_role_kind` 判真实内容）→ 媒体/说明。**必须先判真实内容再判 ROM**；否则 `.jpg` 会被当 videopac ROM、`.md` 会被当 megadrive ROM。
 - **压缩包六级分流**：PSV 整库（按 `sce_sys/`、`PCSH*` 路径特征识别，整体入库不解压）→ 纯补丁包 → 街机 ZIP（按 `[arcade_rom_suffixes]` 判定多文件）→ 二义性包 → 单 ROM 包 → 混合包。分流只依据条目名，不读内容；PSV/街机/单 ROM 三类按整包入库（`rom_format` 记外层容器）；纯补丁/二义/混合三类都计数并生成待决策条目，纯补丁包由 UI 指定已有游戏，后两者由 UI 指定平台，均不静默当 ROM。
 - **平台判定**：扩展名唯一命中 → 直接用；多平台命中 → 走 `ui->choose`；目录名反查走 `aliases`（`resolve_platform_dir`）。
-- **媒体归属**：孤立媒体按核心名归一后做相似度匹配，阈值取配置 `duplicate_check_threshold`（默认 70）。
+- **媒体归属**：设计意图是孤立媒体按核心名归一后做相似度匹配，阈值取 `duplicate_check_threshold`（默认 70）；**当前未实现自动归属**——相似度只在重复处置对话框里作为参考显示，媒体落位依赖包内相对路径与详情页手工补齐（§11）。
 - **目录命名**：`sanitize_dirname` 规则固定，保证库内文件布局稳定；Windows 额外处理保留名（`CON`/`PRN`/`AUX`/`NUL`/`COM1`…）、结尾点与空格。见 §15。
 
 ### 5.1 职责边界（越界即视为架构错误）
@@ -626,6 +672,9 @@ typedef struct {
 | `manage` | 编辑/删除/碟片/补丁/统计/完整性 | 不做检索展示 |
 | `export` | 遍历输出、模板渲染、媒体复制/压缩 | 不改库 |
 | `job` | 作业生命周期、进度、取消、队列持久化 | 不懂业务 |
+| `dat-source` | 解析清单、给出镜像顺序与最终生效文件 | 不下载、不校验已下载文件、不写库 |
+| `dat-fetch` | 下载、校验、原子替换、续传与重试 | 不解析 DAT、不写库、不决定归属平台 |
+| `dedup` | 按摘要给出重复簇与处置建议 | **不删文件、不改文件、不写业务记录**（只回填摘要） |
 | `store` | 唯一持有 SQL | 不做业务判断 |
 
 外加一条硬规则：除 `store.c` 外任何源文件出现 SQL 语句即为错误（可用 `grep` 进 CI 检查）。
@@ -636,7 +685,8 @@ typedef struct {
 
 ### 6.1 `rh_ui` 接口
 
-核心层只认这张表，不认终端也不认 Qt；CLI 与 Qt 各实现一份。
+核心层只认这张表，不认终端也不认 Qt。当前只有 Qt 一份实现（`src/gui/ui-qt.cpp`）；
+CLI 不含导入交互，因此没有 `rh_ui` 的终端实现（与 §2.3 一致）。
 
 ```c
 typedef struct RhUi {
@@ -1116,8 +1166,9 @@ zip 形态下 `<install>` 指解压根目录（即 `bin\` 的上一级）；查�
 
 ### 9.3 命名与命令集
 
-- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令 `init / import / list / search / show / edit / delete / export / stats / config / help / version`。
-- GUI 为 `rom-hamster-gui`（Windows 为 `rom-hamster-gui.exe`）；Linux 桌面文件 `Exec=rom-hamster-gui`。
+- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令：`list`（别名 `search`）、`show`、`edit`、`delete`、`stats`、`export`、`dat`（下分 `import` / `list` / `sources` / `update`）、`dedup`、`help`、`version`。`--db PATH` 缺省取 `ROM_HAMSTER_DB`，再缺省为 `./romhamster.db`。
+  **尚未实现**：`init`、`import`（导入交互只在 GUI）、`config`（五层配置，见 §10 开头的实现状态）。
+- GUI 为 `rom-hamster-gui`（Windows 为 `rom-hamster-gui.exe`）；Linux 桌面文件 `Exec=rom-hamster-gui`。启动参数：`--db PATH`、`--root DIR`、`--import DIR`（启动后导入该目录）、`--screenshot PATH`（首帧后抓主窗口并退出，供 AppStream 截图）、`--version`（在 `QApplication` 之前输出，便于无窗口自动化）。
 - AppImage 的应急 CLI 入口为 `rom-hamster.AppImage --cli …`；CLI 的免安装形态为 `rom-hamster-<ver>-linux-x86_64.tar.gz`。
 - 图标资产：素材在 `resources/icons/`——`rom-hamster.svg` 为源文件（512×512，内嵌 512×512 位图，非真矢量），`rom-hamster-{16,32,48,256}.png` 由它导出并入库，`preview-64.png` 仅供评审（不入 `.qrc`、不安装）。GUI 经 `resources/resources.qrc` 的 `/icons` 前缀加载 PNG，SVG 不进 `.qrc`（避免引入 QtSvg）；Windows 的 `rom-hamster.ico` 由构建从 `rom-hamster-256.png` 生成。安装时 CMake 将四个 PNG 与 SVG 映射为 hicolor 布局（`/usr/share/icons/hicolor/<尺寸>/apps/rom-hamster.png`、`.../scalable/apps/rom-hamster.svg`），Windows 装 ICO（窗口图标同时用 PNG）。SVG、四个 PNG、ICO 必须保持同一图形。
 - 不提供与其他 ROM 管理器或历史版本的行为兼容层、配置兼容层、元数据转换层。
@@ -1138,6 +1189,18 @@ zip 形态下 `<install>` 指解压根目录（即 `bin\` 的上一级）；查�
 ---
 
 ## 10. 配置系统
+
+**实现状态（v0.9）**：五层配置与 `rom-hamster config --explain` **尚未实现**，本节其余内容是目标设计，
+不是当前行为。当前实际生效的是：
+
+- 库根目录由 GUI 写入 `QSettings`（键 `library/root`）；CLI 用 `--db PATH`（缺省
+  `ROM_HAMSTER_DB`，再缺省 `./romhamster.db`）。两个前端都没有"从配置文件读 `ROM_ROOT`"的路径。
+- 平台规则 `platforms.conf`、DAT 清单 `dats/sources.conf`、前端规格 `frontends/*.conf`
+  按"环境变量（`ROM_HAMSTER_*`）→ 用户配置目录（Linux `~/.config/rom-hamster`、
+  Windows `%APPDATA%\rom-hamster`）→ 数据目录（安装目录 `share/rom-hamster` / 源码树 `data/`）"
+  逐级查找，先找到先用；GUI 的设置菜单即编辑这一层用户覆盖文件。
+- 下表的其余键（`dat_match_hash`、`auto_generate_m3u`、`duplicate_check_threshold` 等）
+  目前只有代码内默认值，没有读取配置文件的入口。
 
 沿用 `GKeyFile` 的 `[default]` 段。键名是公开契约：新增键只追加，不重命名；下表是基础清单，刮削相关键见 §7.5.3。
 
@@ -1210,12 +1273,15 @@ ROM_ROOT = /home/zhoux/roms
 | 项 | 要求 |
 |---|---|
 | 应用生命周期 | `QApplication`；`QLocalServer` 单实例：第二次启动不新开进程，改为激活已有窗口并接收参数（Windows 与 Linux 同一实现） |
-| 界面构建 | Qt Widgets + `.ui` + `.qrc` 编译进二进制；不手写整棵控件树；明暗主题跟随系统（`QStyleHints::colorScheme`），不做强制主题 |
+| 界面构建 | Qt Widgets；控件树由代码构建（本项目不使用 `.ui`），`.qrc` 收录图标与 Qt 翻译并编译进二进制；明暗主题跟随系统（`QStyleHints::colorScheme`），不做强制主题 |
 | 主窗口列表 | `QTableView` + 自定义 `QAbstractTableModel`，按需分页读取核心；行高固定、按视口取数，保证万行级滚动；筛选条件交给核心 SQL，不在 GUI 侧全量过滤 |
 | 详情页（媒体同窗） | 元数据 `QFormLayout`/`QGridLayout` + 8 类资源分页（`QTabWidget`/`QStackedWidget`：ROM文件/封面/截图/视频/横幅/合成图/说明/补丁），与游戏目录的 8 个子目录一一对应。图片经 `QImageReader` 在工作线程解码、按控件尺寸缩放、磁盘缩略图缓存（键 = 路径+mtime+尺寸，目录 `QStandardPaths::CacheLocation/thumbs`）；视频默认 `QDesktopServices::openUrl` 交外部播放器，启用 Qt Multimedia 构建时用 `QMediaPlayer` + `QVideoWidget` 内嵌播放；说明文本用只读 `QPlainTextEdit` 显示原文（**不解析 Markdown**） |
+| 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入回收站/废纸篓（`QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
+| 设置菜单 | `Settings` 菜单：程序设置（库根目录、库文件、配置/数据目录）、平台规则、DAT 源清单、前端规格、打开配置目录。后三类可在内置编辑器里直接改并写回用户覆盖文件（`~/.config/rom-hamster`，Windows 为 `%APPDATA%\rom-hamster`），保存前做语法校验 |
+| 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（忽略/共存/覆盖 + 应用到全部） |
 | 图标与元数据 | 素材在 `resources/icons/`：`rom-hamster.svg` 为源文件，`rom-hamster-{16,32,48,256}.png` 由它导出并入库；GUI 用 `QIcon` 从 `.qrc` 的 `/icons` 前缀逐尺寸组装（SVG 不入 `.qrc`，不引 QtSvg）；构建从 `rom-hamster-256.png` 生成 `.ico`；Linux `.desktop`（`Exec=rom-hamster-gui`）+ AppStream metainfo（含截图与发布说明）+ man page |
 | 国际化 | CLI：gettext，msgid 用英文，提供 `zh_CN` `.po`；GUI：Qt Linguist，`.ts` 源文件 + `.qm` 编译进 `.qrc`。AppStream 描述必须英文。核心库不含任何用户可见字符串，两套 i18n 互不重叠 |
-| 首次运行 | CLI：`ROM_ROOT` 未配置时报错并提示 `rom-hamster init --root <dir>`。GUI：启动即 `QFileDialog::getExistingDirectory` 选目录，选完直接建库入库并进入主窗口，不插入欢迎页 |
+| 首次运行 | CLI：没有 `init` 子命令；用 `--db PATH` 打开或新建库（缺省 `ROM_HAMSTER_DB` → `./romhamster.db`）。GUI：启动即 `QFileDialog::getExistingDirectory` 选目录，选完建 `<ROM_ROOT>/romhamster.db` 并进入主窗口，不插入欢迎页 |
 | 库版本防护 | 启动时检查 `PRAGMA user_version`：低于当前则迁移；高于当前则只读并提示"请升级 rom-hamster"，禁止写入（§3.4、§9.4） |
 | 版本检查 | 仅 GUI：启动后异步 GET `update_check_url` 的 JSON（`{"version":"x.y.z","url":"..."}`），3 秒超时；失败/断网静默，不影响启动；远程版本更高时用非模态提示打开下载页，**不下载、不安装**；结果按 `update_check_interval_hours` 缓存。CLI 不检查 |
 | 拖拽导入 | `dragEnterEvent`/`dropEvent` 接收文件与目录列表，落入后**走同一条两阶段导入管线**（不新增代码路径），支持多选与目录递归。进 M4 |
@@ -1316,7 +1382,7 @@ ROM_ROOT = /home/zhoux/roms
 
 | 阶段 | 交付物 | 验收 |
 |---|---|---|
-| **M0 骨架** | CMake 四组构建配置（Linux/Windows × CLI/GUI）、`RhCtx`/`RhErr`、`rh-config` 五层加载、`store_open`+v1 schema+迁移、`rom-hamster --version`、`rom-hamster-gui` 空窗口 | Linux/Windows × CLI/GUI 四组构建通过；`ldd`/`dumpbin` 断言核心不含 Qt/GTK；两个二进制在两个平台都能启动 |
+| **M0 骨架** | CMake 四组构建配置（Linux/Windows × CLI/GUI）、`RhCtx`/`RhErr`、`store_open`+v1 schema+迁移、`rom-hamster --version`、`rom-hamster-gui` 空窗口（原计划含 `rh-config` 五层加载，实际未实现，见 §10） | Linux/Windows × CLI/GUI 四组构建通过；`ldd`/`dumpbin` 断言核心不含 Qt/GTK；两个二进制在两个平台都能启动 |
 | **M1 存储与规则** | `store_*` 全量、`RhGame`/`RhFilter`、`platform.c` 解析 101 平台、deb 骨架 + **首个可安装 deb**、Windows zip 骨架 | 101 个平台、5 段规则全部解析成功且媒体类型识别有单测；`store_*` 的 CRUD、`dir_path` UNIQUE、级联删除有测试；`user_version` 高于程序版本时只读拒绝写入的用例通过；`dpkg -i` 后 `rom-hamster --version` 可运行；**解压 zip 后，在只保留 System32 的 PATH 下 `bin\rom-hamster.exe --version` 返回 0**（zip 自包含）；`lintian` 无 error |
 | **M2 导入** | `classify`、`archive`（libarchive）、`job` 作业线程、`dat` 索引、`library` 整库、`import` 编排 | fixtures 的 5 类压缩包（zip/7z/rar/单 ROM/混合）+ PSV 特征包 + 二义扩展名 + 多碟 CD 全部落到正确目录；两个平台上进程被杀后重启能续做且库里无半个条目；该阶段 deb 与 zip 仍可安装 |
 | **M3 检索/管理/导出** | `query`、`detail`（CLI 纯文本）、`manage`、`export` 模板引擎 + 三份前端规格 | 13 维筛选 + 4 排序键结果与直接 SQL 对齐；导出的 ES-DE / Pegasus 清单能被对应前端正常读取；golden file 逐字节 diff 通过；故意写错的模板在**加载期**报出文件名与行号 |
@@ -1504,7 +1570,7 @@ MinGW 运行时，再用仅含 `System32` 的 PATH 自检）、`packaging/make-d
   `packaging/windows/ChineseSimplified.isl`，不再依赖编译器目录。
 
 仍缺：安装/升级/卸载类验收与 §14.1 指标需要实机，见
-`specs/release-v0.1.0/checklist.md`。
+`specs/release-current/checklist.md`（v0.1.0 时期的清单已并入该文件，不再单独维护）。
 
 **发布自动化补齐（2026-11-21 第二轮）**
 
@@ -1531,6 +1597,48 @@ MinGW 运行时，再用仅含 `System32` 的 PATH 自检）、`packaging/make-d
   `CURLOPT_RESUME_FROM_LARGE` 续传（服务器忽略 Range 时自动截断重来），
   每个镜像默认重试 1 次；`RhDatFetchResult` 新增 `attempts`/`resumed_from`，
   单测覆盖续传、重试计数与无 sha1 时忽略残留。
+
+**DAT 阶段一~五（2026-11-21）**
+
+- 阶段一：随程序发 `data/dats/sources.conf`（27 个平台段）+ CLI `dat import` / `dat list` /
+  `dat sources`；数据目录查找统一到 `rh_path_data_dir_candidates()`，GUI 不再自行猜路径。
+- 阶段二：`dat-fetch`（libcurl）按清单镜像顺序下载；先写 `.part`，sha1 校验通过后原子替换；
+  `--check` 只比对、`--force` 强制重下；`dat update` 可限定平台并 `--import` 顺带建索引。
+  下载目录独立于库：默认 `<用户数据目录>/rom-hamster/dats/`。
+- 阶段三：schema v5 加 `roms.dat_name`。导入唯一命中 DAT 时记录标准名，确认框可选
+  「命中 DAT 时使用标准文件名」（默认勾选）；改名只在库内进行，失败或目标已存在保留原名。
+- 阶段四：导出名模式 `original / dat / display`；复制文件、清单 `rom_file`/`rom_rel` 与
+  m3u 内容使用同一个名字，源文件仍按库内名读取。
+- 阶段五：GUI `DAT Sources…` 在后台线程检查/下载/导入、可取消；`dat update --check --quiet`
+  供定时检查（已最新退出 0、有更新 1、出错 2）；`.part` 存在且清单带 sha1 时续传，
+  服务器忽略 Range 自动截断重来，每镜像默认重试 1 次。打包侧补 libcurl：Windows CLI/GUI
+  zip 分别带 27/40 个 DLL、deb 由 `dpkg-shlibdeps` 加 `libcurl4t64`、AppImage 内含
+  `libcurl.so.4`。
+- 验收：`specs/dat-phase1..5/checklist.md` 全部勾选；GUI 走查并入实机清单。
+
+**重复文件识别（方案 B，2026-11-24）**
+
+- schema v6：`roms.canon_sha1`、`media.crc32/sha1` 与五个查询索引；`rh-hash` 新增
+  `skip_bytes`，按容器头规则跳过 NES 16 字节 / SNES 512 字节后再算 SHA1。
+- `dedup` 模块：去头判定、`backfill` 补算缺失摘要、按
+  `COALESCE(NULLIF(canon_sha1,''), sha1)` 出簇、单文件校验；默认按平台隔离，CLI 不传
+  `--platform` 时跨平台比较。
+- CLI：`dedup --root DIR [--db] [--platform] [--media] [--backfill] [--min-size N]`，
+  退出码 0（无重复）/1（有重复）/≥2（参数、根目录、库、IO、取消等硬失败）。
+- 导入前逐项处置：忽略（不复制、不入库）、共存（生成 `name (2).ext`，两份都在）、
+  覆盖（旧文件进回收站，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
+- 边界：识别只读，不删除任何文件；覆盖失败记 failed 并尽量保留旧文件；缺失文件只计入
+  failed/missing，不中断流程。
+
+**发布记录与当前未发版内容**
+
+- v0.1.0（2026-11-22）：首个可安装版本，8 个正式资产 + `SHA256SUMS`，GitHub 与 Gitee 双端。
+- v0.1.1（2026-11-30）：设置菜单与配置文件编辑、菜单按导入/管理/导出重组、导出对话框、
+  去重实机修复、Gitee 上传修复；同样 8 个资产 + 校验和。
+- v0.1.1 之后（2026-12-01，未发版）：Gitee 自动发布下线（附件 API 对大文件返回 0 字节并挂起），
+  改为 GitHub 自动发布 + Gitee 人工上传同一份资产；详情页文件级操作（缺失补入、替换、
+  重命名、删除）。本机 `main`、`origin/main`、`github/main` 同为 `6e786563`。
+- 待办：v0.1.0 起的累计实机验收项尚未执行，见 `specs/release-current/checklist.md`。
 
 ### 14.1 M4 性能验收（量化）
 
@@ -1675,6 +1783,10 @@ IO，不额外读盘），在 `store_dat_finish` 回填；编码回退导致整�
 | P6 Linux CLI | CLI 走 deb；免安装给 `.tar.gz`；AppImage **只用于 GUI**，`--cli` 仅应急，不单独出 CLI AppImage | §9.1 §9.3 |
 | P7 更新 | 只做版本检查：启动静默查询，有新版本提示并打开下载页；**不下载、不静默安装**；失败不影响启动 | §10 §11 |
 | P8 图标 | **已具备**：`resources/icons/rom-hamster.svg`（512×512，内嵌位图）与 `rom-hamster-{16,32,48,256}.png` 齐备且同一图形；GUI 经 `.qrc` 加载，ICO 由构建从 256 PNG 生成 | §1.1 §9.3 |
+| P9 去重 | **只识别不删**；摘要（整文件 sha1 + 去头 `canon_sha1`）只用于判定，不改写用户文件；导入时按项选忽略/共存/覆盖 | §14 |
+| P10 DAT 下载 | 自建 `sources.conf` + 多镜像；sha1 校验、续传、重试；下载只写库不写盘；CLI 与 GUI 共用 `dat-fetch` | §14 |
+| P11 Gitee 发布 | 自动发布**仅 GitHub**；Gitee 由人工下载资产后上传，附件数量与名称须与 GitHub 一致且对得上 `SHA256SUMS` | §14 README |
+| P12 配置现状 | 五层配置与 `config --explain` **未实现**；当前按 GUI `QSettings` + 三级文件查找运行，§10 的键表实现后才生效 | §10 |
 | 升级 | 三端原地覆盖；用户数据与库不受安装影响；启动检查 schema，高版本库只读并提示升级 | §3.4 §9.4 |
 
 ### 16.2 真正遗留的问题

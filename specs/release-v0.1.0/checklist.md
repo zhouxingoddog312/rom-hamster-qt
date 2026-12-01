@@ -1,4 +1,7 @@
-# v0.1.0 实机验收清单
+# v0.1.0 实机验收清单（历史记录）
+
+> 本文件是 v0.1.0 当时的清单，**已不再维护**；其中未勾选的项已并入
+> [../release-current/checklist.md](../release-current/checklist.md)，后续走查以那份为准。
 
 自动化部分（双端构建、`ctest`、`msgfmt`/`lrelease`、AppStream 校验、glibc 基线）
 已在 CI 与本机完成；本清单只列**必须有真实机器和桌面会话**的项目。

@@ -6,12 +6,34 @@
 Windows 11 / Linux 双端 ROM 库管理器：C11 核心 `libromham` + CLI + Qt 6 Widgets GUI。
 规格与决策见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-当前状态：**M0 骨架已完成并在双端验证**（2026-11-17）。
+当前状态（2026-12-01）：**M0–M5 已实现并出过两个正式版本**，最新发布为 **v0.1.1**
+（另有若干未发版提交，见下）。
 
-- 构建系统、核心库空壳、CLI `--version`、GUI 空窗口、schema v1 与迁移入口
-- Linux（GCC + Qt 6.10.2）与 Windows 11（MSYS2 MINGW64、GCC 16.2、Qt 6.12）各跑 CLI/GUI 两组，`ctest` 均 **5/5**；`core/path` 在含中文的项目路径下通过
+已具备的能力：
 
-业务功能从 M1 开始实现。
+- **导入**：散文件与 zip/7z/rar 压缩包两阶段导入（预扫描 → 零交互执行），压缩包六级分流
+  （PSV 整库 / 纯补丁包 / 街机 ZIP / 二义包 / 单 ROM 包 / 混合包）、碟号识别与多碟 m3u、
+  补丁归入 `patcher/`、中断续做；`job_items` 单条事务 + 原子改名 + 失败回滚。
+- **库与检索**：SQLite 单文件（schema **v6**，9 表 + FTS5），13 维筛选 + 4 种排序，
+  详情页 8 类媒体分页（图片走线程池解码与缩略图缓存，视频交外部播放器）。
+- **DAT**：`dat import/list/sources/update` 与 GUI `DAT Sources…`；自建源清单、多镜像下载、
+  `.part` + sha1 校验 + 续传/重试；命中后回填来源与标准名（可选改名）。
+- **去重**：整文件 sha1 + 去头 `canon_sha1`（NES 16 / SNES 512 字节头）；`dedup` 子命令出簇，
+  导入时逐项选择忽略 / 共存 / 覆盖，只提示不删文件。
+- **导出**：ES-DE / ES / Pegasus 三份前端规格 + 模板引擎，文件名可选
+  `original / dat / display`，golden file 逐字节比对。
+- **打包与 i18n**：三个 deb、CLI tarball、GUI AppImage、Windows zip（CLI/GUI）与
+  Inno Setup 安装包，`SHA256SUMS` 覆盖全部产物；CLI gettext 与 GUI Qt 翻译均为 zh_CN。
+
+状态口径：
+
+- 最近一次记录的测试结果是 `ctest` Linux 23/23、Windows 22/22（DAT 阶段五），
+  之后新增了 `core/dedup`，本机未重新汇总数字；当前 Linux 侧共 25 个 ctest 用例。
+- v0.1.1 之后未发版的提交：Gitee 自动发布下线改人工同步、详情页文件级操作
+  （缺失补入 / 替换 / 重命名 / 删除）。
+- **实机验收尚未完成**（安装/升级/卸载、AppImage、真实 ROM 库走查与 §14.1 性能指标），
+  逐项清单见 [specs/release-current/checklist.md](specs/release-current/checklist.md)。
+  在清单走完之前，请把当前版本当作"功能可用、验收未闭环"。
 
 ## 依赖
 

@@ -2,6 +2,9 @@
 
 依据：[spec.md](spec.md) / [tasks.md](tasks.md)。
 
+> 文末「实机走查」已并入 [../release-current/checklist.md](../release-current/checklist.md) 第 8 节，
+> 后续按那份走查；本文件保留当时的逐条设计。
+
 ## 功能
 
 - [x] 旧库（v5）打开后自动升到 v6，原有数据不丢。
