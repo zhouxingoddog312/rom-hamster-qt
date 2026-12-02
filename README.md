@@ -80,8 +80,7 @@ AppImage / zip / setup，汇总 `SHA256SUMS` 后发布到 **GitHub Release**。
 发布只上传白名单内的正式产物与 `SHA256SUMS`，调试日志只作为
 Actions artifact 保留 3 天，不会进入任何 Release。
 
-发布页：[GitHub Releases](https://github.com/zhouxingoddog312/rom-hamster-qt/releases) ·
-[Gitee Releases](https://gitee.com/goddog312/rom-hamster-qt/releases)。
+发布页：[GitHub Releases](https://github.com/zhouxingoddog312/rom-hamster-qt/releases)。
 
 **Gitee 改为手动同步**（其附件 API 对大文件不稳定，不再走 CI）：
 
@@ -94,23 +93,23 @@ Actions artifact 保留 3 天，不会进入任何 Release。
 
 | 角色 | 地址 |
 |---|---|
-| 主仓（Gitee） | https://gitee.com/goddog312/rom-hamster-qt |
-| 镜像（GitHub） | https://github.com/zhouxingoddog312/rom-hamster-qt |
+| 主仓（GitHub） | https://github.com/zhouxingoddog312/rom-hamster-qt |
+| 镜像（Gitee） | https://gitee.com/goddog312/rom-hamster-qt |
 
-主仓是唯一提交入口，GitHub 只做单向镜像，不单独在镜像上提交。
+主仓是唯一提交入口，Gitee 只做单向镜像，不单独在镜像上提交。
 
 首次配置（本机已配置过，换机器时执行）：
 
 ```sh
-git remote add origin git@gitee.com:goddog312/rom-hamster-qt.git
-git remote add github https://github.com/zhouxingoddog312/rom-hamster-qt.git
+git remote add origin https://github.com/zhouxingoddog312/rom-hamster-qt.git
+git remote add gitee https://gitee.com/goddog312/rom-hamster-qt.git
 ```
 
-日常同步（先推 Gitee，再推镜像）：
+日常同步（先推 GitHub，再推镜像）：
 
 ```sh
 git push origin main --tags
-git push github main --tags
+git push gitee main --tags
 ```
 
 拉取只从主仓：`git pull --ff-only origin main`。

@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: rom-hamster
-Source: https://gitee.com/goddog312/rom-hamster-qt
+Source: https://github.com/zhouxingoddog312/rom-hamster-qt
 
 Files: *
 Copyright: 2026 zhouxingoddog312

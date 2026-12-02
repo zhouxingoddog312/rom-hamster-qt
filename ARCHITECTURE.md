@@ -62,9 +62,9 @@
 | 配置（目标） | 五层合并 + 来源记录 + `config --explain`；双端路径映射；**当前未实现**，见「配置现状」行 | §10 |
 | 既有收藏 | 以库目录为契约；不读取第三方管理器或历史格式的数据库/配置 | §12 |
 | i18n | CLI 用 gettext；GUI 用 Qt Linguist（`.ts`/`.qm`） | §11 |
-| 首启与拖拽 | GUI 启动即弹目录选择；`dragEnterEvent`/`dropEvent` 走同一导入管线，进 M4 | §11 |
+| 首启与拖拽 | GUI 先显示主窗口，再询问库目录（可取消，「管理游戏 ▸ 打开库…」可重开）；`dragEnterEvent`/`dropEvent` 走同一导入管线，进 M4 | §11 |
 | 里程碑 | M0–M5，双端同等；M3→M4 串行 | §14 |
-| 代码托管 | Gitee 主仓 + GitHub 同名镜像（单向）；CI 由 GitHub Actions 在镜像上自动跑四组矩阵 | §8.4 README |
+| 代码托管 | GitHub 主仓 + Gitee 同名镜像（单向）；CI 由 GitHub Actions 在主仓上自动跑四组矩阵 | §8.4 README |
 | 升级 | 三端原地覆盖；启动时 schema 迁移 + 降级防护 | §9.4 |
 | 版本检查 | GUI 启动静默检查；仅提示并打开下载页，不下载不安装 | §11 |
 | 去重 | 整文件 `sha1` + 去头 `canon_sha1`；只识别不删文件，导入时按项选忽略/共存/覆盖 | §14 |
@@ -1084,7 +1084,7 @@ pkg-config --modversion glib-2.0; sqlite3 --version; qmake6 -query QT_VERSION; l
 
 CI 入口是 `ci/build-matrix.sh`：在 Linux 上跑 `linux-cli`/`linux-gui` 两个预设并在末尾补一组 `-DRH_SANITIZE=address,undefined`；在 MSYS2(MINGW64) 上跑 `windows-cli`/`windows-gui`。两个平台各跑一次即覆盖四组矩阵。
 
-远端自动执行：`.github/workflows/ci.yml` 在 GitHub 镜像上按 push/PR 触发，四个 job 与上面四组一一对应（Linux 两份在 ubuntu-24.04，Windows 两份在 windows-latest + MSYS2 MINGW64，GUI 的 Qt 分别用 aqt 6.8 与 `mingw-w64-x86_64-qt6-base`）。本地脚本保留作离线兜底；Gitee 主仓目前不跑流水线，推送镜像即触发；发版只自动发布 GitHub Release，Gitee 由人工同步（见 §9.1「发布渠道」）。
+远端自动执行：`.github/workflows/ci.yml` 在 GitHub 主仓上按 push/PR 触发，四个 job 与上面四组一一对应（Linux 两份在 ubuntu-24.04，Windows 两份在 windows-latest + MSYS2 MINGW64，GUI 的 Qt 分别用 aqt 6.8 与 `mingw-w64-x86_64-qt6-base`）。本地脚本保留作离线兜底；Gitee 镜像不跑流水线，推送到镜像也不触发；发版只自动发布 GitHub Release，Gitee 由人工同步（见 §9.1「发布渠道」）。
 
 **当前验证状态（2026-11-17，M1 进行中）**：四组在真机跑通，且 M1 已完成 `rh-str`、`rh-records`、`store` 三个模块——
 
@@ -1097,7 +1097,7 @@ CI 入口是 `ci/build-matrix.sh`：在 Linux 上跑 `linux-cli`/`linux-gui` 两
 
 **仍未做**：`dumpbin /dependents` 对 Windows 版 `libromham` 的 Qt 符号断言尚未执行（`core/no-gui-linkage` 在 Windows 跳过了 `ldd`），按 §8.4 安排到 M5 打包阶段补做。不要把这一条算作已通过。
 
-**托管与流水线计划**：Gitee 为主仓（唯一提交入口），GitHub 同名仓库为单向镜像；日常先推主仓再推镜像，步骤见 README「仓库与同步」。CI 计划走 GitHub Actions——Windows 用 `msys2/setup-msys2` 跑 `windows-cli`/`windows-gui`，Linux 组在 Ubuntu 上跑并附 sanitizer，统一调用 `ci/build-matrix.sh` 或等价的预设命令。**当前不接**，等代码量上来或需要 PR 门禁时再启用；在此之前由人工在两个平台的终端执行。
+**托管与流水线**：GitHub 为主仓（唯一提交入口），Gitee 同名仓库为单向镜像；日常先推主仓再推镜像，步骤见 README「仓库与同步」。CI 由 GitHub Actions 承担：Windows 用 `msys2/setup-msys2` 跑 `windows-cli`/`windows-gui`，Linux 组在 Ubuntu 上跑并附 sanitizer；本机 `ci/build-matrix.sh` 保留作离线兜底。
 
 ---
 
@@ -1400,7 +1400,7 @@ ROM_ROOT = /home/zhoux/roms
 
 - `core/no-gui-linkage` 在 Linux 用 `ldd`，Windows 上该用例跳过并提示由 `dumpbin` 在 M5 打包阶段检查；Windows 的 `dumpbin` 断言目前**尚未执行**，不记为已通过。
 - CLI 的 `--version` 已在 Linux 实测；两个 exe 的启动验收在 M1 首轮手动补记一次（M0 的 GUI 只是空窗口）。
-- 四组构建可本机用 `ci/build-matrix.sh` 跑，也可由 GitHub 镜像上的 Actions 自动跑；Gitee Go 流水线仍未启用。
+- 四组构建可本机用 `ci/build-matrix.sh` 跑，也可由 GitHub 主仓上的 Actions 自动跑；Gitee Go 流水线未启用。
 
 **M1 进度（2026-11-17）**
 
@@ -1487,8 +1487,10 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
   纯补丁包、媒体与补丁；执行在 `ImportExecThread`（独立 `store_open` 连接、零交互、
   `RhImportExecOptions` 的进度/取消回调），`QProgressDialog` 支持取消，作业记录写入
   `jobs/job_items`。
-- 生命周期：首启 `QFileDialog::getExistingDirectory` 选库根目录，
-  库固定为 `<ROM_ROOT>/romhamster.db` 并记入 `QSettings`；`QLocalServer` 单实例，
+- 生命周期：首启先以无库状态显示主窗口（导入/刷新/详情等动作禁用），
+  下一轮事件循环才用 `QFileDialog::getExistingDirectory` 选库根目录；取消则保留
+  空主窗口，可从「管理游戏 ▸ 打开库…」重选。库固定为 `<ROM_ROOT>/romhamster.db`，
+  手动选择的根目录记入 `QSettings`（命令行 `--db/--root` 不写）；`QLocalServer` 单实例，
   第二次启动转交参数并激活已有窗口；启动后异步版本检查（3 s 超时、失败静默、
   24 小时间隔缓存），远程版本更高时非模态提示打开下载页。
 - 只读库：`store_is_read_only` 为真时禁用导入，浏览与详情仍可用。
@@ -1506,7 +1508,7 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
 
 | 验收项（本节 M4 行） | 状态 | 说明 |
 |---|---|---|
-| 空配置首启走完「选目录 → 建库 → 主窗口」 | 已完成 | 无上次根目录时弹目录选择；`QT_QPA_PLATFORM=offscreen` 启动实测生成 `romhamster.db` |
+| 空配置首启走完「主窗口 → 选目录 → 建库」 | 已完成 | 无上次根目录时主窗口先出现再弹目录选择，取消不退出；`QT_QPA_PLATFORM=offscreen` 启动实测生成 `romhamster.db` |
 | 拖入目录触发导入并有可见进度 | 已完成 | 拖拽与「导入目录…」同一 `startImport` 路径；预扫描/执行各一段进度 |
 | 中文/日文长文件名正常显示 | 已完成 | 全链路 UTF-8（`QString::fromUtf8` / `rh-fname` 原始字节） |
 | Windows 使用系统文件对话框 | 已完成 | `QFileDialog` 默认原生对话框 |

@@ -8,7 +8,7 @@
 #define RH_VERSION_PATCH @PROJECT_VERSION_PATCH@
 
 #define RH_PROJECT_NAME  "rom-hamster"
-#define RH_REPO_URL      "https://gitee.com/goddog312/rom-hamster-qt"
-#define RH_ISSUES_URL    "https://gitee.com/goddog312/rom-hamster-qt/issues"
+#define RH_REPO_URL      "https://github.com/zhouxingoddog312/rom-hamster-qt"
+#define RH_ISSUES_URL    "https://github.com/zhouxingoddog312/rom-hamster-qt/issues"
 
 #endif /* RH_VERSION_H */

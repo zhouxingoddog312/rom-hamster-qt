@@ -14,7 +14,7 @@ Build-Depends: debhelper-compat (= 13),
                libcurl4-openssl-dev (>= 7.74)
 Standards-Version: 4.6.2
 Rules-Requires-Root: no
-Homepage: https://gitee.com/goddog312/rom-hamster-qt
+Homepage: https://github.com/zhouxingoddog312/rom-hamster-qt
 
 Package: rom-hamster
 Architecture: any

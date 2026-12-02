@@ -24,7 +24,7 @@
 
 #define MyAppName "rom-hamster"
 #define MyAppPublisher "rom-hamster"
-#define MyAppURL "https://gitee.com/goddog312/rom-hamster-qt"
+#define MyAppURL "https://github.com/zhouxingoddog312/rom-hamster-qt"
 #define MyAppExeName "rom-hamster-gui.exe"
 
 #if !FileExists(AddBackslash(StageDir) + "bin\rom-hamster.exe")

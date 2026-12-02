@@ -44,6 +44,7 @@ static void print_help(const char *program)
           "Run \"%s <command> --help\" for command options.\n"),
         program, program);
     print_utf8(stdout, text);
+    print_utf8(stdout, "Contact: zhouxin312@qq.com\n");
     g_free(text);
 }
 

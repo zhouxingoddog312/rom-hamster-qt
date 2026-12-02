@@ -208,7 +208,7 @@ Section: utils
 Priority: optional
 Maintainer: Zhou Xin <zhouxin312@qq.com>
 Standards-Version: 4.6.2
-Homepage: https://gitee.com/goddog312/rom-hamster-qt
+Homepage: https://github.com/zhouxingoddog312/rom-hamster-qt
 
 Package: rom-hamster-gui
 Architecture: any
@@ -250,7 +250,7 @@ Architecture: $arch
 Installed-Size: $installed_size
 Depends: rom-hamster (= $version), $shlibs
 Maintainer: Zhou Xin <zhouxin312@qq.com>
-Homepage: https://gitee.com/goddog312/rom-hamster-qt
+Homepage: https://github.com/zhouxingoddog312/rom-hamster-qt
 Description: ROM library manager (Qt 6 GUI)
  Qt 6 desktop front end for rom-hamster. Bundles the Qt 6 runtime and
  plugins under /usr/lib/rom-hamster/qt6 so it does not depend on the
