@@ -38,7 +38,7 @@ public:
     void activateFromSecondInstance(const QStringList &arguments);
 
 signals:
-    /* “打开库…”菜单动作；由 main 负责选目录并调用 openLibrary */
+    /* “切换库目录…”菜单动作；由 main 负责选目录并调用 openLibrary */
     void openLibraryRequested();
 
 protected:

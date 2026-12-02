@@ -934,16 +934,16 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <source>Open Library…</source>
-        <translation>打开库…</translation>
+        <source>Switch Library Directory…</source>
+        <translation>切换库目录…</translation>
     </message>
     <message>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>
     <message>
-        <source>No library open — use Manage Games ▸ Open Library… to choose a library folder.</source>
-        <translation>未打开库 —— 使用“管理游戏 ▸ 打开库…”选择库目录。</translation>
+        <source>No library open — use Manage Games ▸ Switch Library Directory… to choose a library folder.</source>
+        <translation>未打开库 —— 使用“管理游戏 ▸ 切换库目录…”选择库目录。</translation>
     </message>
     <message>
         <source>Open a library before importing.</source>
@@ -1241,6 +1241,47 @@ Error: %1</source>
 Upgrade rom-hamster before writing to it.</source>
         <translation>该库由更高版本的 rom-hamster 创建，当前以只读方式打开。
 请升级 rom-hamster 后再写入。</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="317"/>
+        <source>Welcome to rom-hamster</source>
+        <translation>欢迎使用 rom-hamster</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="318"/>
+        <source>No ROM library is open yet.
+
+Choose a library directory to get started — rom-hamster will create its database (romhamster.db) there and import your ROMs into it. You can create or switch libraries anytime from 「管理游戏 ▸ 切换库目录…」.</source>
+        <translation>尚未打开任何 ROM 库。
+
+请选择一个库目录开始使用——rom-hamster 会在其中创建数据库（romhamster.db），并把你的 ROM 导入到该目录。之后可随时通过「管理游戏 ▸ 切换库目录…」创建或切换库。</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="324"/>
+        <source>If you skip this step, the main window stays empty and ROMs cannot be imported.</source>
+        <translation>如果跳过此步，主窗口将保持为空，且无法导入 ROM。</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="328"/>
+        <source>Choose Library…</source>
+        <translation>选择库目录…</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="330"/>
+        <source>Skip</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="258"/>
+        <source>Create New Library?</source>
+        <translation>新建 ROM 库？</translation>
+    </message>
+    <message>
+        <location filename="../../../rhwork/src/gui/main.cpp" line="261"/>
+        <source>%1 does not contain a ROM library (no romhamster.db).
+Create a new empty library here?</source>
+        <translation>%1 中没有 ROM 库（缺少 romhamster.db）。
+是否在此新建一个空库？</translation>
     </message>
     <message>
         <location filename="../../../rhwork/src/gui/main.cpp" line="311"/>

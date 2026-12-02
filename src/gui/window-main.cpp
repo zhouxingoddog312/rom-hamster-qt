@@ -124,7 +124,7 @@ void MainWindow::applyStoreState()
             m_libraryLabel->setText(tr("No library open"));
         if (m_statusLabel != nullptr)
             m_statusLabel->setText(
-                tr("No library open — use Manage Games ▸ Open Library… to choose a library folder."));
+                tr("No library open — use Manage Games ▸ Switch Library Directory… to choose a library folder."));
         refreshPlatforms();
         return;
     }
@@ -158,7 +158,7 @@ void MainWindow::setLibraryActionsEnabled(bool enabled)
 
 void MainWindow::buildActions()
 {
-    m_openLibraryAction = new QAction(tr("Open Library…"), this);
+    m_openLibraryAction = new QAction(tr("Switch Library Directory…"), this);
     m_openLibraryAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+O")));
     connect(m_openLibraryAction, &QAction::triggered, this,
             &MainWindow::openLibraryRequested);
@@ -422,7 +422,7 @@ void MainWindow::updateStatus()
         return;
     if (m_store == nullptr) {
         m_statusLabel->setText(
-            tr("No library open — use Manage Games ▸ Open Library… to choose a library folder."));
+            tr("No library open — use Manage Games ▸ Switch Library Directory… to choose a library folder."));
         return;
     }
     m_statusLabel->setText(

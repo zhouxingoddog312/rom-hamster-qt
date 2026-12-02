@@ -11,6 +11,7 @@
 #include <QLocalSocket>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -229,9 +230,19 @@ int main(int argc, char *argv[])
     MainWindow window(nullptr, QString(), QString(), nullptr);
 
     /* 打开库并把结果交给主窗口；dbPath 为空表示用 <root>/romhamster.db。
-     * persist 为真时把根目录记为“上次使用”（手动选择路径）。 */
+     * persist 为真时把根目录记为“上次使用”（手动选择路径）。
+     * confirmIfNew 为真时，若目标库里还没有 romhamster.db，会先弹确认框
+     * 再新建空库（避免静默“丢数据”的错觉）。
+     * 返回 false 有两种原因：真实打开失败（应终止），或用户在确认框选了“否”
+     * （userDeclined 被置为 true）——后者不算错误，调用方应保留原库或落到
+     * 空主窗口，而不是退出。注意“否”在关闭旧 store / 调用 window.openLibrary
+     * 之前就返回，所以切换时拒绝会自动保留当前打开的库。 */
     const auto openLibrary = [&](const QString &libraryRoot,
-                                 const QString &dbPath, bool persist) -> bool {
+                                 const QString &dbPath, bool persist,
+                                 bool confirmIfNew,
+                                 bool *userDeclined = nullptr) -> bool {
+        if (userDeclined != nullptr)
+            *userDeclined = false;
         const QString newRoot = QDir::cleanPath(libraryRoot);
         if (!QFileInfo(newRoot).isDir() && !QDir().mkpath(newRoot)) {
             QMessageBox::critical(
@@ -244,6 +255,27 @@ int main(int argc, char *argv[])
         const QString newDb = dbPath.isEmpty()
             ? QDir(newRoot).filePath(QStringLiteral("romhamster.db"))
             : dbPath;
+
+        /* 库里没有 romhamster.db 时 store_open 会静默新建空库。“切换库目录”
+         * 或“启动时自动打开上次目录”时先问一句，避免用户误删/误换目录后
+         * 以为数据丢了。命令行 --db 或首启向导已说明过，不再二次确认。 */
+        if (confirmIfNew && !QFile::exists(newDb)) {
+            const auto answer = QMessageBox::question(
+                &window,
+                QCoreApplication::translate("rom-hamster", "Create New Library?"),
+                QCoreApplication::translate(
+                    "rom-hamster",
+                    "%1 does not contain a ROM library (no romhamster.db).\n"
+                    "Create a new empty library here?")
+                    .arg(QDir::toNativeSeparators(newRoot)),
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::Yes);
+            if (answer != QMessageBox::Yes) {
+                if (userDeclined != nullptr)
+                    *userDeclined = true;
+                return false;
+            }
+        }
 
         RhErr openErr = RH_OK;
         RhStore *opened = store_open(newDb.toUtf8().constData(), &openErr);
@@ -284,36 +316,92 @@ int main(int argc, char *argv[])
     if (!db.isEmpty()) {
         /* 命令行显式指定的库打不开是致命错误，不进入空窗口。 */
         const QString initialRoot = root.isEmpty() ? QFileInfo(db).absolutePath() : root;
-        if (!openLibrary(initialRoot, db, false))
+        if (!openLibrary(initialRoot, db, false, false))
             return 1;
         libraryOpened = true;
     } else {
         if (root.isEmpty())
             root = settings.value(QStringLiteral("library/root")).toString();
         if (!root.isEmpty() && QFileInfo(root).isDir()) {
-            if (!openLibrary(root, QString(), false))
-                return 1;
-            libraryOpened = true;
+            bool declined = false;
+            if (!openLibrary(root, QString(), false, true, &declined)) {
+                /* 用户拒绝新建：此时没有原库可回退，停在空主窗口，
+                 * 由后面的首启向导引导重新选目录；只有真实打开错误才退出。 */
+                if (!declined)
+                    return 1;
+            } else {
+                libraryOpened = true;
+            }
         }
     }
 
     window.show();
 
-    const auto chooseLibrary = [&]() {
+    /* 选库目录选择器的起始目录：取当前库根（或上次库根）的上级目录。不会在
+     * 一个库目录里面再建库，所以从父目录开始选更合理；顶级根（盘符根/“/”）
+     * 的上级与自身相同，就回退到自身；没有任何已知库时回退到文档目录。
+     * confirmNew 决定目标目录没有 romhamster.db 时是否先确认再新建空库。 */
+    const auto parentDirOf = [](const QString &dir) -> QString {
+        if (dir.isEmpty() || !QFileInfo(dir).isDir())
+            return QString();
+        const QString parent = QFileInfo(dir).absolutePath();
+        return (parent.isEmpty() || parent == dir) ? dir : parent;
+    };
+    const auto pickerStartDir = [&]() -> QString {
+        QString start = parentDirOf(root);
+        if (start.isEmpty())
+            start = parentDirOf(
+                settings.value(QStringLiteral("library/root")).toString());
+        if (start.isEmpty())
+            start = QStandardPaths::writableLocation(
+                QStandardPaths::DocumentsLocation);
+        return start;
+    };
+    const auto chooseLibrary = [&](bool confirmNew) {
         const QString picked = QFileDialog::getExistingDirectory(
             &window,
             QCoreApplication::translate("rom-hamster", "Select ROM Library Root Directory"),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-        if (!picked.isEmpty())
-            openLibrary(picked, QString(), true);
+            pickerStartDir());
+        if (!picked.isEmpty()) {
+            /* 确认框选“否”时 openLibrary 会在动旧 store 之前返回 false，
+             * 这里无需额外处理——当前打开的库自然保持不变。 */
+            openLibrary(picked, QString(), true, confirmNew);
+        }
     };
-    QObject::connect(&window, &MainWindow::openLibraryRequested, &window, chooseLibrary);
+    QObject::connect(&window, &MainWindow::openLibraryRequested, &window,
+                     [&]() { chooseLibrary(true); });
+
+    /* 无库首启：先弹说明框，确认才进入目录选择；取消则停在空主窗口。
+     * （菜单项「切换库目录…」走 chooseLibrary，直接选目录，不重复说明。） */
+    const auto promptFirstRun = [&]() {
+        QMessageBox box(&window);
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(QCoreApplication::translate("rom-hamster", "Welcome to rom-hamster"));
+        box.setText(QCoreApplication::translate(
+            "rom-hamster",
+            "No ROM library is open yet.\n\n"
+            "Choose a library directory to get started — rom-hamster will create its database "
+            "(romhamster.db) there and import your ROMs into it. You can create or switch "
+            "libraries anytime from 「管理游戏 ▸ 切换库目录…」."));
+        box.setInformativeText(QCoreApplication::translate(
+            "rom-hamster",
+            "If you skip this step, the main window stays empty and ROMs cannot be imported."));
+        QAbstractButton *chooseButton = box.addButton(
+            QCoreApplication::translate("rom-hamster", "Choose Library…"),
+            QMessageBox::AcceptRole);
+        box.addButton(QCoreApplication::translate("rom-hamster", "Skip"),
+                      QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == chooseButton)
+            /* 首启向导已说明会新建 romhamster.db，这里不再二次确认。 */
+            chooseLibrary(false);
+    };
 
     const QString screenshotPath = parser.value(screenshotOption);
-    /* 无库启动：主窗口先出现，再由定时器弹出目录选择，避免一打开程序就弹框。
-     * 取消后保留空主窗口，可从“管理游戏 ▸ 打开库…”重新选择。 */
+    /* 无库启动：主窗口先出现，再由定时器弹说明框，避免一打开程序就弹框。
+     * 取消后保留空主窗口，可从“管理游戏 ▸ 切换库目录…”重新选择。 */
     if (!libraryOpened && screenshotPath.isEmpty())
-        QTimer::singleShot(0, &window, chooseLibrary);
+        QTimer::singleShot(0, &window, promptFirstRun);
 
     if (!screenshotPath.isEmpty()) {
         /* 等首帧布局完成再抓图，否则表格列宽可能还是初始值。 */
