@@ -7,7 +7,8 @@
  *   3. 编译期安装前缀下的 share/locale
  *
  * 只调用 setlocale(LC_MESSAGES)，不改 LC_CTYPE：CLI 始终按 UTF-8 写字节
- * （§15），若让 LC_CTYPE 跟随系统区域设置，GLib 在终端上会把中文转成 '?'。
+ * （§15）。stdout 走 print_utf8()、诊断日志走 main.c 的 cli_log_writer()，
+ * 都不经过 GLib 按 locale 字符集的转换，避免中文在 C locale 下变成 '?'。
  */
 #include <limits.h>
 #include <locale.h>

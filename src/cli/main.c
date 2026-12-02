@@ -63,6 +63,53 @@ static void print_utf8(FILE *stream, const char *text)
     fflush(stream);
 }
 
+/* g_log() 的默认写入器同样会把 UTF-8 转成 LC_CTYPE 的字符集（同上的原因），
+ * 核心层的诊断文案是中文，在 "C" locale 下会变成 '?'。这里直接写 UTF-8。 */
+static const char *log_level_name(GLogLevelFlags level)
+{
+    switch (level & G_LOG_LEVEL_MASK) {
+    case G_LOG_LEVEL_ERROR:    return "ERROR";
+    case G_LOG_LEVEL_CRITICAL: return "CRITICAL";
+    case G_LOG_LEVEL_WARNING:  return "WARNING";
+    case G_LOG_LEVEL_MESSAGE:  return "MESSAGE";
+    case G_LOG_LEVEL_INFO:     return "INFO";
+    case G_LOG_LEVEL_DEBUG:    return "DEBUG";
+    default:                   return "LOG";
+    }
+}
+
+static GLogWriterOutput cli_log_writer(GLogLevelFlags level,
+                                       const GLogField *fields, gsize n_fields,
+                                       gpointer user_data)
+{
+    (void)user_data;
+    const char *domain = NULL;
+    const char *message = NULL;
+    gsize length = (gsize)-1;
+    for (gsize i = 0; i < n_fields; i++) {
+        if (g_strcmp0(fields[i].key, "GLIB_DOMAIN") == 0) {
+            domain = fields[i].value;
+        } else if (g_strcmp0(fields[i].key, "MESSAGE") == 0) {
+            message = fields[i].value;
+            length = fields[i].length;
+        }
+    }
+    if (message == NULL)
+        message = "";
+    if (length == (gsize)-1)
+        length = strlen(message);
+
+    GString *line = g_string_new(NULL);
+    if (domain != NULL)
+        g_string_append_printf(line, "%s-", domain);
+    g_string_append_printf(line, "%s: ", log_level_name(level));
+    g_string_append_len(line, message, (gssize)length);
+    g_string_append_c(line, '\n');
+    print_utf8(stderr, line->str);
+    g_string_free(line, TRUE);
+    return G_LOG_WRITER_HANDLED;
+}
+
 static void print_version(void)
 {
     print_utf8(stdout, RH_PROJECT_NAME " " RH_VERSION "\n");
@@ -85,6 +132,7 @@ int main(int argc, char **argv)
 #endif
 
     rh_i18n_init();
+    g_log_set_writer_func(cli_log_writer, NULL, NULL);
 
     /* Windows 的 argv 是 ANSI/GBK；GLib 与后续路径处理都要求 UTF-8（§15）。
      * 必须在任何解析之前统一转换，否则含中文的路径参数会出错。 */
