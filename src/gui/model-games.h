@@ -33,6 +33,8 @@ public:
     explicit GameTableModel(RhStore *store, QObject *parent = nullptr);
     ~GameTableModel() override;
 
+    /* 主窗口可以先于库存在；切换库时由 openLibrary 重新绑定。 */
+    void setStore(RhStore *store);
     void setKeyword(const QString &keyword);
     void setPlatform(const QString &platformId);
     void setSort(const QString &sort, bool descending);

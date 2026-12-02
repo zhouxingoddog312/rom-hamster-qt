@@ -200,69 +200,121 @@ int main(int argc, char *argv[])
     QLocalServer::removeServer(serverName);
     QLocalServer server;
 
-    /* --- 库根目录：命令行 → 上次使用 → 首启选择 --- */
+    /* --- 库根目录：命令行 → 上次使用 → 主窗口显示后再询问 --- */
     QString root = parser.value(rootOption);
     QString db = parser.value(dbOption);
     QSettings settings;
 
-    if (db.isEmpty()) {
+    RhStore *store = nullptr;
+    RhPlatformRules *rules = nullptr;
+    RhCtx *ctx = rh_ctx_new();
+
+    const auto loadPlatformRules = []() -> RhPlatformRules * {
+        RhErr rulesErr = RH_OK;
+        RhPlatformRules *loaded = nullptr;
+        const QString rulesPath = guiActivePlatformsPath();
+        if (!rulesPath.isEmpty()) {
+            gchar *message = nullptr;
+            loaded = rh_platform_rules_load(rulesPath.toUtf8().constData(), &rulesErr,
+                                            &message);
+            if (loaded == nullptr && message != nullptr)
+                qWarning("platforms.conf: %s", message);
+            g_free(message);
+        } else {
+            qWarning("platforms.conf not found; import is unavailable");
+        }
+        return loaded;
+    };
+
+    MainWindow window(nullptr, QString(), QString(), nullptr);
+
+    /* 打开库并把结果交给主窗口；dbPath 为空表示用 <root>/romhamster.db。
+     * persist 为真时把根目录记为“上次使用”（手动选择路径）。 */
+    const auto openLibrary = [&](const QString &libraryRoot,
+                                 const QString &dbPath, bool persist) -> bool {
+        const QString newRoot = QDir::cleanPath(libraryRoot);
+        if (!QFileInfo(newRoot).isDir() && !QDir().mkpath(newRoot)) {
+            QMessageBox::critical(
+                &window, QStringLiteral("rom-hamster"),
+                QCoreApplication::translate("rom-hamster",
+                                            "Unable to create library root directory: %1")
+                    .arg(newRoot));
+            return false;
+        }
+        const QString newDb = dbPath.isEmpty()
+            ? QDir(newRoot).filePath(QStringLiteral("romhamster.db"))
+            : dbPath;
+
+        RhErr openErr = RH_OK;
+        RhStore *opened = store_open(newDb.toUtf8().constData(), &openErr);
+        if (opened == nullptr) {
+            QMessageBox::critical(
+                &window, QCoreApplication::translate("rom-hamster", "Unable to Open Database"),
+                QStringLiteral("%1\n%2").arg(QDir::toNativeSeparators(newDb),
+                                             QString::fromUtf8(rh_err_str(openErr))));
+            return false;
+        }
+        RhPlatformRules *loadedRules = loadPlatformRules();
+        if (store != nullptr)
+            store_close(store);
+        if (rules != nullptr)
+            rh_platform_rules_free(rules);
+        store = opened;
+        rules = loadedRules;
+        root = newRoot;
+        db = newDb;
+        if (persist)
+            settings.setValue(QStringLiteral("library/root"), root);
+        rh_ctx_set_rom_root(ctx, root.toUtf8().constData());
+        rh_ctx_set_store_path(ctx, db.toUtf8().constData());
+        window.openLibrary(store, db, root, rules);
+
+        if (store_is_read_only(store)) {
+            QMessageBox::warning(
+                &window, QCoreApplication::translate("rom-hamster", "Read-Only Library"),
+                QCoreApplication::translate(
+                    "rom-hamster",
+                    "This library was created by a newer version of rom-hamster and is open in read-only mode.\n"
+                    "Upgrade rom-hamster before writing to it."));
+        }
+        return true;
+    };
+
+    bool libraryOpened = false;
+    if (!db.isEmpty()) {
+        /* 命令行显式指定的库打不开是致命错误，不进入空窗口。 */
+        const QString initialRoot = root.isEmpty() ? QFileInfo(db).absolutePath() : root;
+        if (!openLibrary(initialRoot, db, false))
+            return 1;
+        libraryOpened = true;
+    } else {
         if (root.isEmpty())
             root = settings.value(QStringLiteral("library/root")).toString();
-        if (root.isEmpty() || !QFileInfo(root).isDir()) {
-            const QString picked = QFileDialog::getExistingDirectory(
-                nullptr,
-                QCoreApplication::translate("rom-hamster", "Select ROM Library Root Directory"),
-                QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-            if (picked.isEmpty())
-                return 0;
-            root = picked;
+        if (!root.isEmpty() && QFileInfo(root).isDir()) {
+            if (!openLibrary(root, QString(), false))
+                return 1;
+            libraryOpened = true;
         }
-        if (!QFileInfo(root).isDir() && !QDir().mkpath(root)) {
-            QMessageBox::critical(
-                nullptr, QStringLiteral("rom-hamster"),
-                QCoreApplication::translate("rom-hamster", "Unable to create library root directory: %1")
-                    .arg(root));
-            return 1;
-        }
-        db = QDir(root).filePath(QStringLiteral("romhamster.db"));
-        settings.setValue(QStringLiteral("library/root"), root);
-    } else if (root.isEmpty()) {
-        root = QFileInfo(db).absolutePath();
     }
 
-    RhErr err = RH_OK;
-    RhStore *store = store_open(db.toUtf8().constData(), &err);
-    if (store == nullptr) {
-        QMessageBox::critical(
-            nullptr, QCoreApplication::translate("rom-hamster", "Unable to Open Database"),
-            QStringLiteral("%1\n%2").arg(QDir::toNativeSeparators(db),
-                                         QString::fromUtf8(rh_err_str(err))));
-        return 1;
-    }
-
-    const bool readOnly = store_is_read_only(store);
-
-    /* --- 平台规则（缺失时仍可浏览，导入会被禁用） --- */
-    RhPlatformRules *rules = nullptr;
-    const QString rulesPath = guiActivePlatformsPath();
-    if (!rulesPath.isEmpty()) {
-        gchar *message = nullptr;
-        rules = rh_platform_rules_load(rulesPath.toUtf8().constData(), &err, &message);
-        if (rules == nullptr && message != nullptr)
-            qWarning("platforms.conf: %s", message);
-        g_free(message);
-    } else {
-        qWarning("platforms.conf not found; import is unavailable");
-    }
-
-    RhCtx *ctx = rh_ctx_new();
-    rh_ctx_set_rom_root(ctx, root.toUtf8().constData());
-    rh_ctx_set_store_path(ctx, db.toUtf8().constData());
-
-    MainWindow window(store, db, root, rules);
     window.show();
 
+    const auto chooseLibrary = [&]() {
+        const QString picked = QFileDialog::getExistingDirectory(
+            &window,
+            QCoreApplication::translate("rom-hamster", "Select ROM Library Root Directory"),
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+        if (!picked.isEmpty())
+            openLibrary(picked, QString(), true);
+    };
+    QObject::connect(&window, &MainWindow::openLibraryRequested, &window, chooseLibrary);
+
     const QString screenshotPath = parser.value(screenshotOption);
+    /* 无库启动：主窗口先出现，再由定时器弹出目录选择，避免一打开程序就弹框。
+     * 取消后保留空主窗口，可从“管理游戏 ▸ 打开库…”重新选择。 */
+    if (!libraryOpened && screenshotPath.isEmpty())
+        QTimer::singleShot(0, &window, chooseLibrary);
+
     if (!screenshotPath.isEmpty()) {
         /* 等首帧布局完成再抓图，否则表格列宽可能还是初始值。 */
         QTimer::singleShot(500, &app, [&window, screenshotPath]() {
@@ -273,16 +325,6 @@ int main(int argc, char *argv[])
             QCoreApplication::exit(saved ? 0 : 1);
         });
     }
-
-    if (readOnly) {
-        QMessageBox::warning(
-            &window, QCoreApplication::translate("rom-hamster", "Read-Only Library"),
-            QCoreApplication::translate(
-                "rom-hamster",
-                "This library was created by a newer version of rom-hamster and is open in read-only mode.\n"
-                "Upgrade rom-hamster before writing to it."));
-    }
-
     if (!importDirs.isEmpty())
         window.openImportDirectories(importDirs);
 
@@ -333,6 +375,7 @@ int main(int argc, char *argv[])
     rh_ctx_free(ctx);
     if (rules != nullptr)
         rh_platform_rules_free(rules);
-    store_close(store);
+    if (store != nullptr)
+        store_close(store);
     return code;
 }

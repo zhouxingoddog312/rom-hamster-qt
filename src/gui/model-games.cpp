@@ -13,6 +13,18 @@ GameTableModel::~GameTableModel()
         rh_query_result_free(result);
 }
 
+void GameTableModel::setStore(RhStore *store)
+{
+    beginResetModel();
+    for (RhQueryResult *result : m_pages)
+        rh_query_result_free(result);
+    m_pages.clear();
+    m_total = 0;
+    endResetModel();
+
+    m_store = store;
+}
+
 void GameTableModel::setKeyword(const QString &keyword)
 {
     if (m_keyword == keyword)

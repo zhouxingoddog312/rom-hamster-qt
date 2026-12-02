@@ -933,6 +933,22 @@ Error: %1</source>
         <translation>
 错误：%1</translation>
     </message>
+    <message>
+        <source>Open Library…</source>
+        <translation>打开库…</translation>
+    </message>
+    <message>
+        <source>No library open</source>
+        <translation>未打开库</translation>
+    </message>
+    <message>
+        <source>No library open — use Manage Games ▸ Open Library… to choose a library folder.</source>
+        <translation>未打开库 —— 使用“管理游戏 ▸ 打开库…”选择库目录。</translation>
+    </message>
+    <message>
+        <source>Open a library before importing.</source>
+        <translation>请先打开库再导入。</translation>
+    </message>
 </context>
 <context>
     <name>DedupDialog</name>

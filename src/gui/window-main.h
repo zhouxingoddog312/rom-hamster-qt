@@ -8,6 +8,7 @@
 #define RH_GUI_WINDOW_MAIN_H
 
 #include <QMainWindow>
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -28,9 +29,17 @@ public:
     MainWindow(RhStore *store, const QString &dbPath, const QString &root,
                RhPlatformRules *rules, QWidget *parent = nullptr);
 
+    /* 绑定（或切换）库；store 为 nullptr 表示尚未打开库。 */
+    void openLibrary(RhStore *store, const QString &dbPath, const QString &root,
+                     RhPlatformRules *rules);
+
     /* 供单实例转发的参数使用：目录直接进入导入流程 */
     void openImportDirectories(const QStringList &paths);
     void activateFromSecondInstance(const QStringList &arguments);
+
+signals:
+    /* “打开库…”菜单动作；由 main 负责选目录并调用 openLibrary */
+    void openLibraryRequested();
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -40,6 +49,8 @@ protected:
 private:
     void buildActions();
     void buildToolBar();
+    void applyStoreState();
+    void setLibraryActionsEnabled(bool enabled);
     void refreshPlatforms();
     void updateStatus();
     void openCurrentDetail();
@@ -61,11 +72,14 @@ private:
     QComboBox      *m_sortBox = nullptr;
     QCheckBox      *m_descCheck = nullptr;
     QLabel         *m_statusLabel = nullptr;
+    QLabel         *m_libraryLabel = nullptr;
     QTimer         *m_searchTimer = nullptr;
     QAction        *m_importAction = nullptr;
     QAction        *m_importFilesAction = nullptr;
     QAction        *m_refreshAction = nullptr;
     QAction        *m_detailAction = nullptr;
+    QAction        *m_openLibraryAction = nullptr;
+    QList<QAction *> m_libraryActions;
 };
 
 #endif /* RH_GUI_WINDOW_MAIN_H */

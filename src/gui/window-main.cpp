@@ -55,11 +55,9 @@ MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &roo
       m_root(root),
       m_rules(rules)
 {
-    setWindowTitle(QStringLiteral("rom-hamster — %1").arg(QDir::toNativeSeparators(root)));
+    setWindowTitle(QStringLiteral("rom-hamster"));
     resize(1240, 800);
     setAcceptDrops(true);
-
-    m_readOnly = store_is_read_only(m_store);
 
     m_model = new GameTableModel(m_store, this);
 
@@ -83,21 +81,14 @@ MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &roo
 
     m_statusLabel = new QLabel(this);
     statusBar()->addWidget(m_statusLabel);
-    statusBar()->addPermanentWidget(
-        new QLabel(tr("Library: %1").arg(QDir::toNativeSeparators(root)), this));
-
-    if (m_readOnly) {
-        m_importAction->setEnabled(false);
-        m_importFilesAction->setEnabled(false);
-        statusBar()->showMessage(
-            tr("This library was created by a newer version of rom-hamster and is open in read-only mode."));
-    }
+    m_libraryLabel = new QLabel(this);
+    statusBar()->addPermanentWidget(m_libraryLabel);
 
     connect(m_table, &QTableView::doubleClicked, this,
             [this](const QModelIndex &) { openCurrentDetail(); });
     connect(m_table->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex &current) {
-                m_detailAction->setEnabled(current.isValid());
+                m_detailAction->setEnabled(m_store != nullptr && current.isValid());
             });
     connect(m_model, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateStatus);
     connect(m_model, &QAbstractItemModel::modelReset, this, &MainWindow::updateStatus);
@@ -106,13 +97,72 @@ MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &roo
     });
 
     m_detailAction->setEnabled(false);
+    applyStoreState();
+}
+
+void MainWindow::openLibrary(RhStore *store, const QString &dbPath, const QString &root,
+                             RhPlatformRules *rules)
+{
+    m_store = store;
+    m_dbPath = dbPath;
+    m_root = root;
+    m_rules = rules;
+    m_readOnly = m_store != nullptr && store_is_read_only(m_store);
+    applyStoreState();
+}
+
+void MainWindow::applyStoreState()
+{
+    if (m_store == nullptr) {
+        m_readOnly = false;
+        m_model->setStore(nullptr);
+        setLibraryActionsEnabled(false);
+        if (m_detailAction != nullptr)
+            m_detailAction->setEnabled(false);
+        setWindowTitle(QStringLiteral("rom-hamster"));
+        if (m_libraryLabel != nullptr)
+            m_libraryLabel->setText(tr("No library open"));
+        if (m_statusLabel != nullptr)
+            m_statusLabel->setText(
+                tr("No library open — use Manage Games ▸ Open Library… to choose a library folder."));
+        refreshPlatforms();
+        return;
+    }
+
+    setLibraryActionsEnabled(true);
+    m_detailAction->setEnabled(false);
+    setWindowTitle(QStringLiteral("rom-hamster — %1").arg(QDir::toNativeSeparators(m_root)));
+    if (m_libraryLabel != nullptr)
+        m_libraryLabel->setText(tr("Library: %1").arg(QDir::toNativeSeparators(m_root)));
+
+    if (m_readOnly) {
+        m_importAction->setEnabled(false);
+        m_importFilesAction->setEnabled(false);
+        statusBar()->showMessage(
+            tr("This library was created by a newer version of rom-hamster and is open in read-only mode."));
+    } else {
+        statusBar()->clearMessage();
+    }
+
+    m_model->setStore(m_store);
     m_model->reload();
     refreshPlatforms();
     updateStatus();
 }
 
+void MainWindow::setLibraryActionsEnabled(bool enabled)
+{
+    for (QAction *action : m_libraryActions)
+        action->setEnabled(enabled);
+}
+
 void MainWindow::buildActions()
 {
+    m_openLibraryAction = new QAction(tr("Open Library…"), this);
+    m_openLibraryAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+O")));
+    connect(m_openLibraryAction, &QAction::triggered, this,
+            &MainWindow::openLibraryRequested);
+
     m_importAction = new QAction(tr("Import Directory…"), this);
     m_importAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
     connect(m_importAction, &QAction::triggered, this, &MainWindow::chooseAndImport);
@@ -237,11 +287,18 @@ void MainWindow::buildActions()
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
 
+    /* 这些动作依赖已打开的库；无库启动时先禁用。 */
+    m_libraryActions = { m_importAction, m_importFilesAction, m_refreshAction,
+                         datSources, findDuplicates, openDir,
+                         exportManifest, programSettings };
+
     QMenu *importMenu = menuBar()->addMenu(tr("Import Games"));
     importMenu->addAction(m_importAction);
     importMenu->addAction(m_importFilesAction);
 
     QMenu *manageMenu = menuBar()->addMenu(tr("Manage Games"));
+    manageMenu->addAction(m_openLibraryAction);
+    manageMenu->addSeparator();
     manageMenu->addAction(m_refreshAction);
     manageMenu->addAction(m_detailAction);
     manageMenu->addSeparator();
@@ -341,7 +398,7 @@ void MainWindow::refreshPlatforms()
     m_platformBox->addItem(tr("All Platforms"), QString());
 
     RhErr err = RH_OK;
-    GPtrArray *stats = store_stats_by_platform(m_store, &err);
+    GPtrArray *stats = m_store != nullptr ? store_stats_by_platform(m_store, &err) : nullptr;
     if (stats != nullptr) {
         for (guint i = 0; i < stats->len; i++) {
             const RhPlatformStats *item =
@@ -363,12 +420,19 @@ void MainWindow::updateStatus()
 {
     if (m_statusLabel == nullptr || m_model == nullptr)
         return;
+    if (m_store == nullptr) {
+        m_statusLabel->setText(
+            tr("No library open — use Manage Games ▸ Open Library… to choose a library folder."));
+        return;
+    }
     m_statusLabel->setText(
         tr("%1 entries · %2 loaded").arg(m_model->total()).arg(m_model->rowCount()));
 }
 
 void MainWindow::openCurrentDetail()
 {
+    if (m_store == nullptr)
+        return;
     const QModelIndex current = m_table->currentIndex();
     if (!current.isValid())
         return;
@@ -429,7 +493,7 @@ void MainWindow::activateFromSecondInstance(const QStringList &arguments)
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (m_readOnly || event->mimeData() == nullptr)
+    if (m_store == nullptr || m_readOnly || event->mimeData() == nullptr)
         return;
     for (const QUrl &url : event->mimeData()->urls()) {
         if (url.isLocalFile()) {
@@ -441,7 +505,7 @@ void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 
 void MainWindow::dropEvent(QDropEvent *event)
 {
-    if (m_readOnly || event->mimeData() == nullptr)
+    if (m_store == nullptr || m_readOnly || event->mimeData() == nullptr)
         return;
 
     QStringList dirs;
@@ -537,6 +601,11 @@ static QString choosePatchTarget(QWidget *parent, const GPtrArray *games,
 
 void MainWindow::startImport(const QStringList &directories)
 {
+    if (m_store == nullptr) {
+        QMessageBox::warning(this, tr("Import"),
+                             tr("Open a library before importing."));
+        return;
+    }
     if (m_readOnly) {
         QMessageBox::warning(this, tr("Read-Only Library"),
                              tr("The current library is open in read-only mode; importing is unavailable."));
