@@ -62,8 +62,10 @@ public:
 
     void cancel() { m_cancel.store(true); }
 
-    /* run() 结束后有效 */
-    RhImportExecStats stats;
+    /* run() 结束后有效。stats 必须值初始化（置零），否则 run() 里的
+     * `stats.imported += part.imported` 会在垃圾值上累加，导致汇总数字乱跳、
+     * 甚至误显“导入已取消”。 */
+    RhImportExecStats stats{};
     bool    failed = false;
     QString error;
 

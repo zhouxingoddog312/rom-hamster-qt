@@ -94,6 +94,7 @@ add_library(romham SHARED
     src/core/export.c
     src/core/store.c
     src/core/store-schema.c
+    src/core/trash.c
     src/core/dedup.c
 )
 
@@ -149,6 +150,11 @@ add_executable(rom-hamster
     src/cli/cmd-dedup.c
 )
 target_link_libraries(rom-hamster PRIVATE romham PkgConfig::GLIB2)
+
+if(WIN32)
+    # CommandLineToArgvW（重建 UTF-8 argv，修复中文路径参数）
+    target_link_libraries(rom-hamster PRIVATE shell32)
+endif()
 
 if(MSVC)
     target_compile_options(rom-hamster PRIVATE /W4 /utf-8)
@@ -211,6 +217,7 @@ if(RH_GUI)
         src/gui/import-job.cpp
         src/gui/dat-dialog.cpp
         src/gui/dedup-dialog.cpp
+        src/gui/trash-dialog.cpp
         src/gui/export-dialog.cpp
         src/gui/import-dups-dialog.cpp
         src/gui/config-editor-dialog.cpp
@@ -364,6 +371,11 @@ if(BUILD_TESTING)
     target_link_libraries(test-manage PRIVATE
         romham PkgConfig::GLIB2 PkgConfig::SQLITE3)
     add_test(NAME core/manage COMMAND test-manage)
+
+    add_executable(test-trash tests/unit/test-trash.c)
+    target_link_libraries(test-trash PRIVATE
+        romham PkgConfig::GLIB2 PkgConfig::SQLITE3)
+    add_test(NAME core/trash COMMAND test-trash)
 
     add_executable(test-export tests/unit/test-export.c)
     target_link_libraries(test-export PRIVATE

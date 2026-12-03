@@ -403,9 +403,9 @@
         <translation>需要的文件类型（*.%1）</translation>
     </message>
     <message>
-        <source>The existing file will be moved to the Recycle Bin / Trash:
+        <source>The existing file will be moved to the library's recycle bin:
 %1</source>
-        <translation>原有文件将移到回收站：
+        <translation>原有文件将移入库内回收库：
 %1</translation>
     </message>
     <message>
@@ -453,8 +453,8 @@
         <translation>删除文件</translation>
     </message>
     <message>
-        <source>%1 will be moved to the Recycle Bin / Trash and removed from the library.</source>
-        <translation>%1 将移到回收站并从库中移除。</translation>
+        <source>%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin….</source>
+        <translation>%1 将移入库内回收库并从库中移除。之后可在「管理游戏 ▸ 回收库…」中还原。</translation>
     </message>
     <message>
         <source>Delete Failed</source>
@@ -838,7 +838,7 @@ Skipped: unknown types %5, top-level media %6
 Patch-only archives: %7 total, unassigned %17 (skipped during execution)
 Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
 Undetermined platform (skipped during execution): %11
-Target directory already exists (skipped during execution): %12
+Target directory already exists: %12 (files already present may be skipped during execution)
 Encoding-guessed names: %13, escaped names: %14</source>
         <translation>扫描文件：%1
 本次导入条目：%2（新建游戏 %15，纯补丁包 %16）
@@ -847,7 +847,7 @@ Encoding-guessed names: %13, escaped names: %14</source>
 纯补丁包：共 %7，未归属 %17（执行时跳过）
 待定平台压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
 平台未定（执行时跳过）：%11
-目标目录已存在（执行时跳过）：%12
+目标目录已存在：%12（已存在的文件可能在执行时跳过）
 编码推测名：%13，转义名：%14</translation>
     </message>
     <message>
@@ -859,6 +859,14 @@ Encoding-guessed names: %13, escaped names: %14</source>
         <location filename="../../../rhwork/src/gui/window-main.cpp" line="653"/>
         <source>All %1 entries fail the import requirements and will be skipped during execution.</source>
         <translation>%1 个条目均未满足导入条件，执行时都会跳过。</translation>
+    </message>
+    <message>
+        <source>Entries:</source>
+        <translation>条目：</translation>
+    </message>
+    <message>
+        <source>unspecified</source>
+        <translation>未指定</translation>
     </message>
     <message>
         <location filename="../../../rhwork/src/gui/window-main.cpp" line="658"/>
@@ -1499,6 +1507,66 @@ Create a new empty library here?</source>
         <source>The library root has been updated. Restart the program to open the new library.</source>
         <translation>库根目录已更新，重启程序后将打开新的库。</translation>
     </message>
+    <message>
+        <source>Delete Game…</source>
+        <translation>删除游戏…</translation>
+    </message>
+    <message>
+        <source>Recycle Bin…</source>
+        <translation>回收库…</translation>
+    </message>
+    <message>
+        <source>Delete Game</source>
+        <translation>删除游戏</translation>
+    </message>
+    <message>
+        <source>Move “%1” and its files to the library's recycle bin? You can restore them later from Manage Games ▸ Recycle Bin….</source>
+        <translation>将“%1”及其文件移入库内回收库？之后可在「管理游戏 ▸ 回收库…」中还原。</translation>
+    </message>
+    <message>
+        <source>Existing Files in Target Directories</source>
+        <translation>目标目录已有同名文件</translation>
+    </message>
+    <message>
+        <source>%1 target directories already contain files with the same names. Choose how to handle every conflicting file:</source>
+        <translation>%1 个目标目录已存在同名文件，请选择这些冲突文件的处理方式：</translation>
+    </message>
+    <message>
+        <source>Overwrite (old files move to the library's recycle bin)</source>
+        <translation>覆盖（旧文件移入库内回收库）</translation>
+    </message>
+    <message>
+        <source>Keep both (new files get a &quot;(2)&quot; suffix)</source>
+        <translation>改名共存（新文件自动加“(2)”）</translation>
+    </message>
+    <message>
+        <source>Skip these directories</source>
+        <translation>跳过这些目录</translation>
+    </message>
+    <message>
+        <source>Continue Import</source>
+        <translation>继续导入</translation>
+    </message>
+    <message>
+        <source>Cancel Import</source>
+        <translation>取消本次导入</translation>
+    </message>
+    <message>
+        <source>overwrite</source>
+        <translation>覆盖</translation>
+    </message>
+    <message>
+        <source>keep both</source>
+        <translation>改名共存</translation>
+    </message>
+    <message>
+        <source>skip</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <source>Existing files in target directories (%1):</source>
+        <translation>目标目录已有同名文件（%1）：</translation>
+    </message>
 </context>
 <context>
     <name>ConfigEditorDialog</name>
@@ -1561,6 +1629,97 @@ Create a new empty library here?</source>
     <message>
         <source>Saved: %1</source>
         <translation>已保存：%1</translation>
+    </message>
+</context>
+<context>
+    <name>TrashDialog</name>
+    <message>
+        <source>Recycle Bin</source>
+        <translation>回收库</translation>
+    </message>
+    <message>
+        <source>Deleted games and files are kept inside the library until you restore or permanently remove them.</source>
+        <translation>删除的游戏和文件会留在库内，直到你还原或彻底删除它们。</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>Platform</source>
+        <translation>平台</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Original Location</source>
+        <translation>原位置</translation>
+    </message>
+    <message>
+        <source>Deleted At</source>
+        <translation>删除时间</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>游戏</translation>
+    </message>
+    <message>
+        <source>Media (%1)</source>
+        <translation>媒体（%1）</translation>
+    </message>
+    <message>
+        <source>ROM</source>
+        <translation>ROM</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>还原</translation>
+    </message>
+    <message>
+        <source>Delete Permanently</source>
+        <translation>彻底删除</translation>
+    </message>
+    <message>
+        <source>Empty Recycle Bin</source>
+        <translation>清空回收库</translation>
+    </message>
+    <message>
+        <source>Restore Failed</source>
+        <translation>还原失败</translation>
+    </message>
+    <message>
+        <source>The original location already exists. Move or rename it first.</source>
+        <translation>原位置已存在同名内容，请先移动或改名。</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>已还原</translation>
+    </message>
+    <message>
+        <source>This item will be removed from disk and cannot be recovered. Continue?</source>
+        <translation>此项将从磁盘删除且无法恢复，是否继续？</translation>
+    </message>
+    <message>
+        <source>All %1 item(s) will be removed from disk and cannot be recovered. Continue?</source>
+        <translation>全部 %1 项将从磁盘删除且无法恢复，是否继续？</translation>
+    </message>
+    <message>
+        <source>Some items could not be removed: %1</source>
+        <translation>部分项目无法删除：%1</translation>
+    </message>
+    <message>
+        <source>Delete Failed</source>
+        <translation>删除失败</translation>
+    </message>
+    <message>
+        <source>Error: %1</source>
+        <translation>错误：%1</translation>
     </message>
 </context>
 </TS>

@@ -6,7 +6,7 @@
 #ifndef RH_STORE_SCHEMA_H
 #define RH_STORE_SCHEMA_H
 
-#define RH_SCHEMA_VERSION 6
+#define RH_SCHEMA_VERSION 7
 
 /* v1 必装 DDL：9 张表 */
 extern const char *const rh_schema_v1_sql[];
@@ -31,6 +31,10 @@ extern const int rh_schema_v5_sql_count;
 /* v6 迁移：ROM 去头摘要与媒体摘要，用于重复文件识别 */
 extern const char *const rh_schema_v6_sql[];
 extern const int rh_schema_v6_sql_count;
+
+/* v7 迁移：库内回收库。删除的游戏/文件连同记录快照一起入库，可还原或彻底清理 */
+extern const char *const rh_schema_v7_sql[];
+extern const int rh_schema_v7_sql_count;
 
 /* v1 可选 DDL：FTS5 虚拟表与同步触发器；建立失败时降级为 LIKE（§3.5） */
 extern const char *const rh_schema_fts_sql[];

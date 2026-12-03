@@ -11,6 +11,7 @@
 #include "rh-records.h"
 #include "rh-test-main.h"
 #include "store.h"
+#include "trash.h"
 
 #define DATA_FILE RH_TEST_DATA_DIR "/platforms.conf"
 
@@ -675,6 +676,115 @@ static void test_execute_conflict(void)
     g_free(lib);
 }
 
+static void test_collision_coexist(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "gb/Tetris (World).gb", "new");
+    write_file(lib, "gb/gb/Tetris (World).gb", "old");
+
+    RhStore *store = open_store_at(lib);
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    rh_import_plan_detect_collisions(plan, lib);
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpuint(entry->collisions->len, ==, 1);
+    entry->collision_action = RH_COLLISION_COEXIST;
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+
+    gchar *old_path = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *old = NULL;
+    g_assert_true(g_file_get_contents(old_path, &old, NULL, NULL));
+    g_assert_cmpstr(old, ==, "old");
+    g_free(old);
+    g_free(old_path);
+
+    gchar *new_path =
+        g_build_filename(lib, "gb", "gb", "Tetris (World) (2).gb", NULL);
+    gchar *content = NULL;
+    g_assert_true(g_file_get_contents(new_path, &content, NULL, NULL));
+    g_assert_cmpstr(content, ==, "new");
+    g_free(content);
+    g_free(new_path);
+
+    RhGameFilter filter = {0};
+    GPtrArray *games = store_games_list(store, &filter, &err);
+    g_assert_cmpuint(games->len, ==, 1);
+    const RhGame *game = g_ptr_array_index(games, 0);
+    GPtrArray *roms = store_roms_for_game(store, game->id, &err);
+    g_assert_cmpuint(roms->len, ==, 1);
+    g_assert_cmpstr(((RhRomFile *)g_ptr_array_index(roms, 0))->filename,
+                    ==, "Tetris (World) (2).gb");
+    g_ptr_array_unref(roms);
+    g_ptr_array_unref(games);
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+static void test_collision_overwrite(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "gb/Tetris (World).gb", "new");
+    write_file(lib, "gb/gb/Tetris (World).gb", "old");
+
+    RhStore *store = open_store_at(lib);
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    rh_import_plan_detect_collisions(plan, lib);
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpuint(entry->collisions->len, ==, 1);
+    entry->collision_action = RH_COLLISION_OVERWRITE;
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+
+    gchar *target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *content = NULL;
+    g_assert_true(g_file_get_contents(target, &content, NULL, NULL));
+    g_assert_cmpstr(content, ==, "new");
+    g_free(content);
+    g_free(target);
+
+    /* 旧文件必须进回收库，而不是直接丢失。 */
+    GPtrArray *items = rh_trash_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(items->len, ==, 1);
+    g_ptr_array_unref(items);
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
 static void test_execute_rollback(void)
 {
     RhPlatformRules *rules = load();
@@ -1251,6 +1361,8 @@ int main(int argc, char **argv)
     g_test_add_func("/import/execute", test_execute);
     g_test_add_func("/import/execute-dat-names", test_execute_dat_names);
     g_test_add_func("/import/execute-conflict", test_execute_conflict);
+    g_test_add_func("/import/collision-coexist", test_collision_coexist);
+    g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
     g_test_add_func("/import/execute-rollback", test_execute_rollback);
     g_test_add_func("/import/execute-cancel", test_execute_cancel);
     g_test_add_func("/import/execute-multidisc", test_execute_multidisc);

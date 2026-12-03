@@ -95,6 +95,14 @@ static RhErr apply_migrations(sqlite3 *db, int from)
         version = 6;
     }
 
+    if (version < 7) {
+        for (int i = 0; i < rh_schema_v7_sql_count; i++) {
+            if (exec_sql(db, rh_schema_v7_sql[i]) != RH_OK)
+                return RH_ERR_MIGRATE;
+        }
+        version = 7;
+    }
+
     return set_user_version(db, version);
 }
 
@@ -1770,6 +1778,407 @@ RhErr store_media_set_hash(RhStore *store, const char *game_id,
     err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
     if (err == RH_OK && sqlite3_changes(store->db) == 0)
         err = RH_ERR_NOT_FOUND;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_delete_file_row_keep_game(RhStore *store, const char *game_id,
+                                      const char *filename, const char *kind)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (game_id == NULL || filename == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    err = prepare(store->db,
+                  kind == NULL
+                      ? "DELETE FROM roms WHERE game_id = ? AND filename = ?;"
+                      : "DELETE FROM media WHERE game_id = ? AND filename = ?"
+                        " AND kind = ?;",
+                  &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, game_id);
+    bind_text(stmt, 2, filename);
+    if (kind != NULL)
+        bind_text(stmt, 3, kind);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+/* ===========================================================================
+ * 库内回收库
+ * ========================================================================= */
+
+void rh_trash_item_free(RhTrashItem *item)
+{
+    if (item == NULL)
+        return;
+    g_free(item->id);
+    g_free(item->kind);
+    g_free(item->game_id);
+    g_free(item->game_name);
+    g_free(item->platform);
+    g_free(item->dir_path);
+    g_free(item->filename);
+    g_free(item->media_kind);
+    g_free(item->trash_rel);
+    g_free(item->deleted_at);
+    g_free(item);
+}
+
+void rh_trash_item_free_func(gpointer data)
+{
+    rh_trash_item_free(data);
+}
+
+#define RH_TRASH_SELECT \
+    "SELECT t.id, t.kind, t.game_id, t.game_name, t.platform, t.dir_path," \
+    " t.filename, t.media_kind, t.trash_rel, t.deleted_at, t.size," \
+    " EXISTS(SELECT 1 FROM trash_games g WHERE g.trash_id = t.id)" \
+    " FROM trash t"
+
+static RhTrashItem *trash_item_from_stmt(sqlite3_stmt *stmt)
+{
+    RhTrashItem *item = g_new0(RhTrashItem, 1);
+    item->id = g_strdup((const char *)sqlite3_column_text(stmt, 0));
+    item->kind = g_strdup((const char *)sqlite3_column_text(stmt, 1));
+    item->game_id = g_strdup((const char *)sqlite3_column_text(stmt, 2));
+    item->game_name = g_strdup((const char *)sqlite3_column_text(stmt, 3));
+    item->platform = g_strdup((const char *)sqlite3_column_text(stmt, 4));
+    item->dir_path = g_strdup((const char *)sqlite3_column_text(stmt, 5));
+    item->filename = g_strdup((const char *)sqlite3_column_text(stmt, 6));
+    item->media_kind = g_strdup((const char *)sqlite3_column_text(stmt, 7));
+    item->trash_rel = g_strdup((const char *)sqlite3_column_text(stmt, 8));
+    item->deleted_at = g_strdup((const char *)sqlite3_column_text(stmt, 9));
+    item->size = sqlite3_column_int64(stmt, 10);
+    item->has_game_snapshot = sqlite3_column_int(stmt, 11) != 0;
+    return item;
+}
+
+GPtrArray *store_trash_list(RhStore *store, RhErr *out_err)
+{
+    if (out_err != NULL)
+        *out_err = RH_OK;
+    GPtrArray *items = g_ptr_array_new_with_free_func(rh_trash_item_free_func);
+    if (store == NULL) {
+        if (out_err != NULL)
+            *out_err = RH_ERR_INVALID;
+        return items;
+    }
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        RH_TRASH_SELECT " ORDER BY t.deleted_at DESC, t.id DESC;",
+                        &stmt);
+    if (err != RH_OK) {
+        if (out_err != NULL)
+            *out_err = err;
+        return items;
+    }
+
+    int rc = SQLITE_ROW;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        g_ptr_array_add(items, trash_item_from_stmt(stmt));
+    if (rc != SQLITE_DONE) {
+        g_ptr_array_set_size(items, 0);
+        if (out_err != NULL)
+            *out_err = RH_ERR_DB;
+    }
+    sqlite3_finalize(stmt);
+    return items;
+}
+
+RhErr store_trash_get(RhStore *store, const char *id, RhTrashItem **out)
+{
+    if (out != NULL)
+        *out = NULL;
+    if (store == NULL || id == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db, RH_TRASH_SELECT " WHERE t.id = ?;", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, id);
+
+    if (sqlite3_step(stmt) == SQLITE_ROW && out != NULL)
+        *out = trash_item_from_stmt(stmt);
+    sqlite3_finalize(stmt);
+    return RH_OK;
+}
+
+RhErr store_trash_meta_insert(RhStore *store, const RhTrashItem *item)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (item == NULL || item->id == NULL || item->kind == NULL
+        || item->game_id == NULL || item->dir_path == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    err = prepare(store->db,
+                  "INSERT INTO trash (id, kind, game_id, game_name, platform,"
+                  " dir_path, filename, media_kind, size, trash_rel, deleted_at)"
+                  " VALUES (?,?,?,?,?,?,?,?,?,?,?);", &stmt);
+    if (err != RH_OK)
+        return err;
+
+    bind_text(stmt, 1, item->id);
+    bind_text(stmt, 2, item->kind);
+    bind_text(stmt, 3, item->game_id);
+    bind_text(stmt, 4, item->game_name);
+    bind_text(stmt, 5, item->platform);
+    bind_text(stmt, 6, item->dir_path);
+    bind_text(stmt, 7, item->filename);
+    bind_text(stmt, 8, item->media_kind);
+    sqlite3_bind_int64(stmt, 9, item->size);
+    bind_text(stmt, 10, item->trash_rel);
+    bind_text(stmt, 11, item->deleted_at);
+
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_trash_snapshot_game(RhStore *store, const char *trash_id,
+                                const char *game_id)
+{
+    if (store == NULL || trash_id == NULL || game_id == NULL)
+        return RH_ERR_INVALID;
+
+    const char *sql[] = {
+        "INSERT INTO trash_games SELECT ?, id, platform, name, game_main_name,"
+        " dir_path, dir_path_raw, developer, publisher, year, genre, players,"
+        " rating, region, description, is_multi_disc, is_arcade, rom_format,"
+        " rom_status, dat_source, patch_type, created_at, updated_at"
+        " FROM games WHERE id = ?;",
+
+        "INSERT INTO trash_roms SELECT ?, filename, filename_raw, disc_no, size,"
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort"
+        " FROM roms WHERE game_id = ?;",
+
+        "INSERT INTO trash_media SELECT ?, kind, filename, filename_raw, size,"
+        " crc32, sha1, sort FROM media WHERE game_id = ?;",
+
+        "INSERT INTO trash_tags SELECT ?, t.name FROM tags t"
+        " JOIN game_tags gt ON gt.tag_id = t.id WHERE gt.game_id = ?;"
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(sql); i++) {
+        sqlite3_stmt *stmt = NULL;
+        RhErr err = prepare(store->db, sql[i], &stmt);
+        if (err != RH_OK)
+            return err;
+        bind_text(stmt, 1, trash_id);
+        bind_text(stmt, 2, game_id);
+        err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+        sqlite3_finalize(stmt);
+        if (err != RH_OK)
+            return err;
+    }
+    return RH_OK;
+}
+
+RhErr store_trash_snapshot_rom(RhStore *store, const char *trash_id,
+                               const char *game_id, const char *filename)
+{
+    if (store == NULL || trash_id == NULL || game_id == NULL || filename == NULL)
+        return RH_ERR_INVALID;
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "INSERT INTO trash_roms SELECT ?, filename, filename_raw,"
+                        " disc_no, size, crc32, md5, sha1, canon_sha1, dat_id,"
+                        " dat_name, sort FROM roms"
+                        " WHERE game_id = ? AND filename = ?;", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, trash_id);
+    bind_text(stmt, 2, game_id);
+    bind_text(stmt, 3, filename);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_trash_snapshot_media(RhStore *store, const char *trash_id,
+                                 const char *game_id, const char *kind,
+                                 const char *filename)
+{
+    if (store == NULL || trash_id == NULL || game_id == NULL
+        || kind == NULL || filename == NULL)
+        return RH_ERR_INVALID;
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "INSERT INTO trash_media SELECT ?, kind, filename,"
+                        " filename_raw, size, crc32, sha1, sort FROM media"
+                        " WHERE game_id = ? AND kind = ? AND filename = ?;",
+                        &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, trash_id);
+    bind_text(stmt, 2, game_id);
+    bind_text(stmt, 3, kind);
+    bind_text(stmt, 4, filename);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_trash_snapshot_tags(RhStore *store, const char *trash_id,
+                                const char *game_id)
+{
+    if (store == NULL || trash_id == NULL || game_id == NULL)
+        return RH_ERR_INVALID;
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "INSERT INTO trash_tags SELECT ?, t.name FROM tags t"
+                        " JOIN game_tags gt ON gt.tag_id = t.id"
+                        " WHERE gt.game_id = ?;", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, trash_id);
+    bind_text(stmt, 2, game_id);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
+}
+
+RhErr store_game_total_size(RhStore *store, const char *game_id, gint64 *out)
+{
+    if (out != NULL)
+        *out = 0;
+    if (store == NULL || game_id == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "SELECT COALESCE((SELECT SUM(size) FROM roms"
+                        " WHERE game_id = ?1), 0) +"
+                        " COALESCE((SELECT SUM(size) FROM media"
+                        " WHERE game_id = ?1), 0);", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, game_id);
+    if (sqlite3_step(stmt) == SQLITE_ROW && out != NULL)
+        *out = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return RH_OK;
+}
+
+gboolean store_game_has_files(RhStore *store, const char *game_id)
+{
+    if (store == NULL || game_id == NULL)
+        return FALSE;
+    sqlite3_stmt *stmt = NULL;
+    if (prepare(store->db,
+                "SELECT EXISTS(SELECT 1 FROM roms WHERE game_id = ?1)"
+                " OR EXISTS(SELECT 1 FROM media WHERE game_id = ?1);",
+                &stmt) != RH_OK)
+        return FALSE;
+    bind_text(stmt, 1, game_id);
+    gboolean found = FALSE;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        found = sqlite3_column_int(stmt, 0) != 0;
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+int store_game_file_count(RhStore *store, const char *game_id)
+{
+    if (store == NULL || game_id == NULL)
+        return 0;
+    sqlite3_stmt *stmt = NULL;
+    if (prepare(store->db,
+                "SELECT (SELECT COUNT(*) FROM roms WHERE game_id = ?1)"
+                " + (SELECT COUNT(*) FROM media WHERE game_id = ?1);",
+                &stmt) != RH_OK)
+        return 0;
+    bind_text(stmt, 1, game_id);
+    int count = 0;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        count = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return count;
+}
+
+RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
+                               const char *game_id,
+                               const char *rom_name_override,
+                               const char *media_name_override)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (trash_id == NULL || game_id == NULL)
+        return RH_ERR_INVALID;
+
+    const char *statements[] = {
+        /* 1. 游戏行（仅在快照存在时；不存在时是空操作） */
+        "INSERT INTO games (id, platform, name, game_main_name, dir_path,"
+        " dir_path_raw, developer, publisher, year, genre, players, rating,"
+        " region, description, is_multi_disc, is_arcade, rom_format, rom_status,"
+        " dat_source, patch_type, created_at, updated_at)"
+        " SELECT id, platform, name, game_main_name, dir_path, dir_path_raw,"
+        " developer, publisher, year, genre, players, rating, region,"
+        " description, is_multi_disc, is_arcade, rom_format, rom_status,"
+        " dat_source, patch_type, created_at, updated_at"
+        " FROM trash_games WHERE trash_id = ?1;",
+
+        /* 2. ROM 行；?2 非空时用新文件名（同名冲突下的还原） */
+        "INSERT INTO roms (game_id, filename, filename_raw, disc_no, size,"
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort)"
+        " SELECT ?3, COALESCE(?2, filename), filename_raw, disc_no, size,"
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort"
+        " FROM trash_roms WHERE trash_id = ?1;",
+
+        /* 3. 媒体行 */
+        "INSERT INTO media (game_id, kind, filename, filename_raw, size, crc32,"
+        " sha1, sort) SELECT ?3, kind, COALESCE(?2, filename), filename_raw,"
+        " size, crc32, sha1, sort FROM trash_media WHERE trash_id = ?1;",
+
+        /* 4. 标签 */
+        "INSERT OR IGNORE INTO tags (name) SELECT name FROM trash_tags"
+        " WHERE trash_id = ?1;",
+        "INSERT OR IGNORE INTO game_tags (game_id, tag_id)"
+        " SELECT ?3, t.id FROM tags t JOIN trash_tags tt ON tt.name = t.name"
+        " WHERE tt.trash_id = ?1;"
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(statements); i++) {
+        sqlite3_stmt *stmt = NULL;
+        err = prepare(store->db, statements[i], &stmt);
+        if (err != RH_OK)
+            return err;
+        bind_text(stmt, 1, trash_id);
+        if (i == 1 || i == 2)
+            bind_text(stmt, 2, i == 1 ? rom_name_override : media_name_override);
+        bind_text(stmt, 3, game_id);
+        err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+        sqlite3_finalize(stmt);
+        if (err != RH_OK)
+            return err;
+    }
+    return RH_OK;
+}
+
+RhErr store_trash_delete_rows(RhStore *store, const char *id)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (id == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    err = prepare(store->db, "DELETE FROM trash WHERE id = ?;", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, id);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
     sqlite3_finalize(stmt);
     return err;
 }

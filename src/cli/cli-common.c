@@ -12,6 +12,21 @@ void rh_cli_print(FILE *stream, const char *text)
     fflush(stream);
 }
 
+gboolean rh_cli_option_context_parse(GOptionContext *ctx, gint *argc,
+                                     gchar ***argv, GError **error)
+{
+#ifdef _WIN32
+    /* main() 已从 UTF-16 命令行重建 UTF-8 argv；parse_strv 让 GOption 原样
+     * 读取字符串/文件名，不再按系统 ACP（中文系统为 GBK）转换一次。 */
+    if (!g_option_context_parse_strv(ctx, argv, error))
+        return FALSE;
+    *argc = (gint)g_strv_length(*argv);
+    return TRUE;
+#else
+    return g_option_context_parse(ctx, argc, argv, error);
+#endif
+}
+
 char *rh_cli_default_db(void)
 {
     const char *env = g_getenv("ROM_HAMSTER_DB");

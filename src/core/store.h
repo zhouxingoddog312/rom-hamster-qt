@@ -87,6 +87,9 @@ RhErr store_game_delete(RhStore *store, const char *id);
 /* 删除单个 ROM/媒体行（kind 为 NULL 表示 ROM），空游戏一并清理。 */
 RhErr store_delete_file_row(RhStore *store, const char *dir_path,
                             const char *filename, const char *kind);
+/* 只删文件行，不清理空游戏（导入覆盖时先删旧行再插入新行）。 */
+RhErr store_delete_file_row_keep_game(RhStore *store, const char *game_id,
+                                      const char *filename, const char *kind);
 /* 重命名单个 ROM/媒体行；重名返回 RH_ERR_EXISTS，原行不存在返回 RH_ERR_NOT_FOUND。 */
 RhErr store_rename_file_row(RhStore *store, const char *game_id,
                             const char *kind, const char *old_name,
@@ -97,6 +100,57 @@ RhErr store_rom_replace_hashes(RhStore *store, const char *game_id,
                                const char *crc32, const char *md5,
                                const char *sha1);
 gboolean store_game_id_exists(RhStore *store, const char *id, RhErr *out_err);
+/* 游戏是否还有任何 ROM/媒体行（删除单个文件后判断是否该整体清理）。 */
+gboolean store_game_has_files(RhStore *store, const char *game_id);
+/* ROM + 媒体行数；删除单个文件前判断是不是最后一个。 */
+int store_game_file_count(RhStore *store, const char *game_id);
+
+/* ---------------------------------------------------------------------------
+ * 库内回收库（schema v7）。文件搬移由 trash.c 负责，这里只做记录与快照。
+ * 快照必须在删除原行之前调用；还原时按快照重建记录。
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    gchar *id;
+    gchar *kind;        /* "game" / "file" */
+    gchar *game_id;
+    gchar *game_name;
+    gchar *platform;
+    gchar *dir_path;    /* 相对库根的游戏目录 */
+    gchar *filename;    /* file：游戏目录内的相对文件名；game 为 NULL */
+    gchar *media_kind;  /* file 且为媒体时是媒体类型；ROM 为 NULL */
+    gchar *trash_rel;   /* 相对库根，如 ".trash/<id>/name"；无文件时为空串 */
+    gchar *deleted_at;
+    gint64 size;
+    gboolean has_game_snapshot;
+} RhTrashItem;
+
+void rh_trash_item_free(RhTrashItem *item);
+void rh_trash_item_free_func(gpointer data);
+
+GPtrArray *store_trash_list(RhStore *store, RhErr *out_err); /* RhTrashItem* */
+/* 查询单条；不存在时返回 RH_OK 且 *out = NULL。 */
+RhErr store_trash_get(RhStore *store, const char *id, RhTrashItem **out);
+
+RhErr store_trash_meta_insert(RhStore *store, const RhTrashItem *item);
+RhErr store_trash_snapshot_game(RhStore *store, const char *trash_id,
+                                const char *game_id);
+RhErr store_trash_snapshot_rom(RhStore *store, const char *trash_id,
+                               const char *game_id, const char *filename);
+RhErr store_trash_snapshot_media(RhStore *store, const char *trash_id,
+                                 const char *game_id, const char *kind,
+                                 const char *filename);
+RhErr store_trash_snapshot_tags(RhStore *store, const char *trash_id,
+                                const char *game_id);
+/* 游戏记录 + 全部 ROM/媒体/标签的总字节数（用于回收库列表）。 */
+RhErr store_game_total_size(RhStore *store, const char *game_id, gint64 *out);
+
+/* 按快照重建记录；rom_name_override/media_name_override 非 NULL 时替换
+ * 快照里的文件名（同名冲突时还原成 "name (2).ext"）。 */
+RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
+                               const char *game_id,
+                               const char *rom_name_override,
+                               const char *media_name_override);
+RhErr store_trash_delete_rows(RhStore *store, const char *id);
 
 RhGame    *store_game_get(RhStore *store, const char *id, RhErr *out_err);
 /* 按目录查找游戏；重复导入同一目录时用于合并。 */

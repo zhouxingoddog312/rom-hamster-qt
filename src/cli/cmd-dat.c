@@ -75,7 +75,7 @@ static int dat_import(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -165,7 +165,7 @@ static int dat_list(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -258,7 +258,7 @@ static int dat_sources(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -372,7 +372,7 @@ static int dat_update(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);

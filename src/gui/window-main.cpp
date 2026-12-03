@@ -24,8 +24,12 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPlainTextEdit>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTableView>
 #include <QTimer>
@@ -45,6 +49,8 @@
 #include "model-games.h"
 #include "rh-version.h"
 #include "settings-dialog.h"
+#include "trash-dialog.h"
+#include "trash.h"
 #include "window-detail.h"
 
 MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &root,
@@ -88,7 +94,10 @@ MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &roo
             [this](const QModelIndex &) { openCurrentDetail(); });
     connect(m_table->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex &current) {
+                const bool actionable = m_store != nullptr && !m_readOnly
+                                        && current.isValid();
                 m_detailAction->setEnabled(m_store != nullptr && current.isValid());
+                m_deleteAction->setEnabled(actionable);
             });
     connect(m_model, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateStatus);
     connect(m_model, &QAbstractItemModel::modelReset, this, &MainWindow::updateStatus);
@@ -119,6 +128,8 @@ void MainWindow::applyStoreState()
         setLibraryActionsEnabled(false);
         if (m_detailAction != nullptr)
             m_detailAction->setEnabled(false);
+        if (m_deleteAction != nullptr)
+            m_deleteAction->setEnabled(false);
         setWindowTitle(QStringLiteral("rom-hamster"));
         if (m_libraryLabel != nullptr)
             m_libraryLabel->setText(tr("No library open"));
@@ -131,6 +142,7 @@ void MainWindow::applyStoreState()
 
     setLibraryActionsEnabled(true);
     m_detailAction->setEnabled(false);
+    m_deleteAction->setEnabled(false);
     setWindowTitle(QStringLiteral("rom-hamster — %1").arg(QDir::toNativeSeparators(m_root)));
     if (m_libraryLabel != nullptr)
         m_libraryLabel->setText(tr("Library: %1").arg(QDir::toNativeSeparators(m_root)));
@@ -138,6 +150,8 @@ void MainWindow::applyStoreState()
     if (m_readOnly) {
         m_importAction->setEnabled(false);
         m_importFilesAction->setEnabled(false);
+        m_deleteAction->setEnabled(false);
+        m_trashAction->setEnabled(false);
         statusBar()->showMessage(
             tr("This library was created by a newer version of rom-hamster and is open in read-only mode."));
     } else {
@@ -190,6 +204,20 @@ void MainWindow::buildActions()
     connect(datSources, &QAction::triggered, this, [this]() {
         DatDialog dialog(m_dbPath, this);
         dialog.exec();
+    });
+
+    m_deleteAction = new QAction(tr("Delete Game…"), this);
+    m_deleteAction->setShortcut(QKeySequence::Delete);
+    connect(m_deleteAction, &QAction::triggered, this,
+            &MainWindow::deleteCurrentGame);
+
+    m_trashAction = new QAction(tr("Recycle Bin…"), this);
+    connect(m_trashAction, &QAction::triggered, this, [this]() {
+        TrashDialog dialog(m_store, m_root, this);
+        dialog.exec();
+        m_model->reload();
+        refreshPlatforms();
+        updateStatus();
     });
 
     QAction *findDuplicates = new QAction(tr("Find Duplicates…"), this);
@@ -289,6 +317,7 @@ void MainWindow::buildActions()
 
     /* 这些动作依赖已打开的库；无库启动时先禁用。 */
     m_libraryActions = { m_importAction, m_importFilesAction, m_refreshAction,
+                         m_deleteAction, m_trashAction,
                          datSources, findDuplicates, openDir,
                          exportManifest, programSettings };
 
@@ -301,7 +330,9 @@ void MainWindow::buildActions()
     manageMenu->addSeparator();
     manageMenu->addAction(m_refreshAction);
     manageMenu->addAction(m_detailAction);
+    manageMenu->addAction(m_deleteAction);
     manageMenu->addSeparator();
+    manageMenu->addAction(m_trashAction);
     manageMenu->addAction(findDuplicates);
     manageMenu->addSeparator();
     manageMenu->addAction(openDir);
@@ -446,24 +477,89 @@ void MainWindow::openCurrentDetail()
     m_model->reload();
 }
 
+void MainWindow::deleteCurrentGame()
+{
+    if (m_store == nullptr || m_readOnly)
+        return;
+    const QModelIndex current = m_table->currentIndex();
+    if (!current.isValid())
+        return;
+    const RhGame *game = m_model->gameAt(current.row());
+    if (game == nullptr || game->id == nullptr)
+        return;
+
+    const QString name = QString::fromUtf8(game->name != nullptr ? game->name : "");
+    if (QMessageBox::question(
+            this, tr("Delete Game"),
+            tr("Move “%1” and its files to the library's recycle bin? "
+               "You can restore them later from Manage Games ▸ Recycle Bin….")
+                .arg(name),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    const QByteArray root = m_root.toUtf8();
+    const RhErr err = rh_trash_game(m_store, root.constData(), game->id, nullptr);
+    if (err != RH_OK) {
+        QMessageBox::warning(
+            this, tr("Delete Failed"),
+            tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+    m_model->reload();
+    refreshPlatforms();
+    updateStatus();
+}
+
 void MainWindow::chooseAndImport()
 {
     const QString dir = QFileDialog::getExistingDirectory(
-        this, tr("Select Directory to Import"), m_root);
+        this, tr("Select Directory to Import"), importStartDir());
     if (dir.isEmpty())
         return;
+    rememberImportSource(dir);
     startImport(QStringList{dir});
+}
+
+QString MainWindow::importStartDir() const
+{
+    /* 优先用上次导入的来源目录；没有则用库根的上级目录（不会在自己库里面
+     * 挑源文件），再没有就回退到文档目录。 */
+    QSettings settings;
+    const QString last = settings.value(QStringLiteral("import/lastSource")).toString();
+    if (!last.isEmpty() && QFileInfo(last).isDir())
+        return last;
+    if (!m_root.isEmpty() && QFileInfo(m_root).isDir()) {
+        const QString parent = QFileInfo(m_root).absolutePath();
+        if (!parent.isEmpty() && parent != m_root)
+            return parent;
+        return m_root;
+    }
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+}
+
+void MainWindow::rememberImportSource(const QString &path)
+{
+    if (path.isEmpty())
+        return;
+    const QFileInfo info(path);
+    const QString dir = info.isDir() ? path : info.absolutePath();
+    if (dir.isEmpty())
+        return;
+    QSettings settings;
+    settings.setValue(QStringLiteral("import/lastSource"), dir);
 }
 
 void MainWindow::chooseAndImportFiles()
 {
     const QStringList files = QFileDialog::getOpenFileNames(
-        this, tr("Select Files to Import"), m_root,
+        this, tr("Select Files to Import"), importStartDir(),
         tr("ROM files (*.nes *.sfc *.smc *.gb *.gbc *.gba *.md *.gen *.sms "
            "*.gg *.pce *.a26 *.z64 *.n64 *.nds *.3ds *.iso *.bin *.cue *.chd "
            "*.zip *.7z *.rar);;All files (*)"));
     if (files.isEmpty())
         return;
+    rememberImportSource(files.first());
     startImport(files);
 }
 
@@ -599,6 +695,70 @@ static QString choosePatchTarget(QWidget *parent, const GPtrArray *games,
                                               : QString();
 }
 
+/* 目标目录已有同名文件时，让用户选择统一处理方式。
+ * 返回 -1 表示取消本次导入，否则返回 RhImportCollisionAction。 */
+static int askCollisionPolicy(QWidget *parent, int entryCount,
+                              const QString &detail)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(
+        QCoreApplication::translate("MainWindow", "Existing Files in Target Directories"));
+    dialog.resize(680, 420);
+
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *label = new QLabel(
+        QCoreApplication::translate(
+            "MainWindow",
+            "%1 target directories already contain files with the same names. "
+            "Choose how to handle every conflicting file:")
+            .arg(entryCount),
+        &dialog);
+    label->setWordWrap(true);
+    layout->addWidget(label);
+
+    auto *overwrite = new QRadioButton(
+        QCoreApplication::translate(
+            "MainWindow", "Overwrite (old files move to the library's recycle bin)"),
+        &dialog);
+    auto *coexist = new QRadioButton(
+        QCoreApplication::translate(
+            "MainWindow", "Keep both (new files get a \"(2)\" suffix)"),
+        &dialog);
+    auto *skip = new QRadioButton(
+        QCoreApplication::translate(
+            "MainWindow", "Skip these directories"),
+        &dialog);
+    skip->setChecked(true);
+    layout->addWidget(overwrite);
+    layout->addWidget(coexist);
+    layout->addWidget(skip);
+
+    auto *details = new QPlainTextEdit(&dialog);
+    details->setReadOnly(true);
+    details->setPlainText(detail);
+    layout->addWidget(details, 1);
+
+    auto *buttons = new QDialogButtonBox(&dialog);
+    buttons->addButton(
+        QCoreApplication::translate("MainWindow", "Continue Import"),
+        QDialogButtonBox::AcceptRole);
+    buttons->addButton(
+        QCoreApplication::translate("MainWindow", "Cancel Import"),
+        QDialogButtonBox::RejectRole);
+    layout->addWidget(buttons);
+
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    if (dialog.exec() != QDialog::Accepted)
+        return -1;
+    if (overwrite->isChecked())
+        return RH_COLLISION_OVERWRITE;
+    if (coexist->isChecked())
+        return RH_COLLISION_COEXIST;
+    return RH_COLLISION_SKIP;
+}
+
 void MainWindow::startImport(const QStringList &directories)
 {
     if (m_store == nullptr) {
@@ -680,7 +840,6 @@ void MainWindow::startImport(const QStringList &directories)
         int mediaCount = 0;
         int patchCount = 0;
         int ambiguousEntries = 0;
-        int existingTargets = 0;
         guint filesScanned = 0;
         guint skippedUnknown = 0;
         guint skippedMedia = 0;
@@ -691,6 +850,9 @@ void MainWindow::startImport(const QStringList &directories)
         guint pendingArchives = 0;
         guint guessedNames = 0;
         guint escapedNames = 0;
+        /* 每个条目的“名称 [平台]”清单，追加到确认框详情，让用户能看到
+         * 平台识别结果（不只是聚合计数）。 */
+        QString entriesText;
 
         for (const ImportSourcePlan &result : results) {
             if (!result.error.isEmpty())
@@ -797,8 +959,13 @@ void MainWindow::startImport(const QStringList &directories)
                             static_cast<const gchar *>(g_ptr_array_index(entry->roms, 0))))
                         pendingArchives++;
                 }
-                if (entry->target_exists)
-                    existingTargets++;
+                const QString entryName = QString::fromUtf8(
+                    entry->name != nullptr ? entry->name : "(null)");
+                const QString entryPlat = entry->platform != nullptr
+                    ? QString::fromUtf8(entry->platform)
+                    : tr("unspecified");
+                entriesText += QStringLiteral("  %1  [%2]\n")
+                                   .arg(entryName, entryPlat);
             }
         }
         if (patchTargets != nullptr)
@@ -826,6 +993,56 @@ void MainWindow::startImport(const QStringList &directories)
             duplicates.applyDecisions();
         }
 
+        /* 目标目录已有同名文件：按目录列出冲突，让用户统一选择覆盖/共存/跳过。 */
+        int collisionEntries = 0;
+        QString collisionText;
+        QString collisionPolicyText;
+        for (RhImportPlan *plan : plans) {
+            rh_import_plan_detect_collisions(plan, rootUtf8.constData());
+            for (guint i = 0; i < plan->entries->len; i++) {
+                RhImportPlanEntry *entry =
+                    static_cast<RhImportPlanEntry *>(
+                        g_ptr_array_index(plan->entries, i));
+                if (entry->collisions == nullptr || entry->collisions->len == 0)
+                    continue;
+                collisionEntries++;
+                QStringList files;
+                for (guint c = 0; c < entry->collisions->len; c++)
+                    files.append(QString::fromUtf8(static_cast<const gchar *>(
+                        g_ptr_array_index(entry->collisions, c))));
+                collisionText += QStringLiteral("  %1 [%2]\n    %3\n    %4\n")
+                                     .arg(QString::fromUtf8(entry->name))
+                                     .arg(QString::fromUtf8(
+                                         entry->platform != nullptr ? entry->platform : "?"))
+                                     .arg(QString::fromUtf8(
+                                         entry->game_dir != nullptr ? entry->game_dir : "?"))
+                                     .arg(files.join(QStringLiteral(", ")));
+            }
+        }
+        if (collisionEntries > 0) {
+            const int picked = askCollisionPolicy(this, collisionEntries,
+                                                  collisionText);
+            if (picked < 0) {
+                rh_import_plans_free(plans);
+                m_importing = false;
+                return;
+            }
+            collisionPolicyText = picked == RH_COLLISION_OVERWRITE
+                ? tr("overwrite")
+                : picked == RH_COLLISION_COEXIST ? tr("keep both") : tr("skip");
+            for (RhImportPlan *plan : plans) {
+                for (guint i = 0; i < plan->entries->len; i++) {
+                    RhImportPlanEntry *entry =
+                        static_cast<RhImportPlanEntry *>(
+                            g_ptr_array_index(plan->entries, i));
+                    if (entry->collisions != nullptr
+                        && entry->collisions->len > 0)
+                        entry->collision_action =
+                            static_cast<RhImportCollisionAction>(picked);
+                }
+            }
+        }
+
         /* 未指定平台或归属的条目执行时跳过，不计入确认数量。 */
         const int importable = entries - ambiguousEntries
                              - static_cast<int>(unassignedPatchArchives);
@@ -842,7 +1059,6 @@ void MainWindow::startImport(const QStringList &directories)
                "Archives with undetermined platforms: mixed %8, ambiguous %9"
                " (including unspecified %10, skipped during execution)\n"
                "Undetermined platform (skipped during execution): %11\n"
-               "Target directory already exists (skipped during execution): %12\n"
                "Encoding-guessed names: %13, escaped names: %14")
                 .arg(filesScanned)
                 .arg(importable)
@@ -855,12 +1071,21 @@ void MainWindow::startImport(const QStringList &directories)
                 .arg(ambiguousArchives)
                 .arg(pendingArchives)
                 .arg(ambiguousEntries)
-                .arg(existingTargets)
                 .arg(guessedNames)
                 .arg(escapedNames)
                 .arg(newGames)
                 .arg(assignedPatchArchives)
-                .arg(unassignedPatchArchives);
+                .arg(unassignedPatchArchives)
+            + (entriesText.isEmpty()
+                   ? QString()
+                   : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")
+                         + entriesText)
+            + (collisionEntries == 0
+                   ? QString()
+                   : QStringLiteral("\n\n")
+                         + tr("Existing files in target directories (%1):")
+                               .arg(collisionPolicyText)
+                         + QStringLiteral("\n") + collisionText);
 
         if (importable == 0) {
             rh_import_plans_free(plans);

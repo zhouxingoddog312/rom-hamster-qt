@@ -44,6 +44,13 @@ typedef struct {
     RhDupAction action;
 } RhImportDup;
 
+/* 目标目录已有同名文件时的处理方式（用户确认时统一选择）。 */
+typedef enum {
+    RH_COLLISION_SKIP = 0,      /* 整条跳过（默认，不覆盖任何文件） */
+    RH_COLLISION_OVERWRITE = 1, /* 覆盖；旧文件移入库内回收库 */
+    RH_COLLISION_COEXIST = 2    /* 新文件改名共存，如 "name (2).nes" */
+} RhImportCollisionAction;
+
 typedef struct {
     gchar     *source_subdir;     /* 相对来源根目录；顶层文件为空串 */
     GBytes    *source_subdir_raw; /* source_subdir 的原始字节 */
@@ -62,6 +69,8 @@ typedef struct {
     gchar     *target_game_id;    /* 纯补丁包归属的已有游戏 ID，未指定为 NULL */
     gchar     *rom_format;        /* raw/zip/7z；归档条目按外层容器填写 */
     GPtrArray *dups;              /* RhImportDup*，导入前查重结果 */
+    GPtrArray *collisions;        /* gchar*：目标位置已存在的文件（相对游戏目录） */
+    RhImportCollisionAction collision_action; /* 默认 RH_COLLISION_SKIP */
 } RhImportPlanEntry;
 
 typedef struct {
@@ -111,6 +120,13 @@ RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
                                        const char *root,
                                        const RhPlatformRules *rules,
                                        RhErr *out_err);
+/*
+ * 探测每个条目的目标位置已有文件（ROM/媒体/补丁），写入 entry->collisions。
+ * 供确认框按目录展示冲突并让用户选择覆盖/共存/跳过；执行阶段仍会重新检查。
+ * 可重复调用（先清空旧结果）。只读。
+ */
+void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root);
+
 /* 设置某个重复项的处置；rom_index 没有重复记录时返回 FALSE。 */
 gboolean rh_import_dup_set_action(RhImportPlanEntry *entry, guint rom_index,
                                   RhDupAction action);

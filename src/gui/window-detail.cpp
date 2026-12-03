@@ -30,6 +30,8 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "trash.h"
+
 namespace {
 
 QString formatBytes(qint64 bytes)
@@ -589,25 +591,19 @@ void DetailWindow::removeFile(const QString &kind, const QString &filename)
 {
     if (QMessageBox::question(
             this, tr("Delete File"),
-            tr("%1 will be moved to the Recycle Bin / Trash and removed from the library.")
+            tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin….")
                 .arg(filename),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
         != QMessageBox::Yes)
         return;
 
-    const QString path = filePath(filename);
-    if (QFile::exists(path) && !QFile::moveToTrash(path)) {
-        QMessageBox::warning(this, tr("Delete Failed"),
-                             tr("Unable to move the file to the Recycle Bin / Trash."));
-        return;
-    }
-
+    const QByteArray root = m_root.toUtf8();
     const QByteArray dirPath = m_dirPath.toUtf8();
     const QByteArray name = filename.toUtf8();
     const QByteArray kindUtf8 = kind.toUtf8();
-    const RhErr err = store_delete_file_row(
-        m_store, dirPath.constData(), name.constData(),
-        kind.isEmpty() ? nullptr : kindUtf8.constData());
+    const RhErr err = rh_trash_file(
+        m_store, root.constData(), dirPath.constData(), name.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData(), nullptr);
     if (err != RH_OK) {
         QMessageBox::warning(this, tr("Delete Failed"),
                              tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));

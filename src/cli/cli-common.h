@@ -9,6 +9,11 @@
 #include "rh-err.h"
 #include "store.h"
 
+/* Windows 下以 strv 模式解析 main() 重建的 UTF-8 argv，避免字符串和路径
+ * 参数再次被系统代码页转换；POSIX 保持 g_option_context_parse() 原行为。 */
+gboolean rh_cli_option_context_parse(GOptionContext *ctx, gint *argc,
+                                     gchar ***argv, GError **error);
+
 /* 始终按 UTF-8 写字节（§15；不依赖 locale）。 */
 void rh_cli_print(FILE *stream, const char *text);
 

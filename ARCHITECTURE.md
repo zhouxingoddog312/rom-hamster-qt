@@ -70,7 +70,7 @@
 | 去重 | 整文件 `sha1` + 去头 `canon_sha1`；只识别不删文件，导入时按项选忽略/共存/覆盖 | §14 |
 | DAT 下载 | 自建清单 + 多镜像；`.part` + sha1 校验 + 原子替换 + 续传/重试；只写库不写盘 | §14 |
 | 配置现状 | 五层合并与 `config --explain` **未实现**；实际为 GUI `QSettings` + 三级文件查找 | §10 |
-| CLI 命令面 | `list/search`、`show`、`edit`、`delete`、`stats`、`export`、`dat`、`dedup`、`help`、`version`；无 `init`/`import`/`config` | §9.3 |
+| CLI 命令面 | `list/search`、`show`、`edit`、`delete`、`stats`、`export`、`dat`、`dedup`、`trash`、`help`、`version`；无 `init`/`import`/`config` | §9.3 |
 | 已定项 | 13 项决策与 1 个遗留问题 | §16 |
 
 ---
@@ -500,9 +500,13 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
 - **v5 → v6**：`roms` 加 `canon_sha1`（去头摘要），`media` 加 `crc32`/`sha1`，并补
   `roms(sha1)`、`roms(size)`、`roms(canon_sha1)`、`media(sha1)`、`media(size)` 五个索引，
   供重复文件识别使用。
+- **v6 → v7**：新增库内回收库 `trash` 及快照表 `trash_games`/`trash_roms`/
+  `trash_media`/`trash_tags`。删除不再直接交给系统回收站：文件移到
+  `<库根>/.trash/<id>/`，被删记录按列快照，还原时重建记录；彻底删除才移除文件与快照
+  （§3.6、§11）。
 
-新建库先建 v1 再在同一事务里依次执行 v2…v6 的语句；旧库打开时按同一组语句单事务迁移，
-失败回滚并保留原库。v1→v2→…→v6 的每一段都有独立单测（`core/store`）。
+新建库先建 v1 再在同一事务里依次执行 v2…v7 的语句；旧库打开时按同一组语句单事务迁移，
+失败回滚并保留原库。v1→v2→…→v7 的每一段都有独立单测（`core/store`、`core/trash`）。
 
 ### 3.5 已定决策（不再讨论）
 
@@ -516,6 +520,16 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
 | DAT 重导 | 先比 `file_sha1`：内容未变直接返回（`stats.unchanged`），`force` 强制重建；哈希在解析时顺带计算 | 常见场景是 DAT 没变只是重跑；跳过能省掉整次解析与索引重建，代价只有一次顺序读（仅重导时发生） |
 | 事务 | **每个条目一个事务**（记录写入 + `job_items` 状态同事务）；"每 N 条"只作为进度上报频率 | 崩溃最多丢当前条目，且库与队列状态始终自洽；不做跨条目大事务 |
 | 全文检索 | FTS5 `trigram`（需 SQLite ≥ 3.34）；启动探测不到则降级 `LIKE` 子串，不报错 | Debian 12 = 3.40、Ubuntu 22.04 = 3.37 均满足；降级只损失子串命中精度 |
+
+### 3.6 库内回收库
+
+删除游戏或单个文件时不再调用系统回收站（跨端行为不一致、还原无记录），而是：
+
+1. 把游戏目录或文件移到 `<库根>/.trash/<id>/`；
+2. 在 `trash` 表登记原路径、类型、平台、删除时间；
+3. 把被删记录按列快照进 `trash_games` / `trash_roms` / `trash_media` / `trash_tags`，再删除原记录行。
+
+还原时先把文件搬回原位置（目标重名时自动改名为 `name (2).ext`），再按快照重建记录；游戏目录重名则拒绝还原。彻底删除才移除 `<库根>/.trash/<id>/` 与快照。GUI 入口为「管理游戏 ▸ 回收库…」，CLI 为 `trash list/restore/purge/clean`。
 
 ---
 
@@ -1166,7 +1180,7 @@ zip 形态下 `<install>` 指解压根目录（即 `bin\` 的上一级）；查�
 
 ### 9.3 命名与命令集
 
-- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令：`list`（别名 `search`）、`show`、`edit`、`delete`、`stats`、`export`、`dat`（下分 `import` / `list` / `sources` / `update`）、`dedup`、`help`、`version`。`--db PATH` 缺省取 `ROM_HAMSTER_DB`，再缺省为 `./romhamster.db`。
+- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令：`list`（别名 `search`）、`show`、`edit`、`delete`、`stats`、`export`、`dat`（下分 `import` / `list` / `sources` / `update`）、`dedup`、`trash`（下分 `list` / `restore` / `purge` / `clean`）、`help`、`version`。`delete` 默认只删记录；`--with-files` 会把游戏目录移入库内回收库（可用 `trash restore` 还原），不再永久删除。`--db PATH` 缺省取 `ROM_HAMSTER_DB`，再缺省为 `./romhamster.db`。
   **尚未实现**：`init`、`import`（导入交互只在 GUI）、`config`（五层配置，见 §10 开头的实现状态）。
 - GUI 为 `rom-hamster-gui`（Windows 为 `rom-hamster-gui.exe`）；Linux 桌面文件 `Exec=rom-hamster-gui`。启动参数：`--db PATH`、`--root DIR`、`--import DIR`（启动后导入该目录）、`--screenshot PATH`（首帧后抓主窗口并退出，供 AppStream 截图）、`--version`（在 `QApplication` 之前输出，便于无窗口自动化）。
 - AppImage 的应急 CLI 入口为 `rom-hamster.AppImage --cli …`；CLI 的免安装形态为 `rom-hamster-<ver>-linux-x86_64.tar.gz`。
@@ -1261,7 +1275,7 @@ ROM_ROOT = /home/zhoux/roms
 
 - **配置/缓存目录**：Linux 走 XDG（`XDG_CONFIG_HOME`/`XDG_CACHE_HOME`）；Windows 走 `%APPDATA%`/`%LOCALAPPDATA%`。
 - **长路径**：Windows 超过 `MAX_PATH` 时加 `\\?\` 前缀，并在 UTF-8 与 UTF-16 之间统一转换。
-- **入口编码**：Windows 的 `argv` 与 `getenv` 是 ANSI/GBK；CLI 在解析前、测试在 `g_test_init` 前统一转 UTF-8，否则 GLib 的 `g_setenv`/`g_test_build_filename` 会因非 UTF-8 断言失败（已有 `core/path` 回归用例）。
+- **入口编码**：Windows 的 CRT `argv` 是 ANSI/GBK；CLI 用 `GetCommandLineW()` + `CommandLineToArgvW()` 重建 UTF-8 `argv`，并以 `g_option_context_parse_strv()` 解析，避免 GOption 按系统代码页二次转换；环境变量经 `g_getenv()` 取 UTF-8。测试仍在 `g_test_init` 前用 `rh_path_utf8_from_native` 转 UTF-8，否则 GLib 的 `g_setenv`/`g_test_build_filename` 会因非 UTF-8 断言失败（已有 `core/path` 回归用例）。
 - **大小写**：Windows 文件系统大小写不敏感；查重、`dir_path` 唯一性、媒体同名判断在 Windows 侧按不敏感比较。
 - **保留名与结尾字符**：`CON`/`PRN`/`AUX`/`NUL`/`COM1`… 以及结尾点/空格，由 `sanitize_dirname` 在 Windows 侧替换。
 - **编码与换行**：配置、清单、导出文件统一 UTF-8 落盘；写入用 `\n`，读取兼容 CRLF。
@@ -1276,7 +1290,7 @@ ROM_ROOT = /home/zhoux/roms
 | 界面构建 | Qt Widgets；控件树由代码构建（本项目不使用 `.ui`），`.qrc` 收录图标与 Qt 翻译并编译进二进制；明暗主题跟随系统（`QStyleHints::colorScheme`），不做强制主题 |
 | 主窗口列表 | `QTableView` + 自定义 `QAbstractTableModel`，按需分页读取核心；行高固定、按视口取数，保证万行级滚动；筛选条件交给核心 SQL，不在 GUI 侧全量过滤 |
 | 详情页（媒体同窗） | 元数据 `QFormLayout`/`QGridLayout` + 8 类资源分页（`QTabWidget`/`QStackedWidget`：ROM文件/封面/截图/视频/横幅/合成图/说明/补丁），与游戏目录的 8 个子目录一一对应。图片经 `QImageReader` 在工作线程解码、按控件尺寸缩放、磁盘缩略图缓存（键 = 路径+mtime+尺寸，目录 `QStandardPaths::CacheLocation/thumbs`）；视频默认 `QDesktopServices::openUrl` 交外部播放器，启用 Qt Multimedia 构建时用 `QMediaPlayer` + `QVideoWidget` 内嵌播放；说明文本用只读 `QPlainTextEdit` 显示原文（**不解析 Markdown**） |
-| 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入回收站/废纸篓（`QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
+| 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入**库内回收库**（`<库根>/.trash/`，不再用 `QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件，若是最后一个文件则连同游戏记录一起快照；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
 | 设置菜单 | `Settings` 菜单：程序设置（库根目录、库文件、配置/数据目录）、平台规则、DAT 源清单、前端规格、打开配置目录。后三类可在内置编辑器里直接改并写回用户覆盖文件（`~/.config/rom-hamster`，Windows 为 `%APPDATA%\rom-hamster`），保存前做语法校验 |
 | 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（忽略/共存/覆盖 + 应用到全部） |
 | 图标与元数据 | 素材在 `resources/icons/`：`rom-hamster.svg` 为源文件，`rom-hamster-{16,32,48,256}.png` 由它导出并入库；GUI 用 `QIcon` 从 `.qrc` 的 `/icons` 前缀逐尺寸组装（SVG 不入 `.qrc`，不引 QtSvg）；构建从 `rom-hamster-256.png` 生成 `.ico`；Linux `.desktop`（`Exec=rom-hamster-gui`）+ AppStream metainfo（含截图与发布说明）+ man page |
@@ -1486,7 +1500,12 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
   或目录搜索并归属已有游戏，未归属项跳过且不计入可导入数。确认框区分新建游戏、
   纯补丁包、媒体与补丁；执行在 `ImportExecThread`（独立 `store_open` 连接、零交互、
   `RhImportExecOptions` 的进度/取消回调），`QProgressDialog` 支持取消，作业记录写入
-  `jobs/job_items`。
+  `jobs/job_items`。确认框详情逐条列出“名称 [平台]”，不再显示含糊的“目标目录已存在”。
+  若目标目录已有同名文件，先弹冲突对话框：按目录列出具体文件名，并统一选择
+  **覆盖**（旧文件进库内回收库）、**改名共存**（新文件加 `(2)`）或**跳过这些目录**，
+  也可取消本次导入；确认框详情随后写明所选策略与每个目录的冲突文件。
+  导入目录/文件选择器的起始目录依次取上次导入来源（文件来源记其父目录）、当前库根的
+  上级目录、文档目录；来源记入 `QSettings` 的 `import/lastSource`。
 - 生命周期：首启先以无库状态显示主窗口（导入/刷新/详情等动作禁用），
   下一轮事件循环才用 `QFileDialog::getExistingDirectory` 选库根目录；取消则保留
   空主窗口，可从「管理游戏 ▸ 切换库目录…」重选。选择器起始目录依次取当前库根的
@@ -1495,7 +1514,8 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
   手动选择的根目录记入 `QSettings`（命令行 `--db/--root` 不写）；
   `store_open` 缺库即建空库，故「切换库目录」与「启动时自动打开上次根目录」
   在目标目录没有 `romhamster.db` 时会先弹确认框再新建（避免误删/误换目录后
-  静默建空库被当成数据丢失），命令行 `--db` 与首启向导已说明过则不二次确认；
+  静默建空库被当成数据丢失）；命令行 `--db`、首启向导、以及无库打开时的
+  「切换库目录」（等同首启建库）不二次确认；
   确认框选「否」时不建库：有库时切换会保留当前库不动，启动时因无原库可回退
   则落到空主窗口并由首启向导引导重选，只有真实打开错误才退出进程；
   `QLocalServer` 单实例，第二次启动转交参数并激活已有窗口；启动后异步版本检查
@@ -1635,7 +1655,7 @@ MinGW 运行时，再用仅含 `System32` 的 PATH 自检）、`packaging/make-d
 - CLI：`dedup --root DIR [--db] [--platform] [--media] [--backfill] [--min-size N]`，
   退出码 0（无重复）/1（有重复）/≥2（参数、根目录、库、IO、取消等硬失败）。
 - 导入前逐项处置：忽略（不复制、不入库）、共存（生成 `name (2).ext`，两份都在）、
-  覆盖（旧文件进回收站，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
+  覆盖（旧文件进库内回收库，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
 - 边界：识别只读，不删除任何文件；覆盖失败记 failed 并尽量保留旧文件；缺失文件只计入
   failed/missing，不中断流程。
 
@@ -1675,7 +1695,7 @@ CI 能自动化的只有「首屏渲染」与「内存增长」两项（Linux xv
 |---|---|---|---|
 | 配置目录 | XDG | `%APPDATA%`/`%ProgramData%` | `rh-path` |
 | 路径分隔/大小写 | `/`，大小写敏感 | `\`，大小写不敏感 | 内部存 UTF-8 + `/`；比较按平台 |
-| 参数与环境变量编码 | UTF-8 | `argv`/`getenv` 为 ANSI/GBK | 入口处经 `rh_path_utf8_from_native` 转 UTF-8；不得把原生窄字节直接交给 GLib/SQLite |
+| 参数与环境变量编码 | UTF-8 | CRT `argv`/`getenv` 为 ANSI/GBK | CLI 从 `GetCommandLineW()` 重建 UTF-8 `argv`，GOption 用 `parse_strv` 防止二次转换；环境变量用 `g_getenv()`；不得把原生窄字节直接交给 GLib/SQLite |
 | 文件名编码 | 文件名一般是 UTF-8 | NTFS-3G/Samba/老 zip 可能是 GBK 或任意字节 | `rh-fname`：合法 UTF-8 原样；否则 GB18030 推测；再失败按 `%NN` 转义。显示与入库用 UTF-8，原始字节存 BLOB，不自动改名。详见 §15.1 |
 | CLI 输出编码 | 恒为 UTF-8，不随 locale 转码 | 控制台代码页可能不是 UTF-8 | 输出字节与 locale 无关。`g_print`/`g_printerr` 在流是终端时按当前 locale 字符集转码（`glib/gprint.c` 的 `g_fputs`），进程未 `setlocale()` 就停在 `C`/ASCII，中文逐字变 `?`；故 CLI 直接写 UTF-8 字节。用例：`cli/version-utf8`（管道）与 `cli/version-utf8-tty`（`script -qc` 伪终端）。Windows 侧仍把控制台代码页设为 65001，与直接写字节自洽 |
 | 长路径 | 无 260 限制 | `MAX_PATH` 260 | `\\?\` 前缀 |

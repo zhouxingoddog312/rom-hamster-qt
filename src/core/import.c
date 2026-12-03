@@ -14,6 +14,7 @@
 #include "rh-archive.h"
 #include "rh-records.h"
 #include "rh-str.h"
+#include "trash.h"
 
 void rh_import_media_free(RhImportMediaFile *media)
 {
@@ -45,6 +46,8 @@ void rh_import_entry_free(RhImportPlanEntry *entry)
     g_ptr_array_free(entry->patches_raw, TRUE);
     if (entry->dups != NULL)
         g_ptr_array_free(entry->dups, TRUE);
+    if (entry->collisions != NULL)
+        g_ptr_array_free(entry->collisions, TRUE);
     g_free(entry);
 }
 
@@ -1317,6 +1320,66 @@ static gchar *coexist_name(const gchar *dir, const gchar *filename)
     return result != NULL ? result : g_strdup(filename);
 }
 
+/* 对带子目录的相对名（媒体/补丁）做改名共存，保留目录前缀。 */
+static gchar *coexist_relative(const gchar *game_dir_abs, const gchar *relative)
+{
+    gchar *subdir = g_path_get_dirname(relative);
+    gchar *base = g_path_get_basename(relative);
+    gchar *sub_abs = g_build_filename(game_dir_abs, subdir, NULL);
+    gchar *new_base = coexist_name(sub_abs, base);
+    gchar *result = g_strcmp0(subdir, ".") == 0
+        ? g_strdup(new_base)
+        : g_build_filename(subdir, new_base, NULL);
+    g_free(subdir);
+    g_free(base);
+    g_free(sub_abs);
+    g_free(new_base);
+    return result;
+}
+
+void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
+{
+    if (plan == NULL || root == NULL)
+        return;
+
+    for (guint e = 0; e < plan->entries->len; e++) {
+        RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
+        if (entry->collisions == NULL)
+            entry->collisions = g_ptr_array_new_with_free_func(g_free);
+        else
+            g_ptr_array_set_size(entry->collisions, 0);
+
+        if (entry->game_dir == NULL)
+            continue;
+        gchar *dir = g_build_filename(root, entry->game_dir, NULL);
+
+        for (guint i = 0; i < entry->roms->len; i++) {
+            const gchar *name = g_ptr_array_index(entry->roms, i);
+            gchar *full = g_build_filename(dir, name, NULL);
+            if (g_file_test(full, G_FILE_TEST_EXISTS))
+                g_ptr_array_add(entry->collisions, g_strdup(name));
+            g_free(full);
+        }
+        for (guint i = 0; i < entry->media->len; i++) {
+            RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
+            gchar *full = g_build_filename(dir, m->filename, NULL);
+            if (g_file_test(full, G_FILE_TEST_EXISTS))
+                g_ptr_array_add(entry->collisions, g_strdup(m->filename));
+            g_free(full);
+        }
+        for (guint i = 0; i < entry->patches->len; i++) {
+            gchar *relative =
+                patch_relative_path(g_ptr_array_index(entry->patches, i));
+            gchar *full = g_build_filename(dir, relative, NULL);
+            if (g_file_test(full, G_FILE_TEST_EXISTS))
+                g_ptr_array_add(entry->collisions, g_strdup(relative));
+            g_free(full);
+            g_free(relative);
+        }
+        g_free(dir);
+    }
+}
+
 static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                                   const RhImportPlanEntry *entry,
                                   const RhImportExecOptions *options,
@@ -1372,52 +1435,61 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
     gboolean multi_disc = disc_count >= 2;
     gchar *m3u_name = NULL;
 
-    /* 先查冲突：已有重复处置的 ROM 交给执行阶段；其余目标存在则整条跳过。 */
-    for (guint i = 0; i < entry->roms->len; i++) {
-        const RhImportDup *dup = find_dup(entry, i);
-        if (dup != NULL && dup->action != RH_DUP_COEXIST)
-            continue;
-        gchar *dst = target_path(options, entry, g_ptr_array_index(entry->roms, i));
-        gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
-        g_free(dst);
-        if (exists) {
-            if (dup != NULL)
-                continue;
-            *out_message = g_strdup("目标文件已存在");
-            return ENTRY_SKIPPED;
-        }
-    }
-    for (guint i = 0; i < entry->media->len; i++) {
-        RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
-        gchar *dst = target_path(options, entry, m->filename);
-        gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
-        g_free(dst);
-        if (exists) {
-            *out_message = g_strdup("目标媒体文件已存在");
-            return ENTRY_SKIPPED;
-        }
-    }
-    for (guint i = 0; i < entry->patches->len; i++) {
-        gchar *relative = patch_relative_path(g_ptr_array_index(entry->patches, i));
-        gchar *dst = target_path(options, entry, relative);
-        g_free(relative);
-        gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
-        g_free(dst);
-        if (exists) {
-            *out_message = g_strdup("目标补丁文件已存在");
-            return ENTRY_SKIPPED;
-        }
-    }
-
-    if (multi_disc && options->generate_m3u) {
+    if (multi_disc && options->generate_m3u)
         m3u_name = m3u_name_for(entry);
-        gchar *dst = target_path(options, entry, m3u_name);
-        gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
-        g_free(dst);
-        if (exists) {
-            g_free(m3u_name);
-            *out_message = g_strdup("目标 m3u 已存在");
-            return ENTRY_SKIPPED;
+
+    /* 冲突处理：用户选择“跳过”时，只要目标存在就整条跳过；选择“覆盖/共存”
+     * 时在下面写入循环里逐文件处理（覆盖的旧文件进库内回收库）。 */
+    if (entry->collision_action == RH_COLLISION_SKIP) {
+        for (guint i = 0; i < entry->roms->len; i++) {
+            const RhImportDup *dup = find_dup(entry, i);
+            if (dup != NULL && dup->action != RH_DUP_COEXIST)
+                continue;
+            gchar *dst =
+                target_path(options, entry, g_ptr_array_index(entry->roms, i));
+            gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
+            g_free(dst);
+            if (exists) {
+                if (dup != NULL)
+                    continue;
+                g_free(m3u_name);
+                *out_message = g_strdup("目标文件已存在");
+                return ENTRY_SKIPPED;
+            }
+        }
+        for (guint i = 0; i < entry->media->len; i++) {
+            RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
+            gchar *dst = target_path(options, entry, m->filename);
+            gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
+            g_free(dst);
+            if (exists) {
+                g_free(m3u_name);
+                *out_message = g_strdup("目标媒体文件已存在");
+                return ENTRY_SKIPPED;
+            }
+        }
+        for (guint i = 0; i < entry->patches->len; i++) {
+            gchar *relative =
+                patch_relative_path(g_ptr_array_index(entry->patches, i));
+            gchar *dst = target_path(options, entry, relative);
+            g_free(relative);
+            gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
+            g_free(dst);
+            if (exists) {
+                g_free(m3u_name);
+                *out_message = g_strdup("目标补丁文件已存在");
+                return ENTRY_SKIPPED;
+            }
+        }
+        if (m3u_name != NULL) {
+            gchar *dst = target_path(options, entry, m3u_name);
+            gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
+            g_free(dst);
+            if (exists) {
+                g_free(m3u_name);
+                *out_message = g_strdup("目标 m3u 已存在");
+                return ENTRY_SKIPPED;
+            }
         }
     }
 
@@ -1480,6 +1552,19 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         gboolean overwrite = dup != NULL && dup->action == RH_DUP_OVERWRITE;
         gboolean coexist = dup != NULL && dup->action == RH_DUP_COEXIST;
 
+        /* 目录里已有同名文件：按用户选择的冲突策略处理。 */
+        gboolean plain_overwrite = FALSE;
+        if (dup == NULL && entry->collision_action != RH_COLLISION_SKIP) {
+            gchar *probe = target_path(options, entry, display);
+            if (g_file_test(probe, G_FILE_TEST_EXISTS)) {
+                if (entry->collision_action == RH_COLLISION_COEXIST)
+                    coexist = TRUE;
+                else
+                    plain_overwrite = TRUE;
+            }
+            g_free(probe);
+        }
+
         gchar *src = source_path(options->source_dir, entry, raw);
         if (src == NULL) {
             err = RH_ERR_INVALID;
@@ -1526,6 +1611,15 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 stored_name = g_strdup(display);
             }
             dst = target_path(options, entry, stored_name);
+        }
+
+        if (plain_overwrite) {
+            /* 旧文件进库内回收库，旧记录行先删掉（不清理空游戏）。 */
+            rh_trash_discard_file(store, options->root, entry->game_dir,
+                                  display, NULL);
+            if (existing != NULL)
+                store_delete_file_row_keep_game(store, existing->id, display,
+                                                NULL);
         }
 
         gchar *parent = g_path_get_dirname(dst);
@@ -1638,7 +1732,26 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             error = g_strdup("来源媒体文件名无法定位");
             break;
         }
-        gchar *dst = target_path(options, entry, m->filename);
+
+        gchar *game_dir_abs =
+            g_build_filename(options->root, entry->game_dir, NULL);
+        gchar *stored = g_strdup(m->filename);
+        gchar *probe = target_path(options, entry, m->filename);
+        gboolean exists = g_file_test(probe, G_FILE_TEST_EXISTS);
+        if (exists && entry->collision_action == RH_COLLISION_COEXIST) {
+            g_free(stored);
+            stored = coexist_relative(game_dir_abs, m->filename);
+        } else if (exists && entry->collision_action == RH_COLLISION_OVERWRITE) {
+            rh_trash_discard_file(store, options->root, entry->game_dir,
+                                  m->filename, m->kind);
+            if (existing != NULL)
+                store_delete_file_row_keep_game(store, existing->id,
+                                                m->filename, m->kind);
+        }
+        g_free(probe);
+        g_free(game_dir_abs);
+
+        gchar *dst = target_path(options, entry, stored);
         gchar *parent = g_path_get_dirname(dst);
         ensure_dir(parent, &writes);
         g_free(parent);
@@ -1652,9 +1765,10 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             remember_file(&writes, dst);
             RhMediaFile *media_file = rh_media_file_new();
             media_file->kind = g_strdup(m->kind);
-            media_file->filename = g_strdup(m->filename);
-            media_file->filename_raw = m->filename_raw != NULL
-                ? g_bytes_ref(m->filename_raw) : NULL;
+            media_file->filename = g_strdup(stored);
+            media_file->filename_raw =
+                g_strcmp0(stored, m->filename) == 0 && m->filename_raw != NULL
+                    ? g_bytes_ref(m->filename_raw) : NULL;
             media_file->has_size = TRUE;
             media_file->size = size;
             media_file->crc32 = g_strdup_printf("%08x", crc);
@@ -1664,6 +1778,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         }
         g_free(sha1);
         g_free(dst);
+        g_free(stored);
     }
 
     for (guint i = 0; i < entry->patches->len && err == RH_OK; i++) {
@@ -1676,7 +1791,25 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             break;
         }
         gchar *relative = patch_relative_path(display);
-        gchar *dst = target_path(options, entry, relative);
+        gchar *stored = g_strdup(relative);
+        gchar *probe = target_path(options, entry, relative);
+        gboolean exists = g_file_test(probe, G_FILE_TEST_EXISTS);
+        if (exists && entry->collision_action == RH_COLLISION_COEXIST) {
+            gchar *game_dir_abs =
+                g_build_filename(options->root, entry->game_dir, NULL);
+            g_free(stored);
+            stored = coexist_relative(game_dir_abs, relative);
+            g_free(game_dir_abs);
+        } else if (exists && entry->collision_action == RH_COLLISION_OVERWRITE) {
+            rh_trash_discard_file(store, options->root, entry->game_dir,
+                                  relative, "patcher");
+            if (existing != NULL)
+                store_delete_file_row_keep_game(store, existing->id,
+                                                relative, "patcher");
+        }
+        g_free(probe);
+
+        gchar *dst = target_path(options, entry, stored);
         gchar *parent = g_path_get_dirname(dst);
         ensure_dir(parent, &writes);
         g_free(parent);
@@ -1690,8 +1823,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             remember_file(&writes, dst);
             RhMediaFile *patch = rh_media_file_new();
             patch->kind = g_strdup("patcher");
-            patch->filename = g_strdup(relative);
-            patch->filename_raw = patch_relative_raw(raw);
+            patch->filename = g_strdup(stored);
+            patch->filename_raw = g_strcmp0(stored, relative) == 0
+                ? patch_relative_raw(raw) : NULL;
             patch->has_size = TRUE;
             patch->size = size;
             patch->crc32 = g_strdup_printf("%08x", crc);
@@ -1700,6 +1834,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_ptr_array_add(media, patch);
         }
         g_free(sha1);
+        g_free(stored);
         g_free(relative);
         g_free(dst);
     }
@@ -1714,11 +1849,28 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                     g_string_append_printf(playlist, "%s\n", rom->filename);
             }
         }
-        gchar *dst = target_path(options, entry, m3u_name);
+        gchar *playlist_name = g_strdup(m3u_name);
+        gchar *m3u_probe = target_path(options, entry, m3u_name);
+        if (g_file_test(m3u_probe, G_FILE_TEST_EXISTS)) {
+            if (entry->collision_action == RH_COLLISION_COEXIST) {
+                gchar *game_dir_abs =
+                    g_build_filename(options->root, entry->game_dir, NULL);
+                g_free(playlist_name);
+                playlist_name = coexist_relative(game_dir_abs, m3u_name);
+                g_free(game_dir_abs);
+            } else if (entry->collision_action == RH_COLLISION_OVERWRITE) {
+                rh_trash_discard_file(store, options->root, entry->game_dir,
+                                      m3u_name, NULL);
+            }
+        }
+        g_free(m3u_probe);
+
+        gchar *dst = target_path(options, entry, playlist_name);
         err = write_text_atomic(dst, playlist->str, &error);
         if (err == RH_OK)
             remember_file(&writes, dst);
         g_free(dst);
+        g_free(playlist_name);
         g_string_free(playlist, TRUE);
     }
     g_free(m3u_name);

@@ -14,12 +14,14 @@ Windows 11 / Linux 双端 ROM 库管理器：C11 核心 `libromham` + CLI + Qt 6
 - **导入**：散文件与 zip/7z/rar 压缩包两阶段导入（预扫描 → 零交互执行），压缩包六级分流
   （PSV 整库 / 纯补丁包 / 街机 ZIP / 二义包 / 单 ROM 包 / 混合包）、碟号识别与多碟 m3u、
   补丁归入 `patcher/`、中断续做；`job_items` 单条事务 + 原子改名 + 失败回滚。
-- **库与检索**：SQLite 单文件（schema **v6**，9 表 + FTS5），13 维筛选 + 4 种排序，
+- **库与检索**：SQLite 单文件（schema **v7**，14 表 + FTS5），13 维筛选 + 4 种排序，
   详情页 8 类媒体分页（图片走线程池解码与缩略图缓存，视频交外部播放器）。
+- **回收库**：删除游戏/文件进 `<库根>/.trash/` 并快照记录，可从「管理游戏 ▸ 回收库…」
+  还原（重名自动 `(2)`）、彻底删除或清空；CLI 对应 `trash list/restore/purge/clean`。
 - **DAT**：`dat import/list/sources/update` 与 GUI `DAT Sources…`；自建源清单、多镜像下载、
   `.part` + sha1 校验 + 续传/重试；命中后回填来源与标准名（可选改名）。
 - **去重**：整文件 sha1 + 去头 `canon_sha1`（NES 16 / SNES 512 字节头）；`dedup` 子命令出簇，
-  导入时逐项选择忽略 / 共存 / 覆盖，只提示不删文件。
+  导入时逐项选择忽略 / 共存 / 覆盖；去重删除可选进库内回收库。
 - **导出**：ES-DE / ES / Pegasus 三份前端规格 + 模板引擎，文件名可选
   `original / dat / display`，golden file 逐字节比对。
 - **打包与 i18n**：三个 deb、CLI tarball、GUI AppImage、Windows zip（CLI/GUI）与
@@ -27,8 +29,8 @@ Windows 11 / Linux 双端 ROM 库管理器：C11 核心 `libromham` + CLI + Qt 6
 
 状态口径：
 
-- 最近一次记录的测试结果是 `ctest` Linux 23/23、Windows 22/22（DAT 阶段五），
-  之后新增了 `core/dedup`，本机未重新汇总数字；当前 Linux 侧共 25 个 ctest 用例。
+- 最近一次本机结果为 `ctest` Linux 26/26、Windows 24/24（含 `core/trash`、
+  导入冲突覆盖/共存用例）。
 - v0.1.1 之后未发版的提交：Gitee 自动发布下线改人工同步、详情页文件级操作
   （缺失补入 / 替换 / 重命名 / 删除）。
 - **实机验收尚未完成**（安装/升级/卸载、AppImage、真实 ROM 库走查与 §14.1 性能指标），

@@ -3,12 +3,14 @@
 
 #include <glib.h>
 
+#include "cli-common.h"
 #include "i18n.h"
 #include "rh-path.h"
 #include "rh-version.h"
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 static gboolean opt_version = FALSE;
@@ -21,6 +23,7 @@ int rh_cmd_stats(int argc, char **argv);
 int rh_cmd_export(int argc, char **argv);
 int rh_cmd_dat(int argc, char **argv);
 int rh_cmd_dedup(int argc, char **argv);
+int rh_cmd_trash(int argc, char **argv);
 
 static void print_utf8(FILE *stream, const char *text);
 
@@ -33,11 +36,12 @@ static void print_help(const char *program)
           "  list     Search games (13 filters, 4 sort orders)\n"
           "  show     Show game details as plain text\n"
           "  edit     Edit game metadata\n"
-          "  delete   Delete a game record (optionally its files)\n"
+          "  delete   Delete a game record (optionally move its files to the recycle bin)\n"
           "  stats    Library statistics\n"
           "  export   Export a manifest for a front-end\n"
           "  dat      Import, fetch and inspect DAT indexes\n"
           "  dedup    Find duplicate ROM/media files\n"
+          "  trash    List, restore or empty the library recycle bin\n"
           "  help     Show this help\n"
           "  version  Show version information\n"
           "\n"
@@ -134,13 +138,25 @@ int main(int argc, char **argv)
     rh_i18n_init();
     g_log_set_writer_func(cli_log_writer, NULL, NULL);
 
-    /* Windows 的 argv 是 ANSI/GBK；GLib 与后续路径处理都要求 UTF-8（§15）。
-     * 必须在任何解析之前统一转换，否则含中文的路径参数会出错。 */
-    for (int i = 0; i < argc; i++) {
-        char *utf8 = rh_path_utf8_from_native(argv[i]);
-        if (utf8 != NULL)
-            argv[i] = utf8;
+    /* Windows 下 CRT 交给 main() 的 argv 已按 ANSI 代码页（中文系统为 GBK）
+     * 转换过，mingw 不同配置下还可能已是 UTF-8，两种都不可靠（§15）。直接从
+     * 真实的 UTF-16 命令行重建 argv，绕开 CRT 的转换，保证中文路径正确到达
+     * GLib 与后续路径处理。 */
+#ifdef _WIN32
+    {
+        int wargc = 0;
+        wchar_t **wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+        if (wargv != NULL) {
+            char **new_argv = g_new0(char *, (gsize)wargc + 1);
+            for (int i = 0; i < wargc; i++)
+                new_argv[i] = rh_path_from_wide(wargv[i]);
+            new_argv[wargc] = NULL;
+            LocalFree(wargv);
+            argc = wargc;
+            argv = new_argv;
+        }
     }
+#endif
 
     GOptionEntry entries[] = {
         { "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
@@ -156,7 +172,7 @@ int main(int argc, char **argv)
     g_option_context_set_strict_posix(option_ctx, TRUE);
 
     GError *error = NULL;
-    if (!g_option_context_parse(option_ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(option_ctx, &argc, &argv, &error)) {
         fprintf(stderr, "%s: %s\n", RH_PROJECT_NAME, error->message);
         g_error_free(error);
         g_option_context_free(option_ctx);
@@ -195,6 +211,8 @@ int main(int argc, char **argv)
         return rh_cmd_dat(sub_argc, sub_argv);
     if (strcmp(command, "dedup") == 0)
         return rh_cmd_dedup(sub_argc, sub_argv);
+    if (strcmp(command, "trash") == 0)
+        return rh_cmd_trash(sub_argc, sub_argv);
     if (strcmp(command, "help") == 0 || strcmp(command, "--help") == 0 ||
         strcmp(command, "-h") == 0) {
         print_help(argv[0]);

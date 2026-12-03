@@ -54,9 +54,13 @@ private:
     void refreshPlatforms();
     void updateStatus();
     void openCurrentDetail();
+    void deleteCurrentGame();
     void chooseAndImport();
     void chooseAndImportFiles();
     void startImport(const QStringList &directories);
+    /* 导入目录/文件选择器的起始目录与“记住上次来源”。 */
+    QString importStartDir() const;
+    void rememberImportSource(const QString &path);
 
     RhStore        *m_store;
     QString         m_dbPath;
@@ -78,6 +82,8 @@ private:
     QAction        *m_importFilesAction = nullptr;
     QAction        *m_refreshAction = nullptr;
     QAction        *m_detailAction = nullptr;
+    QAction        *m_deleteAction = nullptr;
+    QAction        *m_trashAction = nullptr;
     QAction        *m_openLibraryAction = nullptr;
     QList<QAction *> m_libraryActions;
 };

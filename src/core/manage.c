@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "rh-hash.h"
+#include "trash.h"
 
 static gboolean path_is_relative_safe(const char *path)
 {
@@ -246,8 +247,10 @@ RhErr rh_manage_install_file(RhStore *store, const char *library_root,
     if (err == RH_OK)
         err = rh_hash_file(tmp, NULL, &hash);
 
-    if (err == RH_OK && exists && g_remove(target) != 0)
-        err = RH_ERR_IO;
+    /* 被替换的旧文件进库内回收库，而不是直接删除。 */
+    if (err == RH_OK && exists)
+        err = rh_trash_discard_file(store, library_root, game->dir_path,
+                                    filename, kind);
     if (err == RH_OK && g_rename(tmp, target) != 0)
         err = RH_ERR_IO;
     if (err != RH_OK)

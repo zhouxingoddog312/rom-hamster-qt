@@ -238,6 +238,91 @@ const char *const rh_schema_v6_sql[] = {
 const int rh_schema_v6_sql_count =
     (int)(sizeof(rh_schema_v6_sql) / sizeof(rh_schema_v6_sql[0]));
 
+/*
+ * v7：库内回收库。
+ *
+ * 删除不再直接丢给系统回收站：文件移到 <root>/.trash/<id>/，同时把被删的
+ * 记录快照进 trash_* 子表。还原时把文件搬回原位并重新插入记录；彻底删除
+ * 才真正移除文件与快照。快照表与被删表的列一一对应，避免还原时丢元数据。
+ */
+const char *const rh_schema_v7_sql[] = {
+    "CREATE TABLE trash ("
+    "  id         TEXT PRIMARY KEY,"
+    "  kind       TEXT NOT NULL CHECK (kind IN ('game','file')),"
+    "  game_id    TEXT NOT NULL,"
+    "  game_name  TEXT,"
+    "  platform   TEXT,"
+    "  dir_path   TEXT NOT NULL,"
+    "  filename   TEXT,"
+    "  media_kind TEXT,"
+    "  size       INTEGER,"
+    "  trash_rel  TEXT NOT NULL,"
+    "  deleted_at TEXT NOT NULL"
+    ")",
+
+    "CREATE TABLE trash_games ("
+    "  trash_id       TEXT PRIMARY KEY REFERENCES trash(id) ON DELETE CASCADE,"
+    "  id             TEXT NOT NULL,"
+    "  platform       TEXT NOT NULL,"
+    "  name           TEXT NOT NULL,"
+    "  game_main_name TEXT,"
+    "  dir_path       TEXT NOT NULL,"
+    "  dir_path_raw   BLOB,"
+    "  developer      TEXT,"
+    "  publisher      TEXT,"
+    "  year           INTEGER,"
+    "  genre          TEXT,"
+    "  players        INTEGER,"
+    "  rating         REAL,"
+    "  region         TEXT,"
+    "  description    TEXT,"
+    "  is_multi_disc  INTEGER NOT NULL DEFAULT 0,"
+    "  is_arcade      INTEGER NOT NULL DEFAULT 0,"
+    "  rom_format     TEXT,"
+    "  rom_status     TEXT,"
+    "  dat_source     TEXT,"
+    "  patch_type     TEXT,"
+    "  created_at     TEXT,"
+    "  updated_at     TEXT"
+    ")",
+
+    "CREATE TABLE trash_roms ("
+    "  trash_id    TEXT NOT NULL REFERENCES trash(id) ON DELETE CASCADE,"
+    "  filename    TEXT NOT NULL,"
+    "  filename_raw BLOB,"
+    "  disc_no     INTEGER,"
+    "  size        INTEGER,"
+    "  crc32       TEXT,"
+    "  md5         TEXT,"
+    "  sha1        TEXT,"
+    "  canon_sha1  TEXT,"
+    "  dat_id      INTEGER,"
+    "  dat_name    TEXT,"
+    "  sort        INTEGER NOT NULL DEFAULT 0"
+    ")",
+
+    "CREATE TABLE trash_media ("
+    "  trash_id     TEXT NOT NULL REFERENCES trash(id) ON DELETE CASCADE,"
+    "  kind         TEXT NOT NULL,"
+    "  filename     TEXT NOT NULL,"
+    "  filename_raw BLOB,"
+    "  size         INTEGER,"
+    "  crc32        TEXT,"
+    "  sha1         TEXT,"
+    "  sort         INTEGER NOT NULL DEFAULT 0"
+    ")",
+
+    "CREATE TABLE trash_tags ("
+    "  trash_id TEXT NOT NULL REFERENCES trash(id) ON DELETE CASCADE,"
+    "  name     TEXT NOT NULL"
+    ")",
+
+    "CREATE INDEX idx_trash_deleted_at ON trash(deleted_at)"
+};
+
+const int rh_schema_v7_sql_count =
+    (int)(sizeof(rh_schema_v7_sql) / sizeof(rh_schema_v7_sql[0]));
+
 const char *const rh_schema_fts_sql[] = {
     "CREATE VIRTUAL TABLE games_fts USING fts5("
     "  name, game_main_name, description,"

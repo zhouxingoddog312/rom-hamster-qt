@@ -5,6 +5,7 @@
 #include "cli-common.h"
 #include "i18n.h"
 #include "manage.h"
+#include "trash.h"
 
 static gchar *opt_db = NULL;
 static gchar *opt_root = NULL;
@@ -38,7 +39,7 @@ int rh_cmd_delete(int argc, char **argv)
     GOptionEntry entries[] = {
         { "db", 0, 0, G_OPTION_ARG_FILENAME, &opt_db, N_("Database file"), "PATH" },
         { "with-files", 0, 0, G_OPTION_ARG_NONE, &opt_with_files,
-          N_("Also delete the game directory under the library root"), NULL },
+          N_("Move the game directory into the library recycle bin"), NULL },
         { "root", 0, 0, G_OPTION_ARG_FILENAME, &opt_root, N_("Library root"), "DIR" },
         { NULL, 0, 0, 0, 0, NULL, NULL }
     };
@@ -47,7 +48,7 @@ int rh_cmd_delete(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -68,7 +69,17 @@ int rh_cmd_delete(int argc, char **argv)
     if (store == NULL)
         return 1;
 
-    err = rh_manage_delete(store, argv[1], opt_root, opt_with_files);
+    if (opt_with_files) {
+        if (opt_root == NULL) {
+            store_close(store);
+            return rh_cli_error(
+                _("--with-files requires --root (or ROM_HAMSTER_ROOT)"));
+        }
+        /* 文件进库内回收库，可再用 'trash restore' 还原。 */
+        err = rh_trash_game(store, opt_root, argv[1], NULL);
+    } else {
+        err = rh_manage_delete(store, argv[1], NULL, FALSE);
+    }
     store_close(store);
 
     if (err != RH_OK) {
@@ -101,7 +112,7 @@ int rh_cmd_edit(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -168,7 +179,7 @@ int rh_cmd_stats(int argc, char **argv)
     g_option_context_add_main_entries(ctx, entries, NULL);
     g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
     GError *error = NULL;
-    if (!g_option_context_parse(ctx, &argc, &argv, &error)) {
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
         gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
         g_error_free(error);
         g_option_context_free(ctx);
@@ -224,4 +235,103 @@ int rh_cmd_stats(int argc, char **argv)
     g_string_free(out, TRUE);
     store_close(store);
     return 0;
+}
+
+int rh_cmd_trash(int argc, char **argv)
+{
+    static gchar *trash_db = NULL;
+    static gchar *trash_root = NULL;
+
+    GOptionEntry entries[] = {
+        { "db", 0, 0, G_OPTION_ARG_FILENAME, &trash_db,
+          N_("Database file"), "PATH" },
+        { "root", 0, 0, G_OPTION_ARG_FILENAME, &trash_root,
+          N_("Library root"), "DIR" },
+        { NULL, 0, 0, 0, 0, NULL, NULL }
+    };
+
+    GOptionContext *ctx =
+        g_option_context_new(_(" - Inspect, restore or empty the recycle bin"));
+    g_option_context_add_main_entries(ctx, entries, NULL);
+    g_option_context_set_translation_domain(ctx, GETTEXT_PACKAGE);
+    GError *error = NULL;
+    if (!rh_cli_option_context_parse(ctx, &argc, &argv, &error)) {
+        gchar *msg = g_strdup_printf(_("Option error: %s"), error->message);
+        g_error_free(error);
+        g_option_context_free(ctx);
+        return rh_cli_error(msg);
+    }
+    g_option_context_free(ctx);
+
+    if (argc < 2)
+        return rh_cli_error(
+            _("Usage: rom-hamster trash list | restore <ID> | purge <ID> | clean "
+              "[--db PATH --root DIR]"));
+
+    const char *sub = argv[1];
+    if (trash_root == NULL)
+        trash_root = g_strdup(g_getenv("ROM_HAMSTER_ROOT"));
+
+    gchar *db = trash_db != NULL ? g_strdup(trash_db) : rh_cli_default_db();
+    RhErr err = RH_OK;
+    RhStore *store = rh_cli_open_store(db, &err);
+    g_free(db);
+    if (store == NULL)
+        return 1;
+
+    int rc = 0;
+    if (strcmp(sub, "list") == 0) {
+        GPtrArray *items = rh_trash_list(store, &err);
+        if (err != RH_OK) {
+            rc = 1;
+        } else {
+            GString *text = g_string_new(_("ID\tType\tPlatform\tName\tDeleted at\n"));
+            for (guint i = 0; i < items->len; i++) {
+                RhTrashItem *item = g_ptr_array_index(items, i);
+                const gchar *name = g_strcmp0(item->kind, "game") == 0
+                    ? item->game_name : item->filename;
+                g_string_append_printf(text, "%s\t%s\t%s\t%s\t%s\n",
+                                       item->id, item->kind,
+                                       item->platform != NULL ? item->platform : "",
+                                       name != NULL ? name : "",
+                                       item->deleted_at != NULL ? item->deleted_at : "");
+            }
+            rh_cli_print(stdout, text->str);
+            g_string_free(text, TRUE);
+        }
+        g_ptr_array_unref(items);
+    } else if (strcmp(sub, "restore") == 0 || strcmp(sub, "purge") == 0) {
+        if (argc < 3) {
+            rc = rh_cli_error(_("This subcommand requires a recycle-bin ID"));
+        } else if (trash_root == NULL) {
+            rc = rh_cli_error(_("--root (or ROM_HAMSTER_ROOT) is required"));
+        } else if (strcmp(sub, "restore") == 0) {
+            gchar *message = NULL;
+            err = rh_trash_restore(store, trash_root, argv[2], &message);
+            if (err == RH_OK)
+                rh_cli_print(stdout, message != NULL ? message : _("Restored\n"));
+            g_free(message);
+            rc = err == RH_OK ? 0 : rh_cli_error(_("Restore failed"));
+        } else {
+            err = rh_trash_purge(store, trash_root, argv[2]);
+            if (err == RH_OK)
+                rh_cli_print(stdout, _("Deleted permanently\n"));
+            rc = err == RH_OK ? 0 : rh_cli_error(_("Delete failed"));
+        }
+    } else if (strcmp(sub, "clean") == 0) {
+        if (trash_root == NULL) {
+            rc = rh_cli_error(_("--root (or ROM_HAMSTER_ROOT) is required"));
+        } else {
+            err = rh_trash_clear(store, trash_root);
+            if (err == RH_OK)
+                rh_cli_print(stdout, _("Recycle bin emptied\n"));
+            rc = err == RH_OK ? 0 : rh_cli_error(_("Some items could not be removed"));
+        }
+    } else {
+        gchar *msg = g_strdup_printf(_("Unknown trash subcommand: %s\n"), sub);
+        rc = rh_cli_error(msg);
+    }
+
+    store_close(store);
+    return rc;
 }

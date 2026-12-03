@@ -14,6 +14,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "trash.h"
+
 static QString formatBytes(qint64 value)
 {
     return QString::number(value);
@@ -354,23 +356,37 @@ void DedupDialog::deleteSelected()
     const QByteArray db = m_dbPath.toUtf8();
     RhStore *store = store_open(db.constData(), &err);
 
+    const QByteArray rootUtf8 = m_root.toUtf8();
     QStringList failures;
     int deleted = 0;
     for (int row : rows) {
         const Row &item = m_rows.at(row);
-        bool ok = true;
-        if (QFile::exists(item.path)) {
-            ok = permanent ? QFile::remove(item.path)
-                           : QFile::moveToTrash(item.path);
+        const QByteArray dirPath = item.dirPath.toUtf8();
+        const QByteArray filename = item.filename.toUtf8();
+        const QByteArray kind = item.kind.toUtf8();
+
+        if (!permanent && store != nullptr) {
+            /* 非永久删除进库内回收库，可还原。 */
+            RhErr del = rh_trash_file(
+                store, rootUtf8.constData(), dirPath.constData(),
+                filename.constData(), kind.isEmpty() ? nullptr : kind.constData(),
+                nullptr);
+            if (del != RH_OK) {
+                failures.append(item.path);
+                continue;
+            }
+            deleted++;
+            continue;
         }
+
+        bool ok = true;
+        if (QFile::exists(item.path))
+            ok = QFile::remove(item.path);
         if (!ok) {
             failures.append(item.path);
             continue;
         }
         if (store != nullptr) {
-            const QByteArray dirPath = item.dirPath.toUtf8();
-            const QByteArray filename = item.filename.toUtf8();
-            const QByteArray kind = item.kind.toUtf8();
             RhErr del = store_delete_file_row(
                 store, dirPath.constData(), filename.constData(),
                 kind.isEmpty() ? nullptr : kind.constData());
