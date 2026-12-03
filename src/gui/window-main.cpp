@@ -54,6 +54,37 @@
 #include "trash.h"
 #include "window-detail.h"
 
+namespace {
+
+/* 查重进度：把核心的逐文件回调转成进度条更新，返回 FALSE 表示取消。 */
+struct DupProgressCtx {
+    QProgressDialog *dialog = nullptr;
+    int base = 0;       /* 前面几个计划的文件数累计 */
+    int grandTotal = 0; /* 全部计划的文件总数 */
+};
+
+gboolean dupProgressCallback(guint done, guint total, const gchar *filename,
+                             gpointer data)
+{
+    auto *ctx = static_cast<DupProgressCtx *>(data);
+    QProgressDialog *dialog = ctx->dialog;
+    const int overallTotal =
+        ctx->grandTotal > 0 ? ctx->grandTotal : static_cast<int>(total);
+    const int current = ctx->base + static_cast<int>(done);
+
+    dialog->setMaximum(overallTotal > 0 ? overallTotal : 1);
+    dialog->setValue(current);
+    dialog->setLabelText(
+        QCoreApplication::translate("MainWindow", "Checking duplicates (%1/%2): %3")
+            .arg(current + 1)
+            .arg(overallTotal)
+            .arg(QString::fromUtf8(filename != nullptr ? filename : "")));
+    QCoreApplication::processEvents();
+    return !dialog->wasCanceled();
+}
+
+} // namespace
+
 MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &root,
                        RhPlatformRules *rules, QWidget *parent)
     : QMainWindow(parent),
@@ -751,6 +782,8 @@ void MainWindow::startImport(const QStringList &directories)
     pulse->setAutoClose(false);
     pulse->setAutoReset(false);
     pulse->setCancelButton(nullptr);
+    /* 固定尺寸：标签里的目录名长短不应改变对话框大小 */
+    pulse->setFixedSize(560, 170);
     pulse->show();
 
     connect(scan, &ImportScanThread::scanned, pulse,
@@ -864,11 +897,18 @@ void MainWindow::startImport(const QStringList &directories)
                         }
 
                         bool ok = false;
+                        /* 条目名是去扩展名的主名，这里要显示带后缀的原文件名，
+                         * 用户才能据此判断平台。 */
+                        const QString dialogName =
+                            entry->roms->len > 0
+                                ? QString::fromUtf8(static_cast<const gchar *>(
+                                      g_ptr_array_index(entry->roms, 0)))
+                                : QString::fromUtf8(entry->name);
                         const QString picked = QInputDialog::getItem(
                             this, tr("Select Platform"),
                             tr("Entry: %1\nSource directory: %2\n"
                                "Select a platform; unspecified entries will be skipped during execution.")
-                                .arg(QString::fromUtf8(entry->name),
+                                .arg(dialogName,
                                      QDir::toNativeSeparators(result.source)),
                             choices, 0, false, &ok);
                         const int choice = choices.indexOf(picked);
@@ -898,27 +938,64 @@ void MainWindow::startImport(const QStringList &directories)
                 }
                 const QString entryName = QString::fromUtf8(
                     entry->name != nullptr ? entry->name : "(null)");
+                /* 单 ROM 条目在详情里显示带后缀的原文件名，便于判断平台。 */
+                const QString entryLabel =
+                    entry->roms->len == 1
+                        ? QString::fromUtf8(static_cast<const gchar *>(
+                              g_ptr_array_index(entry->roms, 0)))
+                        : entryName;
                 const QString entryPlat = entry->platform != nullptr
                     ? QString::fromUtf8(entry->platform)
                     : tr("unspecified");
                 entriesText += QStringLiteral("  %1  [%2]\n")
-                                   .arg(entryName, entryPlat);
+                                   .arg(entryLabel, entryPlat);
             }
         }
         if (patchTargets != nullptr)
             g_ptr_array_unref(patchTargets);
 
-        /* 平台已确定后再查重；只有用户确认处置后才进入执行阶段。 */
+        /* 平台已确定后再查重；只有用户确认处置后才进入执行阶段。
+         * 查重要对每个文件算 SHA1，用可取消的进度条给出反馈。 */
+        int dupTotal = 0;
+        for (RhImportPlan *plan : plans)
+            dupTotal += countDupCandidates(plan);
+
+        QProgressDialog dupProgress(tr("Checking for duplicate files…"),
+                                    tr("Cancel"), 0,
+                                    dupTotal > 0 ? dupTotal : 1, this);
+        dupProgress.setWindowTitle(tr("Import"));
+        dupProgress.setWindowModality(Qt::WindowModal);
+        dupProgress.setMinimumDuration(0);
+        dupProgress.setAutoClose(false);
+        dupProgress.setAutoReset(false);
+        dupProgress.setFixedSize(560, 170);
+        dupProgress.setValue(0);
+        dupProgress.show();
+
+        DupProgressCtx dupCtx{&dupProgress, 0, dupTotal};
         int duplicateCount = 0;
+        bool dupCancelled = false;
         for (RhImportPlan *plan : plans) {
             RhErr dupErr = RH_OK;
-            rh_import_plan_detect_duplicates(plan, m_store, rootUtf8.constData(),
-                                             m_rules, &dupErr);
+            const RhErr dupRc = rh_import_plan_detect_duplicates_full(
+                plan, m_store, rootUtf8.constData(), m_rules,
+                dupProgressCallback, &dupCtx, &dupErr);
+            dupCtx.base += countDupCandidates(plan);
+            if (dupRc == RH_ERR_CANCELLED) {
+                dupCancelled = true;
+                break;
+            }
             if (dupErr != RH_OK) {
                 errors.append(tr("Failed to check duplicates: %1")
                                   .arg(QString::fromUtf8(rh_err_str(dupErr))));
             }
             duplicateCount += countImportDuplicates(plan);
+        }
+        dupProgress.close();
+        if (dupCancelled) {
+            rh_import_plans_free(plans);
+            m_importing = false;
+            return;
         }
         if (duplicateCount > 0) {
             ImportDupsDialog duplicates(plans, this);
@@ -932,6 +1009,7 @@ void MainWindow::startImport(const QStringList &directories)
 
         /* 目标目录已有同名文件：只统计未被查重处置的，稍后在确认框里一并选择
          * 处理方式，不再单独弹一个对话框。 */
+        QApplication::setOverrideCursor(Qt::WaitCursor);
         int collisionFiles = 0;
         QStringList collisionPaths;
         for (RhImportPlan *plan : plans) {
@@ -957,10 +1035,34 @@ void MainWindow::startImport(const QStringList &directories)
             }
         }
         collisionPaths.removeDuplicates();
+        QApplication::restoreOverrideCursor();
+
+        /* 查重里选了“忽略”的条目在执行时整条跳过，不该算进待导入数量。 */
+        int dupIgnoredEntries = 0;
+        for (RhImportPlan *plan : plans) {
+            for (guint i = 0; i < plan->entries->len; i++) {
+                RhImportPlanEntry *entry =
+                    static_cast<RhImportPlanEntry *>(
+                        g_ptr_array_index(plan->entries, i));
+                if (entry->dups == nullptr)
+                    continue;
+                guint ignored = 0;
+                for (guint d = 0; d < entry->dups->len; d++) {
+                    RhImportDup *dup =
+                        static_cast<RhImportDup *>(g_ptr_array_index(entry->dups, d));
+                    if (dup->action == RH_DUP_IGNORE)
+                        ignored++;
+                }
+                if (ignored == entry->roms->len && entry->media->len == 0
+                    && entry->patches->len == 0)
+                    dupIgnoredEntries++;
+            }
+        }
 
         /* 未指定平台或归属的条目执行时跳过，不计入确认数量。 */
         const int importable = entries - ambiguousEntries
-                             - static_cast<int>(unassignedPatchArchives);
+                             - static_cast<int>(unassignedPatchArchives)
+                             - dupIgnoredEntries;
         const int assignedPatchArchives = static_cast<int>(patchArchives)
                                         - static_cast<int>(unassignedPatchArchives);
         const int newGames = importable - assignedPatchArchives;
@@ -974,7 +1076,8 @@ void MainWindow::startImport(const QStringList &directories)
                "Archives with undetermined platforms: mixed %8, ambiguous %9"
                " (including unspecified %10, skipped during execution)\n"
                "Undetermined platform (skipped during execution): %11\n"
-               "Encoding-guessed names: %13, escaped names: %14")
+               "Encoding-guessed names: %13, escaped names: %14\n"
+               "Skipped as duplicates: %18")
                 .arg(filesScanned)
                 .arg(importable)
                 .arg(mediaCount)
@@ -991,6 +1094,7 @@ void MainWindow::startImport(const QStringList &directories)
                 .arg(newGames)
                 .arg(assignedPatchArchives)
                 .arg(unassignedPatchArchives)
+                .arg(dupIgnoredEntries)
             + (entriesText.isEmpty()
                    ? QString()
                    : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")
@@ -1072,6 +1176,7 @@ void MainWindow::startImport(const QStringList &directories)
         progress->setMinimumDuration(0);
         progress->setAutoClose(false);
         progress->setAutoReset(false);
+        progress->setFixedSize(560, 170);
         progress->setValue(0);
         progress->show();
 

@@ -785,6 +785,100 @@ static void test_collision_overwrite(void)
     g_free(lib);
 }
 
+/* 目录名指明了平台，但里面混入其它平台的 ROM：不能静默归到目录平台，
+ * 整条改为“待指定”，由用户决定。 */
+static void test_platform_dir_mismatch(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *root = g_dir_make_tmp("romham-mixed-XXXXXX", NULL);
+    touch(root, "gb/Tetris (World).gb");
+    touch(root, "gb/Stray.nes");
+
+    RhErr err = RH_ERR_INVALID;
+    RhImportPlan *plan = rh_import_plan_scan(rules, root, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_null(entry->platform);
+    g_assert_true(entry->ambiguous);
+    g_assert_cmpuint(entry->roms->len, ==, 2);
+
+    rh_import_plan_free(plan);
+
+    /* 同一目录内文件都与目录平台相容时，仍按目录名判定。 */
+    gchar *stray = g_build_filename(root, "gb", "Stray.nes", NULL);
+    g_remove(stray);
+    g_free(stray);
+    plan = rh_import_plan_scan(rules, root, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpstr(entry->platform, ==, "gb");
+    g_assert_false(entry->ambiguous);
+
+    rh_import_plan_free(plan);
+    rh_platform_rules_free(rules);
+
+    gchar *rom = g_build_filename(root, "gb", "Tetris (World).gb", NULL);
+    gchar *gbdir = g_build_filename(root, "gb", NULL);
+    g_remove(rom);
+    g_rmdir(gbdir);
+    g_rmdir(root);
+    g_free(rom);
+    g_free(gbdir);
+    g_free(root);
+}
+
+/* 直接拖入的目录本身叫 psp 之类时，顶层文件按目录名定平台；
+ * 容器扩展名同时写进 rom_format；混入其它平台文件则整条转待指定。 */
+static void test_plan_source_dir_hint(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *tmp = g_dir_make_tmp("romham-hint-XXXXXX", NULL);
+    gchar *psp = g_build_filename(tmp, "psp", NULL);
+    touch(psp, "Game One.chd");
+
+    RhErr err = RH_ERR_INVALID;
+    RhImportPlan *plan = rh_import_plan_scan(rules, psp, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpstr(entry->platform, ==, "psp");
+    g_assert_cmpstr(entry->rom_format, ==, "chd");
+    rh_import_plan_free(plan);
+
+    touch(psp, "Stray.nes");
+    plan = rh_import_plan_scan(rules, psp, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 2);
+    /* 顶层文件各自成条目：.chd 仍按 psp，混入的 .nes 转待指定 */
+    for (guint i = 0; i < plan->entries->len; i++) {
+        entry = g_ptr_array_index(plan->entries, i);
+        const gchar *rom = g_ptr_array_index(entry->roms, 0);
+        if (g_str_has_suffix(rom, ".chd")) {
+            g_assert_cmpstr(entry->platform, ==, "psp");
+        } else {
+            g_assert_null(entry->platform);
+            g_assert_true(entry->ambiguous);
+        }
+    }
+    rh_import_plan_free(plan);
+
+    rh_platform_rules_free(rules);
+
+    gchar *chd = g_build_filename(psp, "Game One.chd", NULL);
+    gchar *nes = g_build_filename(psp, "Stray.nes", NULL);
+    g_remove(chd);
+    g_remove(nes);
+    g_rmdir(psp);
+    g_rmdir(tmp);
+    g_free(chd);
+    g_free(nes);
+    g_free(psp);
+    g_free(tmp);
+}
+
 /* 同一目录导入两次：第二次会同时命中“重复”与“目标同名”。
  * 查重处置必须先生效，且已处置的 ROM 不再作为冲突重复询问；
  * 覆盖/共存都必须计入成功，而不是“成功0 跳过1”。 */
@@ -1474,8 +1568,10 @@ int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
     g_test_add_func("/import/plan-scan", test_plan_scan);
-    g_test_add_func("/import/plan-errors", test_plan_errors);
     g_test_add_func("/import/plan-scan-files", test_plan_scan_files);
+    g_test_add_func("/import/plan-errors", test_plan_errors);
+    g_test_add_func("/import/plan-dir-platform-mismatch", test_platform_dir_mismatch);
+    g_test_add_func("/import/plan-source-dir-hint", test_plan_source_dir_hint);
 #ifndef _WIN32
     g_test_add_func("/import/gbk-filename", test_gbk_filename);
     g_test_add_func("/import/invalid-filename", test_invalid_filename);

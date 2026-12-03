@@ -14,6 +14,8 @@ class QTableWidget;
 
 /* 统计一个计划里的重复项数量。 */
 int countImportDuplicates(const RhImportPlan *plan);
+/* 查重时需要检查的 ROM 总数，用于进度条范围。 */
+int countDupCandidates(const RhImportPlan *plan);
 
 class ImportDupsDialog : public QDialog {
     Q_OBJECT

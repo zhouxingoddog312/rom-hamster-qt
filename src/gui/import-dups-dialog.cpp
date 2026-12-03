@@ -10,6 +10,22 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+int countDupCandidates(const RhImportPlan *plan)
+{
+    if (plan == nullptr)
+        return 0;
+    int count = 0;
+    for (guint i = 0; i < plan->entries->len; i++) {
+        RhImportPlanEntry *entry = static_cast<RhImportPlanEntry *>(
+            g_ptr_array_index(plan->entries, i));
+        if (entry->is_patch_bundle || entry->platform == nullptr
+            || entry->game_dir == nullptr || entry->roms == nullptr)
+            continue;
+        count += static_cast<int>(entry->roms->len);
+    }
+    return count;
+}
+
 int countImportDuplicates(const RhImportPlan *plan)
 {
     if (plan == nullptr)

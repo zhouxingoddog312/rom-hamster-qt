@@ -407,14 +407,14 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+383"/>
+        <location line="+391"/>
         <location line="+48"/>
         <location line="+25"/>
         <source>Error: %1</source>
         <translation>错误：%1</translation>
     </message>
     <message>
-        <location line="-448"/>
+        <location line="-456"/>
         <source>Metadata</source>
         <translation>元数据</translation>
     </message>
@@ -464,12 +464,22 @@
         <translation>ROM 格式</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>ROM Status</source>
-        <translation>ROM 状态</translation>
+        <location line="+4"/>
+        <source>Verified against DAT</source>
+        <translation>已与 DAT 校验一致</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+2"/>
+        <source>Known bad dump</source>
+        <translation>已知坏 dump</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not verified</source>
+        <translation>未校验</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>DAT Source</source>
         <translation>DAT 来源</translation>
     </message>
@@ -565,7 +575,12 @@
         <translation>碟号</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+2"/>
+        <source>File Status</source>
+        <translation>文件状态</translation>
+    </message>
+    <message>
+        <location line="+36"/>
         <location line="+82"/>
         <source>Import / Replace</source>
         <translation>导入 / 替换</translation>
@@ -628,12 +643,7 @@
         <translation>（无说明）</translation>
     </message>
     <message>
-        <location line="-207"/>
-        <source>Status</source>
-        <translation>状态</translation>
-    </message>
-    <message>
-        <location line="-6"/>
+        <location line="-213"/>
         <source>OK</source>
         <translation>正常</translation>
     </message>
@@ -648,7 +658,12 @@
         <translation>缺失（点击补入）</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="-67"/>
+        <source>DAT Verification</source>
+        <translation>DAT 校验</translation>
+    </message>
+    <message>
+        <location line="+69"/>
         <location line="+86"/>
         <source>Size mismatch</source>
         <translation>大小不符</translation>
@@ -991,7 +1006,7 @@
 <context>
     <name>ImportDupsDialog</name>
     <message>
-        <location filename="../src/gui/import-dups-dialog.cpp" line="+31"/>
+        <location filename="../src/gui/import-dups-dialog.cpp" line="+47"/>
         <source>Duplicate Files Found</source>
         <translation>发现重复文件</translation>
     </message>
@@ -1070,7 +1085,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/window-main.cpp" line="+149"/>
+        <location filename="../src/gui/window-main.cpp" line="+180"/>
         <source>Library: %1</source>
         <translation>库：%1</translation>
     </message>
@@ -1100,12 +1115,12 @@
         <translation>打开库目录</translation>
     </message>
     <message>
-        <location line="+719"/>
+        <location line="+759"/>
         <source>Failed to check duplicates: %1</source>
         <translation>查重失败：%1</translation>
     </message>
     <message>
-        <location line="-688"/>
+        <location line="-728"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
@@ -1332,23 +1347,29 @@ Select an existing game to which the patches will be added.</source>
         <translation>当前库以只读方式打开，不能导入。</translation>
     </message>
     <message>
-        <location line="+309"/>
+        <location line="+382"/>
         <source>Errors:</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-315"/>
+        <location line="-388"/>
         <location line="+10"/>
         <location line="+5"/>
         <location line="+31"/>
-        <location line="+261"/>
+        <location line="+187"/>
+        <location line="+147"/>
         <location line="+61"/>
-        <location line="+53"/>
+        <location line="+54"/>
         <source>Import</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-984"/>
+        <location line="-1150"/>
+        <source>Checking duplicates (%1/%2): %3</source>
+        <translation>正在检查重复文件（%1/%2）：%3</translation>
+    </message>
+    <message>
+        <location line="+92"/>
         <location line="+318"/>
         <source>No library open — use Manage Games ▸ Switch Library Directory to choose a library folder.</source>
         <translation>尚未打开库 —— 使用「管理游戏 ▸ 切换库目录」选择库目录。</translation>
@@ -1414,7 +1435,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>正在预扫描来源目录…</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+14"/>
         <source>Prescanning (%1/%2): %3</source>
         <translation>正在预扫描（%1/%2）：%3</translation>
     </message>
@@ -1444,7 +1465,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>不指定（执行时跳过）</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+16"/>
         <source>Select Platform</source>
         <translation>指定平台</translation>
     </message>
@@ -1458,7 +1479,33 @@ Select a platform; unspecified entries will be skipped during execution.</source
 请选择平台；不指定的条目将在执行时跳过。</translation>
     </message>
     <message>
-        <location line="+132"/>
+        <location line="+54"/>
+        <source>Checking for duplicate files…</source>
+        <translation>正在检查重复文件…</translation>
+    </message>
+    <message>
+        <location line="+108"/>
+        <source>Files scanned: %1
+Entries to import: %2 (new games %15, patch-only archives %16)
+Media files: %3, patch files: %4
+Skipped: unknown types %5, top-level media %6
+Patch-only archives: %7 total, unassigned %17 (skipped during execution)
+Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
+Undetermined platform (skipped during execution): %11
+Encoding-guessed names: %13, escaped names: %14
+Skipped as duplicates: %18</source>
+        <translation>扫描文件：%1
+本次导入条目：%2（新建游戏 %15，纯补丁包 %16）
+其中媒体文件：%3，补丁文件：%4
+跳过：未知类型 %5，顶层媒体 %6
+纯补丁包：共 %7，未归属 %17（执行时跳过）
+待定平台压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
+平台未定（执行时跳过）：%11
+编码推测名：%13，转义名：%14
+因重复跳过：%18</translation>
+    </message>
+    <message>
+        <location line="+34"/>
         <source>Existing files in target directories: %1</source>
         <translation>目标目录已有同名文件：%1</translation>
     </message>
@@ -1478,31 +1525,12 @@ Select a platform; unspecified entries will be skipped during execution.</source
         <translation>条目：</translation>
     </message>
     <message>
-        <location line="-93"/>
+        <location line="-151"/>
         <source>unspecified</source>
         <translation>未指定</translation>
     </message>
     <message>
-        <location line="+66"/>
-        <source>Files scanned: %1
-Entries to import: %2 (new games %15, patch-only archives %16)
-Media files: %3, patch files: %4
-Skipped: unknown types %5, top-level media %6
-Patch-only archives: %7 total, unassigned %17 (skipped during execution)
-Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
-Undetermined platform (skipped during execution): %11
-Encoding-guessed names: %13, escaped names: %14</source>
-        <translation>扫描文件：%1
-本次导入条目：%2（新建游戏 %15，纯补丁包 %16）
-其中媒体文件：%3，补丁文件：%4
-跳过：未知类型 %5，顶层媒体 %6
-纯补丁包：共 %7，未归属 %17（执行时跳过）
-待定平台压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
-平台未定（执行时跳过）：%11
-编码推测名：%13，转义名：%14</translation>
-    </message>
-    <message>
-        <location line="+56"/>
+        <location line="+180"/>
         <source>Confirm Import</source>
         <translation>确认导入</translation>
     </message>
@@ -1522,12 +1550,13 @@ Encoding-guessed names: %13, escaped names: %14</source>
         <translation>正在导入…</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-209"/>
+        <location line="+209"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+15"/>
         <source>Importing: %1</source>
         <translation>正在导入：%1</translation>
     </message>
@@ -1559,7 +1588,7 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-986"/>
+        <location line="-1060"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>

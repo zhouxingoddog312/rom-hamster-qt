@@ -76,6 +76,8 @@ typedef struct {
 typedef struct {
     GPtrArray *entries;        /* RhImportPlanEntry* */
     gchar     *source_dir;     /* 预扫描来源根目录，查重时定位文件 */
+    /* 来源根目录本身的名字命中平台时（如直接拖入 psp/），用于给顶层文件定平台 */
+    gchar     *root_platform;
     guint      files_scanned;
     guint      skipped_unknown;
     guint      skipped_media;
@@ -90,6 +92,10 @@ void rh_import_media_free(RhImportMediaFile *media);
 void rh_import_entry_free(RhImportPlanEntry *entry);
 RhImportPlan *rh_import_plan_scan(const RhPlatformRules *rules, const char *source_dir,
                                   RhErr *out_err);
+/* 查重进度回调：每检查一个文件调用一次，返回 FALSE 表示取消（RH_ERR_CANCELLED）。 */
+typedef gboolean (*RhImportDupProgressFn)(guint done, guint total,
+                                          const gchar *filename,
+                                          gpointer user_data);
 /* 只扫描选中的文件（同一目录），用于“导入文件…”。 */
 RhImportPlan *rh_import_plan_scan_files(const RhPlatformRules *rules,
                                         const char *source_dir,
@@ -120,6 +126,13 @@ RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
                                        const char *root,
                                        const RhPlatformRules *rules,
                                        RhErr *out_err);
+/* 同上，带进度与取消；progress 为 NULL 时等价于上一个函数。 */
+RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
+                                            const char *root,
+                                            const RhPlatformRules *rules,
+                                            RhImportDupProgressFn progress,
+                                            gpointer user_data,
+                                            RhErr *out_err);
 /*
  * 探测每个条目的目标位置已有文件（ROM/媒体/补丁），写入 entry->collisions。
  * 供确认框按目录展示冲突并让用户选择覆盖/共存/跳过；执行阶段仍会重新检查。

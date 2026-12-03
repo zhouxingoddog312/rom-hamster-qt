@@ -183,8 +183,35 @@ void DetailWindow::buildContent()
     addRow(tr("Players"), game->players > 0 ? QString::number(game->players) : QString());
     addRow(tr("Region"), QString::fromUtf8(game->region != nullptr ? game->region : ""));
     addRow(tr("Rating"), game->rating > 0.0 ? QString::number(game->rating, 'f', 2) : QString());
-    addRow(tr("ROM Format"), QString::fromUtf8(game->rom_format != nullptr ? game->rom_format : ""));
-    addRow(tr("ROM Status"), QString::fromUtf8(game->rom_status != nullptr ? game->rom_status : ""));
+    /* 旧记录可能没写入容器格式：按 ROM 文件名后缀补显示，避免一律 raw */
+    QString romFormat = QString::fromUtf8(
+        game->rom_format != nullptr ? game->rom_format : "");
+    if ((romFormat.isEmpty() || romFormat == QLatin1String("raw"))
+        && m_detail != nullptr && m_detail->roms != nullptr
+        && m_detail->roms->len > 0) {
+        const RhRomFile *first =
+            static_cast<const RhRomFile *>(g_ptr_array_index(m_detail->roms, 0));
+        const QString suffix =
+            first->filename != nullptr
+                ? QFileInfo(QString::fromUtf8(first->filename)).suffix().toLower()
+                : QString();
+        if (suffix == QLatin1String("zip") || suffix == QLatin1String("7z")
+            || suffix == QLatin1String("chd") || suffix == QLatin1String("cso")
+            || suffix == QLatin1String("wbfs") || suffix == QLatin1String("iso")
+            || suffix == QLatin1String("rvz") || suffix == QLatin1String("gcz")
+            || suffix == QLatin1String("ciso"))
+            romFormat = suffix;
+    }
+    addRow(tr("ROM Format"), romFormat);
+    /* rom_status 是 DAT 校验结论，直接显示 good/baddump/unknown 用户看不懂 */
+    QString romStatus = QString::fromUtf8(game->rom_status != nullptr ? game->rom_status : "");
+    if (romStatus == QLatin1String("good"))
+        romStatus = tr("Verified against DAT");
+    else if (romStatus == QLatin1String("baddump"))
+        romStatus = tr("Known bad dump");
+    else if (romStatus == QLatin1String("unknown"))
+        romStatus = tr("Not verified");
+    addRow(tr("DAT Verification"), romStatus);
     addRow(tr("DAT Source"), QString::fromUtf8(game->dat_source != nullptr ? game->dat_source : ""));
     addRow(tr("Patch Type"), QString::fromUtf8(game->patch_type != nullptr ? game->patch_type : ""));
     addRow(tr("Multi-disc"), game->is_multi_disc ? tr("Yes") : QString());
@@ -260,7 +287,7 @@ QWidget *DetailWindow::buildRomTab()
     QTableWidget *table = new QTableWidget(m_detail->roms->len, 7, page);
     table->setHorizontalHeaderLabels({tr("Filename"), tr("Size"), tr("Disc No."),
                                       QStringLiteral("CRC32"), QStringLiteral("MD5"),
-                                      QStringLiteral("SHA1"), tr("Status")});
+                                      QStringLiteral("SHA1"), tr("File Status")});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->verticalHeader()->setVisible(false);

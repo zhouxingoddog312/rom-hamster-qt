@@ -57,6 +57,7 @@ void rh_import_plan_free(RhImportPlan *plan)
         return;
     g_ptr_array_free(plan->entries, TRUE);
     g_free(plan->source_dir);
+    g_free(plan->root_platform);
     g_free(plan);
 }
 
@@ -102,6 +103,22 @@ static const gchar *media_dir_kind(const RhPlatformRules *rules, const char *nam
 }
 
 /* 把文件归入条目；返回是否已被消费 */
+static gchar *container_format_for(const gchar *filename);
+
+/* 目录条目默认 raw，按首个可见文件的容器扩展名纠正（.chd/.cso 等）。 */
+static void note_rom_format(RhImportPlanEntry *entry, const gchar *basename)
+{
+    if (g_strcmp0(entry->rom_format, "raw") != 0)
+        return;
+    gchar *format = container_format_for(basename);
+    if (g_strcmp0(format, "raw") != 0) {
+        g_free(entry->rom_format);
+        entry->rom_format = format;
+    } else {
+        g_free(format);
+    }
+}
+
 static gboolean consume_file(RhImportPlan *plan, RhImportPlanEntry *entry,
                              const RhPlatformRules *rules, const char *rel_path,
                              GBytes *rel_raw, const char *basename)
@@ -113,6 +130,7 @@ static gboolean consume_file(RhImportPlan *plan, RhImportPlanEntry *entry,
     case RH_CLASSIFY_ROM:
         g_ptr_array_add(entry->roms, g_strdup(rel_path));
         g_ptr_array_add(entry->roms_raw, g_bytes_ref(rel_raw));
+        note_rom_format(entry, basename);
         if (result->ambiguous)
             entry->ambiguous = TRUE;
         break;
@@ -120,6 +138,7 @@ static gboolean consume_file(RhImportPlan *plan, RhImportPlanEntry *entry,
         /* 压缩包整体作为一个 ROM；平台由内容决定，预扫描阶段不展开 */
         g_ptr_array_add(entry->roms, g_strdup(rel_path));
         g_ptr_array_add(entry->roms_raw, g_bytes_ref(rel_raw));
+        note_rom_format(entry, basename);
         break;
     case RH_CLASSIFY_PATCH:
         g_ptr_array_add(entry->patches, g_strdup(rel_path));
@@ -165,7 +184,8 @@ static gchar *child_native_path(const char *dir, const RhFName *name)
 /* 扫描游戏目录：本层文件与媒体子目录归当前条目；其余子目录递归为独立条目，
  * 这样 "目录/子目录/ROM" 的层级也能被发现，而不是把顶层目录当成空条目。 */
 static void resolve_platform(RhImportPlanEntry *entry,
-                             const RhPlatformRules *rules);
+                             const RhPlatformRules *rules,
+                             const char *root_hint);
 static void fill_game_dir(RhImportPlanEntry *entry, const char *root);
 static gint cmp_fnames(gconstpointer a, gconstpointer b);
 
@@ -256,7 +276,7 @@ static void scan_game_tree(RhImportPlan *plan, const RhPlatformRules *rules,
     g_free(dir_path);
 
     if (entry->roms->len > 0 || entry->patches->len > 0) {
-        resolve_platform(entry, rules);
+        resolve_platform(entry, rules, plan->root_platform);
         fill_game_dir(entry, root);
         g_ptr_array_add(plan->entries, entry);
     } else {
@@ -264,12 +284,60 @@ static void scan_game_tree(RhImportPlan *plan, const RhPlatformRules *rules,
     }
 }
 
-/* 平台：目录名优先，其次看 ROM 候选是否唯一 */
-static void resolve_platform(RhImportPlanEntry *entry, const RhPlatformRules *rules)
+/* 目录名给定了平台时，再用扩展名复核：目录里混进别的平台文件时不能静默归错。 */
+static gboolean roms_fit_platform(const RhImportPlanEntry *entry,
+                                  const RhPlatformRules *rules,
+                                  const char *platform_id)
+{
+    if (entry->roms->len == 0)
+        return TRUE;
+
+    for (guint i = 0; i < entry->roms->len; i++) {
+        const gchar *file = g_ptr_array_index(entry->roms, i);
+        GPtrArray *candidates = rh_platform_candidates_for_file(rules, file);
+        if (candidates->len == 0) {
+            /* 未知扩展名（含压缩包）：无法复核，仍以目录名为准 */
+            g_ptr_array_free(candidates, TRUE);
+            continue;
+        }
+        gboolean fit = FALSE;
+        for (guint c = 0; c < candidates->len; c++) {
+            const RhPlatform *p = g_ptr_array_index(candidates, c);
+            if (g_strcmp0(p->id, platform_id) == 0) {
+                fit = TRUE;
+                break;
+            }
+        }
+        g_ptr_array_free(candidates, TRUE);
+        if (!fit)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* 平台：目录名优先，其次来源根目录名，最后看 ROM 候选是否唯一 */
+static void resolve_platform(RhImportPlanEntry *entry, const RhPlatformRules *rules,
+                             const char *root_hint)
 {
     RhPlatform *by_dir = rh_platform_by_id(rules, entry->source_subdir);
     if (by_dir != NULL) {
-        entry->platform = g_strdup(by_dir->id);
+        if (roms_fit_platform(entry, rules, by_dir->id)) {
+            entry->platform = g_strdup(by_dir->id);
+        } else {
+            /* 目录名与文件扩展名不符（如 psp/ 里放了 .nes），交给用户指定 */
+            entry->ambiguous = TRUE;
+        }
+        return;
+    }
+
+    /* 直接拖入的目录本身就叫 psp/nes 之类时，顶层文件按目录名定平台，
+     * 同样用扩展名复核。 */
+    if (root_hint != NULL) {
+        if (roms_fit_platform(entry, rules, root_hint)) {
+            entry->platform = g_strdup(root_hint);
+        } else {
+            entry->ambiguous = TRUE;
+        }
         return;
     }
 
@@ -337,6 +405,8 @@ static gchar *container_format_for(const gchar *filename)
         format = g_strdup("cso");
     else if (ext != NULL && g_strcmp0(ext, ".wbfs") == 0)
         format = g_strdup("wbfs");
+    else if (ext != NULL && g_strcmp0(ext, ".iso") == 0)
+        format = g_strdup("iso");
     g_free(ext);
     return format != NULL ? format : g_strdup("raw");
 }
@@ -360,7 +430,7 @@ static void add_single_entry(RhImportPlan *plan, const RhPlatformRules *rules,
         g_free(entry->rom_format);
         entry->rom_format = g_strdup(rom_format);
     }
-    resolve_platform(entry, rules);
+    resolve_platform(entry, rules, plan->root_platform);
     if (entry->platform == NULL && fallback_platform != NULL)
         entry->platform = g_strdup(fallback_platform);
     fill_game_dir(entry, source_dir);
@@ -449,8 +519,10 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
             rh_archive_list_free(list);
         }
     } else {
+        gchar *format = container_format_for(item->display);
         add_single_entry(plan, rules, source_dir, item, result->ambiguous,
-                         FALSE, NULL, NULL);
+                         FALSE, format, NULL);
+        g_free(format);
     }
     rh_classify_result_free(result);
 }
@@ -476,6 +548,13 @@ RhImportPlan *rh_import_plan_scan(const RhPlatformRules *rules, const char *sour
             *out_err = RH_ERR_IO;
         return plan;
     }
+
+    /* 直接拖入的目录本身叫 psp/nes 之类时，把它作为顶层文件的平台提示 */
+    gchar *root_base = g_path_get_basename(source_dir);
+    RhPlatform *root_platform = rh_platform_by_id(rules, root_base);
+    if (root_platform != NULL)
+        plan->root_platform = g_strdup(root_platform->id);
+    g_free(root_base);
 
     /* 先收集并排序，保证计划稳定可复现；按原始字节排序，不受解码影响 */
     GPtrArray *names = g_ptr_array_new_with_free_func((GDestroyNotify)rh_fname_free);
@@ -527,6 +606,12 @@ RhImportPlan *rh_import_plan_scan_files(const RhPlatformRules *rules,
             *out_err = RH_ERR_INVALID;
         return plan;
     }
+
+    gchar *root_base = g_path_get_basename(source_dir);
+    RhPlatform *root_platform = rh_platform_by_id(rules, root_base);
+    if (root_platform != NULL)
+        plan->root_platform = g_strdup(root_platform->id);
+    g_free(root_base);
 
     for (guint i = 0; i < count; i++) {
         if (filenames[i] == NULL || filenames[i][0] == '\0')
@@ -653,6 +738,17 @@ RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
                                        const RhPlatformRules *rules,
                                        RhErr *out_err)
 {
+    return rh_import_plan_detect_duplicates_full(plan, store, root, rules, NULL,
+                                                 NULL, out_err);
+}
+
+RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
+                                            const char *root,
+                                            const RhPlatformRules *rules,
+                                            RhImportDupProgressFn progress,
+                                            gpointer user_data,
+                                            RhErr *out_err)
+{
     (void)rules;
     if (out_err != NULL)
         *out_err = RH_OK;
@@ -661,6 +757,17 @@ RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
             *out_err = RH_ERR_INVALID;
         return RH_ERR_INVALID;
     }
+
+    /* 先数出要检查的文件总数，进度条才有确定范围 */
+    guint total = 0;
+    for (guint e = 0; e < plan->entries->len; e++) {
+        RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
+        if (entry->is_patch_bundle || entry->platform == NULL
+            || entry->game_dir == NULL || entry->roms == NULL)
+            continue;
+        total += entry->roms->len;
+    }
+    guint done = 0;
 
     for (guint e = 0; e < plan->entries->len; e++) {
         RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
@@ -673,6 +780,14 @@ RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
 
         for (guint i = 0; i < entry->roms->len; i++) {
             const gchar *rel = g_ptr_array_index(entry->roms, i);
+            if (progress != NULL
+                && !progress(done, total, rh_str_basename(rel), user_data)) {
+                if (out_err != NULL)
+                    *out_err = RH_ERR_CANCELLED;
+                return RH_ERR_CANCELLED;
+            }
+            done++;
+
             GBytes *raw = i < entry->roms_raw->len
                 ? g_ptr_array_index(entry->roms_raw, i) : NULL;
             gchar *src = source_path(plan->source_dir, entry, raw);
