@@ -39,8 +39,8 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 
     auto *bulk = new QComboBox(this);
     bulk->addItem(tr("Ignore"), static_cast<int>(RH_DUP_IGNORE));
-    bulk->addItem(tr("Keep both (rename)"), static_cast<int>(RH_DUP_COEXIST));
-    bulk->addItem(tr("Overwrite existing"), static_cast<int>(RH_DUP_OVERWRITE));
+    bulk->addItem(tr("Keep both"), static_cast<int>(RH_DUP_COEXIST));
+    bulk->addItem(tr("Overwrite"), static_cast<int>(RH_DUP_OVERWRITE));
     auto *applyAll = new QPushButton(tr("Apply to all"), this);
 
     auto *bulkRow = new QHBoxLayout();
@@ -52,7 +52,8 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     m_table = new QTableWidget(this);
     m_table->setColumnCount(5);
     m_table->setHorizontalHeaderLabels(
-        {tr("Source"), tr("Existing file"), tr("Size"), tr("Similarity"),
+        {tr("Source"), tr("Existing file"), tr("Size"),
+         tr("File name similarity"),
          tr("Action")});
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);

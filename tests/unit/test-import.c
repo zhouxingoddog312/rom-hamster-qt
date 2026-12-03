@@ -785,6 +785,129 @@ static void test_collision_overwrite(void)
     g_free(lib);
 }
 
+/* 同一目录导入两次：第二次会同时命中“重复”与“目标同名”。
+ * 查重处置必须先生效，且已处置的 ROM 不再作为冲突重复询问；
+ * 覆盖/共存都必须计入成功，而不是“成功0 跳过1”。 */
+static void import_once(RhStore *store, RhPlatformRules *rules,
+                        const gchar *src, const gchar *lib)
+{
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    rh_import_plan_free(plan);
+}
+
+static RhImportExecStats import_again(RhStore *store, RhPlatformRules *rules,
+                                      const gchar *src, const gchar *lib,
+                                      RhDupAction dup_action)
+{
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules,
+                                                     &err), ==, RH_OK);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(entry->dups->len, ==, 1);
+    g_assert_true(rh_import_dup_set_action(entry, 0, dup_action));
+
+    rh_import_plan_detect_collisions(plan, lib);
+    /* 已由查重处置的 ROM 不再出现在冲突清单里。 */
+    g_assert_cmpuint(entry->collisions->len, ==, 0);
+    entry->collision_action = RH_COLLISION_SKIP;
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    rh_import_plan_free(plan);
+    return stats;
+}
+
+static void test_dup_reimport_overwrite(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "gb/Tetris (World).gb", "old");
+
+    RhStore *store = open_store_at(lib);
+    import_once(store, rules, src, lib);
+
+    /* 把库内文件改脏：覆盖成功后应恢复成来源内容。 */
+    write_file(lib, "gb/gb/Tetris (World).gb", "edited");
+
+    RhImportExecStats stats = import_again(store, rules, src, lib,
+                                           RH_DUP_OVERWRITE);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    g_assert_cmpuint(stats.dup_overwritten, ==, 1);
+
+    gchar *target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *content = NULL;
+    g_assert_true(g_file_get_contents(target, &content, NULL, NULL));
+    g_assert_cmpstr(content, ==, "old");
+    g_free(content);
+    g_free(target);
+
+    /* 被替换的旧文件进回收库，而不是直接丢失。 */
+    RhErr err = RH_OK;
+    GPtrArray *items = rh_trash_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(items->len, ==, 1);
+    g_ptr_array_unref(items);
+
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+static void test_dup_reimport_coexist(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "gb/Tetris (World).gb", "same");
+
+    RhStore *store = open_store_at(lib);
+    import_once(store, rules, src, lib);
+
+    RhImportExecStats stats = import_again(store, rules, src, lib,
+                                           RH_DUP_COEXIST);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    g_assert_cmpuint(stats.dup_coexisted, ==, 1);
+
+    gchar *coexist =
+        g_build_filename(lib, "gb", "gb", "Tetris (World) (2).gb", NULL);
+    g_assert_true(g_file_test(coexist, G_FILE_TEST_EXISTS));
+    g_free(coexist);
+
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
 static void test_execute_rollback(void)
 {
     RhPlatformRules *rules = load();
@@ -1363,6 +1486,8 @@ int main(int argc, char **argv)
     g_test_add_func("/import/execute-conflict", test_execute_conflict);
     g_test_add_func("/import/collision-coexist", test_collision_coexist);
     g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
+    g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
+    g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);
     g_test_add_func("/import/execute-rollback", test_execute_rollback);
     g_test_add_func("/import/execute-cancel", test_execute_cancel);
     g_test_add_func("/import/execute-multidisc", test_execute_multidisc);

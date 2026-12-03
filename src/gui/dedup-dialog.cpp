@@ -123,7 +123,7 @@ DedupDialog::DedupDialog(const QString &dbPath, const QString &root,
     m_table->horizontalHeader()->setStretchLastSection(true);
 
     m_summary = new QLabel(this);
-    m_delete = new QPushButton(tr("Delete Selected…"), this);
+    m_delete = new QPushButton(tr("Delete Selected"), this);
     m_delete->setEnabled(false);
     auto *bottom = new QHBoxLayout();
     bottom->addWidget(m_delete);

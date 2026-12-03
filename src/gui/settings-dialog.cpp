@@ -25,7 +25,7 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root, QWidg
     resize(680, 0);
 
     m_rootEdit = new QLineEdit(m_root, this);
-    auto *browseButton = new QPushButton(tr("Browse…"), this);
+    auto *browseButton = new QPushButton(tr("Browse"), this);
     auto *rootRow = new QHBoxLayout();
     rootRow->addWidget(m_rootEdit, 1);
     rootRow->addWidget(browseButton);

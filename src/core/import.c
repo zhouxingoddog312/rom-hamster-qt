@@ -1358,6 +1358,10 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
         gchar *dir = g_build_filename(root, entry->game_dir, NULL);
 
         for (guint i = 0; i < entry->roms->len; i++) {
+            /* 已在查重对话框里由用户处置过的 ROM 不再算冲突：忽略的不会写入，
+             * 覆盖/共存的落点由查重结果决定，重复询问只会让用户困惑。 */
+            if (find_dup(entry, i) != NULL)
+                continue;
             const gchar *name = g_ptr_array_index(entry->roms, i);
             gchar *full = g_build_filename(dir, name, NULL);
             if (g_file_test(full, G_FILE_TEST_EXISTS))
@@ -1591,20 +1595,12 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 g_free(stored_name);
                 break;
             }
-            if (g_file_test(dst, G_FILE_TEST_EXISTS)) {
-                backup = g_strdup_printf("%s.romham-old", dst);
-                g_remove(backup);
-                if (g_rename(dst, backup) != 0) {
-                    err = RH_ERR_IO;
-                    error = g_strdup_printf("无法备份已有文件：%s",
-                                            g_strerror(errno));
-                    g_free(src);
-                    g_free(dst);
-                    g_free(stored_name);
-                    g_free(backup);
-                    break;
-                }
-            }
+            /* 被替换的旧文件先进回收库（保留记录行，稍后用新哈希更新），
+             * 而不是直接丢掉。 */
+            gchar *dup_dir = g_path_get_dirname(dup->existing_rel_path);
+            rh_trash_discard_file(store, options->root, dup_dir,
+                                  dup->existing_filename, NULL);
+            g_free(dup_dir);
         } else {
             if (coexist) {
                 gchar *dir = g_build_filename(options->root, entry->game_dir,

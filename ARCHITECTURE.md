@@ -1,4 +1,4 @@
-# rom-hamster（C/C++ + Qt 6）架构与依赖说明
+﻿# rom-hamster（C/C++ + Qt 6）架构与依赖说明
 
 > 版本：v0.9（2026-12-01）
 > 本版修订（文档与实现对齐，不改变任何行为）：
@@ -62,7 +62,7 @@
 | 配置（目标） | 五层合并 + 来源记录 + `config --explain`；双端路径映射；**当前未实现**，见「配置现状」行 | §10 |
 | 既有收藏 | 以库目录为契约；不读取第三方管理器或历史格式的数据库/配置 | §12 |
 | i18n | CLI 用 gettext；GUI 用 Qt Linguist（`.ts`/`.qm`） | §11 |
-| 首启与拖拽 | GUI 先显示主窗口，再询问库目录（可取消，「管理游戏 ▸ 切换库目录…」可重开）；`dragEnterEvent`/`dropEvent` 走同一导入管线，进 M4 | §11 |
+| 首启与拖拽 | GUI 先显示主窗口，再询问库目录（可取消，「管理游戏 ▸ 切换库目录」可重开）；`dragEnterEvent`/`dropEvent` 走同一导入管线，进 M4 | §11 |
 | 里程碑 | M0–M5，双端同等；M3→M4 串行 | §14 |
 | 代码托管 | GitHub 主仓 + Gitee 同名镜像（单向）；CI 由 GitHub Actions 在主仓上自动跑四组矩阵 | §8.4 README |
 | 升级 | 三端原地覆盖；启动时 schema 迁移 + 降级防护 | §9.4 |
@@ -500,7 +500,7 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
 - **v5 → v6**：`roms` 加 `canon_sha1`（去头摘要），`media` 加 `crc32`/`sha1`，并补
   `roms(sha1)`、`roms(size)`、`roms(canon_sha1)`、`media(sha1)`、`media(size)` 五个索引，
   供重复文件识别使用。
-- **v6 → v7**：新增库内回收库 `trash` 及快照表 `trash_games`/`trash_roms`/
+- **v6 → v7**：新增回收库 `trash` 及快照表 `trash_games`/`trash_roms`/
   `trash_media`/`trash_tags`。删除不再直接交给系统回收站：文件移到
   `<库根>/.trash/<id>/`，被删记录按列快照，还原时重建记录；彻底删除才移除文件与快照
   （§3.6、§11）。
@@ -521,7 +521,7 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
 | 事务 | **每个条目一个事务**（记录写入 + `job_items` 状态同事务）；"每 N 条"只作为进度上报频率 | 崩溃最多丢当前条目，且库与队列状态始终自洽；不做跨条目大事务 |
 | 全文检索 | FTS5 `trigram`（需 SQLite ≥ 3.34）；启动探测不到则降级 `LIKE` 子串，不报错 | Debian 12 = 3.40、Ubuntu 22.04 = 3.37 均满足；降级只损失子串命中精度 |
 
-### 3.6 库内回收库
+### 3.6 回收库
 
 删除游戏或单个文件时不再调用系统回收站（跨端行为不一致、还原无记录），而是：
 
@@ -529,7 +529,7 @@ CREATE VIRTUAL TABLE games_fts USING fts5(
 2. 在 `trash` 表登记原路径、类型、平台、删除时间；
 3. 把被删记录按列快照进 `trash_games` / `trash_roms` / `trash_media` / `trash_tags`，再删除原记录行。
 
-还原时先把文件搬回原位置（目标重名时自动改名为 `name (2).ext`），再按快照重建记录；游戏目录重名则拒绝还原。彻底删除才移除 `<库根>/.trash/<id>/` 与快照。GUI 入口为「管理游戏 ▸ 回收库…」，CLI 为 `trash list/restore/purge/clean`。
+还原时先把文件搬回原位置（目标重名时自动改名为 `name (2).ext`），再按快照重建记录；游戏目录重名则拒绝还原。彻底删除才移除 `<库根>/.trash/<id>/` 与快照。GUI 入口为「管理游戏 ▸ 回收库」，CLI 为 `trash list/restore/purge/clean`。
 
 ---
 
@@ -1180,7 +1180,7 @@ zip 形态下 `<install>` 指解压根目录（即 `bin\` 的上一级）；查�
 
 ### 9.3 命名与命令集
 
-- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令：`list`（别名 `search`）、`show`、`edit`、`delete`、`stats`、`export`、`dat`（下分 `import` / `list` / `sources` / `update`）、`dedup`、`trash`（下分 `list` / `restore` / `purge` / `clean`）、`help`、`version`。`delete` 默认只删记录；`--with-files` 会把游戏目录移入库内回收库（可用 `trash restore` 还原），不再永久删除。`--db PATH` 缺省取 `ROM_HAMSTER_DB`，再缺省为 `./romhamster.db`。
+- CLI 为 `rom-hamster`（Windows 为 `rom-hamster.exe`），子命令：`list`（别名 `search`）、`show`、`edit`、`delete`、`stats`、`export`、`dat`（下分 `import` / `list` / `sources` / `update`）、`dedup`、`trash`（下分 `list` / `restore` / `purge` / `clean`）、`help`、`version`。`delete` 默认只删记录；`--with-files` 会把游戏目录移入回收库（可用 `trash restore` 还原），不再永久删除。`--db PATH` 缺省取 `ROM_HAMSTER_DB`，再缺省为 `./romhamster.db`。
   **尚未实现**：`init`、`import`（导入交互只在 GUI）、`config`（五层配置，见 §10 开头的实现状态）。
 - GUI 为 `rom-hamster-gui`（Windows 为 `rom-hamster-gui.exe`）；Linux 桌面文件 `Exec=rom-hamster-gui`。启动参数：`--db PATH`、`--root DIR`、`--import DIR`（启动后导入该目录）、`--screenshot PATH`（首帧后抓主窗口并退出，供 AppStream 截图）、`--version`（在 `QApplication` 之前输出，便于无窗口自动化）。
 - AppImage 的应急 CLI 入口为 `rom-hamster.AppImage --cli …`；CLI 的免安装形态为 `rom-hamster-<ver>-linux-x86_64.tar.gz`。
@@ -1290,7 +1290,7 @@ ROM_ROOT = /home/zhoux/roms
 | 界面构建 | Qt Widgets；控件树由代码构建（本项目不使用 `.ui`），`.qrc` 收录图标与 Qt 翻译并编译进二进制；明暗主题跟随系统（`QStyleHints::colorScheme`），不做强制主题 |
 | 主窗口列表 | `QTableView` + 自定义 `QAbstractTableModel`，按需分页读取核心；行高固定、按视口取数，保证万行级滚动；筛选条件交给核心 SQL，不在 GUI 侧全量过滤 |
 | 详情页（媒体同窗） | 元数据 `QFormLayout`/`QGridLayout` + 8 类资源分页（`QTabWidget`/`QStackedWidget`：ROM文件/封面/截图/视频/横幅/合成图/说明/补丁），与游戏目录的 8 个子目录一一对应。图片经 `QImageReader` 在工作线程解码、按控件尺寸缩放、磁盘缩略图缓存（键 = 路径+mtime+尺寸，目录 `QStandardPaths::CacheLocation/thumbs`）；视频默认 `QDesktopServices::openUrl` 交外部播放器，启用 Qt Multimedia 构建时用 `QMediaPlayer` + `QVideoWidget` 内嵌播放；说明文本用只读 `QPlainTextEdit` 显示原文（**不解析 Markdown**） |
-| 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入**库内回收库**（`<库根>/.trash/`，不再用 `QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件，若是最后一个文件则连同游戏记录一起快照；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
+| 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入**回收库**（`<库根>/.trash/`，不再用 `QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件，若是最后一个文件则连同游戏记录一起快照；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
 | 设置菜单 | `Settings` 菜单：程序设置（库根目录、库文件、配置/数据目录）、平台规则、DAT 源清单、前端规格、打开配置目录。后三类可在内置编辑器里直接改并写回用户覆盖文件（`~/.config/rom-hamster`，Windows 为 `%APPDATA%\rom-hamster`），保存前做语法校验 |
 | 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（忽略/共存/覆盖 + 应用到全部） |
 | 图标与元数据 | 素材在 `resources/icons/`：`rom-hamster.svg` 为源文件，`rom-hamster-{16,32,48,256}.png` 由它导出并入库；GUI 用 `QIcon` 从 `.qrc` 的 `/icons` 前缀逐尺寸组装（SVG 不入 `.qrc`，不引 QtSvg）；构建从 `rom-hamster-256.png` 生成 `.ico`；Linux `.desktop`（`Exec=rom-hamster-gui`）+ AppStream metainfo（含截图与发布说明）+ man page |
@@ -1501,14 +1501,15 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
   纯补丁包、媒体与补丁；执行在 `ImportExecThread`（独立 `store_open` 连接、零交互、
   `RhImportExecOptions` 的进度/取消回调），`QProgressDialog` 支持取消，作业记录写入
   `jobs/job_items`。确认框详情逐条列出“名称 [平台]”，不再显示含糊的“目标目录已存在”。
-  若目标目录已有同名文件，先弹冲突对话框：按目录列出具体文件名，并统一选择
-  **覆盖**（旧文件进库内回收库）、**改名共存**（新文件加 `(2)`）或**跳过这些目录**，
-  也可取消本次导入；确认框详情随后写明所选策略与每个目录的冲突文件。
+  若目标目录已有同名文件，不再单独弹冲突对话框，而是在同一确认框内选择
+  **覆盖**（旧文件进回收库）、**改名共存**（新文件加 `(2)`）或**跳过这些文件**，
+  正文只按 `平台/游戏目录/文件名` 列出冲突项；已由查重对话框处置过的 ROM 不再计入冲突，
+  整个导入最多两个对话框（发现重复文件 → 确认导入）。
   导入目录/文件选择器的起始目录依次取上次导入来源（文件来源记其父目录）、当前库根的
   上级目录、文档目录；来源记入 `QSettings` 的 `import/lastSource`。
 - 生命周期：首启先以无库状态显示主窗口（导入/刷新/详情等动作禁用），
   下一轮事件循环才用 `QFileDialog::getExistingDirectory` 选库根目录；取消则保留
-  空主窗口，可从「管理游戏 ▸ 切换库目录…」重选。选择器起始目录依次取当前库根的
+  空主窗口，可从「管理游戏 ▸ 切换库目录」重选。选择器起始目录依次取当前库根的
   上级目录、`QSettings` 记录的上次库根的上级目录（顶级根回退自身）、文档目录，
   避免在一个库目录里再建库。库固定为 `<ROM_ROOT>/romhamster.db`，
   手动选择的根目录记入 `QSettings`（命令行 `--db/--root` 不写）；
@@ -1536,7 +1537,7 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
 | 验收项（本节 M4 行） | 状态 | 说明 |
 |---|---|---|
 | 空配置首启走完「主窗口 → 选目录 → 建库」 | 已完成 | 无上次根目录时主窗口先出现再弹目录选择，取消不退出；`QT_QPA_PLATFORM=offscreen` 启动实测生成 `romhamster.db` |
-| 拖入目录触发导入并有可见进度 | 已完成 | 拖拽与「导入目录…」同一 `startImport` 路径；预扫描/执行各一段进度 |
+| 拖入目录触发导入并有可见进度 | 已完成 | 拖拽与「导入目录」同一 `startImport` 路径；预扫描/执行各一段进度 |
 | 中文/日文长文件名正常显示 | 已完成 | 全链路 UTF-8（`QString::fromUtf8` / `rh-fname` 原始字节） |
 | Windows 使用系统文件对话框 | 已完成 | `QFileDialog` 默认原生对话框 |
 | 断网时版本检查静默且不阻塞启动 | 已完成 | `setTransferTimeout(3000)`，错误分支直接返回；默认 `RH_UPDATE_CHECK_URL` 为空时跳过 |
@@ -1655,7 +1656,7 @@ MinGW 运行时，再用仅含 `System32` 的 PATH 自检）、`packaging/make-d
 - CLI：`dedup --root DIR [--db] [--platform] [--media] [--backfill] [--min-size N]`，
   退出码 0（无重复）/1（有重复）/≥2（参数、根目录、库、IO、取消等硬失败）。
 - 导入前逐项处置：忽略（不复制、不入库）、共存（生成 `name (2).ext`，两份都在）、
-  覆盖（旧文件进库内回收库，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
+  覆盖（旧文件进回收库，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
 - 边界：识别只读，不删除任何文件；覆盖失败记 failed 并尽量保留旧文件；缺失文件只计入
   failed/missing，不中断流程。
 

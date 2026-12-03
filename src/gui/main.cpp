@@ -370,14 +370,14 @@ int main(int argc, char *argv[])
             openLibrary(picked, QString(), true, confirmNew);
         }
     };
-    /* 菜单「切换库目录…」：只有当前确实开着库才需要“确认新建”（那才是切换）；
+    /* 菜单「切换库目录」：只有当前确实开着库才需要“确认新建”（那才是切换）；
      * 没有库打开时（首启取消、或启动时拒绝新建）它就是建库入口，与首启向导
      * 同义，不再弹一次「新建 ROM 库？」。 */
     QObject::connect(&window, &MainWindow::openLibraryRequested, &window,
                      [&]() { chooseLibrary(store != nullptr); });
 
     /* 无库首启：先弹说明框，确认才进入目录选择；取消则停在空主窗口。
-     * （菜单项「切换库目录…」走 chooseLibrary，直接选目录，不重复说明。） */
+     * （菜单项「切换库目录」走 chooseLibrary，直接选目录，不重复说明。） */
     const auto promptFirstRun = [&]() {
         QMessageBox box(&window);
         box.setIcon(QMessageBox::Question);
@@ -387,12 +387,12 @@ int main(int argc, char *argv[])
             "No ROM library is open yet.\n\n"
             "Choose a library directory to get started — rom-hamster will create its database "
             "(romhamster.db) there and import your ROMs into it. You can create or switch "
-            "libraries anytime from 「管理游戏 ▸ 切换库目录…」."));
+            "libraries anytime from 「管理游戏 ▸ 切换库目录」."));
         box.setInformativeText(QCoreApplication::translate(
             "rom-hamster",
             "If you skip this step, the main window stays empty and ROMs cannot be imported."));
         QAbstractButton *chooseButton = box.addButton(
-            QCoreApplication::translate("rom-hamster", "Choose Library…"),
+            QCoreApplication::translate("rom-hamster", "Choose Library"),
             QMessageBox::AcceptRole);
         box.addButton(QCoreApplication::translate("rom-hamster", "Skip"),
                       QMessageBox::RejectRole);

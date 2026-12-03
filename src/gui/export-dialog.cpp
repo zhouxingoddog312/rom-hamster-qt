@@ -101,7 +101,7 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
         m_spec->setItemData(m_spec->count() - 1, path, Qt::ToolTipRole);
     }
     specRow->addWidget(m_spec, 1);
-    auto *browseSpec = new QPushButton(tr("Browse…"), this);
+    auto *browseSpec = new QPushButton(tr("Browse"), this);
     specRow->addWidget(browseSpec);
     form->addRow(tr("Front-end spec:"), specRow);
 
@@ -109,7 +109,7 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
     m_output = new QLineEdit(this);
     m_output->setPlaceholderText(tr("Choose an output directory…"));
     outRow->addWidget(m_output, 1);
-    auto *browseOutput = new QPushButton(tr("Browse…"), this);
+    auto *browseOutput = new QPushButton(tr("Browse"), this);
     outRow->addWidget(browseOutput);
     form->addRow(tr("Output directory:"), outRow);
 

@@ -136,7 +136,7 @@ void MainWindow::applyStoreState()
             m_libraryLabel->setText(tr("No library open"));
         if (m_statusLabel != nullptr)
             m_statusLabel->setText(
-                tr("No library open — use Manage Games ▸ Switch Library Directory… to choose a library folder."));
+                tr("No library open — use Manage Games ▸ Switch Library Directory to choose a library folder."));
         refreshPlatforms();
         return;
     }
@@ -173,16 +173,16 @@ void MainWindow::setLibraryActionsEnabled(bool enabled)
 
 void MainWindow::buildActions()
 {
-    m_openLibraryAction = new QAction(tr("Switch Library Directory…"), this);
+    m_openLibraryAction = new QAction(tr("Switch Library Directory"), this);
     m_openLibraryAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+O")));
     connect(m_openLibraryAction, &QAction::triggered, this,
             &MainWindow::openLibraryRequested);
 
-    m_importAction = new QAction(tr("Import Directory…"), this);
+    m_importAction = new QAction(tr("Import Directory"), this);
     m_importAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
     connect(m_importAction, &QAction::triggered, this, &MainWindow::chooseAndImport);
 
-    m_importFilesAction = new QAction(tr("Import Files…"), this);
+    m_importFilesAction = new QAction(tr("Import Files"), this);
     m_importFilesAction->setShortcut(
         QKeySequence(QStringLiteral("Ctrl+Shift+I")));
     connect(m_importFilesAction, &QAction::triggered, this,
@@ -201,18 +201,18 @@ void MainWindow::buildActions()
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_root));
     });
 
-    QAction *datSources = new QAction(tr("DAT Downloads…"), this);
+    QAction *datSources = new QAction(tr("DAT Downloads"), this);
     connect(datSources, &QAction::triggered, this, [this]() {
         DatDialog dialog(m_dbPath, this);
         dialog.exec();
     });
 
-    m_deleteAction = new QAction(tr("Delete Game…"), this);
+    m_deleteAction = new QAction(tr("Delete Game"), this);
     m_deleteAction->setShortcut(QKeySequence::Delete);
     connect(m_deleteAction, &QAction::triggered, this,
             &MainWindow::deleteCurrentGame);
 
-    m_trashAction = new QAction(tr("Recycle Bin…"), this);
+    m_trashAction = new QAction(tr("Recycle Bin"), this);
     connect(m_trashAction, &QAction::triggered, this, [this]() {
         TrashDialog dialog(m_store, m_root, this);
         dialog.exec();
@@ -221,7 +221,7 @@ void MainWindow::buildActions()
         updateStatus();
     });
 
-    QAction *findDuplicates = new QAction(tr("Find Duplicates…"), this);
+    QAction *findDuplicates = new QAction(tr("Find Duplicates"), this);
     connect(findDuplicates, &QAction::triggered, this, [this]() {
         DedupDialog dialog(m_dbPath, m_root, this);
         dialog.exec();
@@ -236,7 +236,7 @@ void MainWindow::buildActions()
     connect(m_detailAction, &QAction::triggered, this, &MainWindow::openCurrentDetail);
     addAction(m_detailAction);
 
-    QAction *about = new QAction(tr("About rom-hamster…"), this);
+    QAction *about = new QAction(tr("About rom-hamster"), this);
     connect(about, &QAction::triggered, this, [this]() {
         QMessageBox::about(
             this, tr("About rom-hamster"),
@@ -254,19 +254,19 @@ void MainWindow::buildActions()
                      QString::fromLatin1(RH_ISSUES_URL)));
     });
 
-    QAction *exportManifest = new QAction(tr("Export Front-end…"), this);
+    QAction *exportManifest = new QAction(tr("Export Front-end"), this);
     connect(exportManifest, &QAction::triggered, this, [this]() {
         ExportDialog dialog(m_dbPath, m_root, m_rules, this);
         dialog.exec();
     });
 
-    QAction *programSettings = new QAction(tr("Program Settings…"), this);
+    QAction *programSettings = new QAction(tr("Program Settings"), this);
     connect(programSettings, &QAction::triggered, this, [this]() {
         SettingsDialog dialog(m_dbPath, m_root, this);
         dialog.exec();
     });
 
-    QAction *platformRules = new QAction(tr("Platform Rules…"), this);
+    QAction *platformRules = new QAction(tr("Platform Rules"), this);
     connect(platformRules, &QAction::triggered, this, [this]() {
         ConfigEditorDialog dialog(ConfigKind::PlatformRules, guiPlatformsOverridePath(),
                                   guiDataFile(QStringLiteral("platforms.conf")),
@@ -274,7 +274,7 @@ void MainWindow::buildActions()
         dialog.exec();
     });
 
-    QAction *datSourceList = new QAction(tr("DAT Source List…"), this);
+    QAction *datSourceList = new QAction(tr("DAT Source List"), this);
     connect(datSourceList, &QAction::triggered, this, [this]() {
         ConfigEditorDialog dialog(ConfigKind::DatSources, guiDatSourcesOverridePath(),
                                   guiDataFile(QStringLiteral("dats/sources.conf")),
@@ -282,7 +282,7 @@ void MainWindow::buildActions()
         dialog.exec();
     });
 
-    QAction *frontendSpecs = new QAction(tr("Front-end Specs…"), this);
+    QAction *frontendSpecs = new QAction(tr("Front-end Specs"), this);
     connect(frontendSpecs, &QAction::triggered, this, [this]() {
         const QStringList specs = guiFrontendSpecFiles();
         if (specs.isEmpty()) {
@@ -454,7 +454,7 @@ void MainWindow::updateStatus()
         return;
     if (m_store == nullptr) {
         m_statusLabel->setText(
-            tr("No library open — use Manage Games ▸ Switch Library Directory… to choose a library folder."));
+            tr("No library open — use Manage Games ▸ Switch Library Directory to choose a library folder."));
         return;
     }
     m_statusLabel->setText(
@@ -493,7 +493,7 @@ void MainWindow::deleteCurrentGame()
     if (QMessageBox::question(
             this, tr("Delete Game"),
             tr("Move “%1” and its files to the library's recycle bin? "
-               "You can restore them later from Manage Games ▸ Recycle Bin….")
+               "You can restore them later from Manage Games ▸ Recycle Bin.")
                 .arg(name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
         != QMessageBox::Yes)
@@ -694,70 +694,6 @@ static QString choosePatchTarget(QWidget *parent, const GPtrArray *games,
 
     return dialog.exec() == QDialog::Accepted ? choices->currentData().toString()
                                               : QString();
-}
-
-/* 目标目录已有同名文件时，让用户选择统一处理方式。
- * 返回 -1 表示取消本次导入，否则返回 RhImportCollisionAction。 */
-static int askCollisionPolicy(QWidget *parent, int entryCount,
-                              const QString &detail)
-{
-    QDialog dialog(parent);
-    dialog.setWindowTitle(
-        QCoreApplication::translate("MainWindow", "Existing Files in Target Directories"));
-    dialog.resize(680, 420);
-
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *label = new QLabel(
-        QCoreApplication::translate(
-            "MainWindow",
-            "%1 target directories already contain files with the same names. "
-            "Choose how to handle every conflicting file:")
-            .arg(entryCount),
-        &dialog);
-    label->setWordWrap(true);
-    layout->addWidget(label);
-
-    auto *overwrite = new QRadioButton(
-        QCoreApplication::translate(
-            "MainWindow", "Overwrite (old files move to the library's recycle bin)"),
-        &dialog);
-    auto *coexist = new QRadioButton(
-        QCoreApplication::translate(
-            "MainWindow", "Keep both (new files get a \"(2)\" suffix)"),
-        &dialog);
-    auto *skip = new QRadioButton(
-        QCoreApplication::translate(
-            "MainWindow", "Skip these directories"),
-        &dialog);
-    skip->setChecked(true);
-    layout->addWidget(overwrite);
-    layout->addWidget(coexist);
-    layout->addWidget(skip);
-
-    auto *details = new QPlainTextEdit(&dialog);
-    details->setReadOnly(true);
-    details->setPlainText(detail);
-    layout->addWidget(details, 1);
-
-    auto *buttons = new QDialogButtonBox(&dialog);
-    buttons->addButton(
-        QCoreApplication::translate("MainWindow", "Continue Import"),
-        QDialogButtonBox::AcceptRole);
-    buttons->addButton(
-        QCoreApplication::translate("MainWindow", "Cancel Import"),
-        QDialogButtonBox::RejectRole);
-    layout->addWidget(buttons);
-
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() != QDialog::Accepted)
-        return -1;
-    if (overwrite->isChecked())
-        return RH_COLLISION_OVERWRITE;
-    if (coexist->isChecked())
-        return RH_COLLISION_COEXIST;
-    return RH_COLLISION_SKIP;
 }
 
 void MainWindow::startImport(const QStringList &directories)
@@ -994,55 +930,33 @@ void MainWindow::startImport(const QStringList &directories)
             duplicates.applyDecisions();
         }
 
-        /* 目标目录已有同名文件：按目录列出冲突，让用户统一选择覆盖/共存/跳过。 */
-        int collisionEntries = 0;
-        QString collisionText;
-        QString collisionPolicyText;
+        /* 目标目录已有同名文件：只统计未被查重处置的，稍后在确认框里一并选择
+         * 处理方式，不再单独弹一个对话框。 */
+        int collisionFiles = 0;
+        QStringList collisionPaths;
         for (RhImportPlan *plan : plans) {
             rh_import_plan_detect_collisions(plan, rootUtf8.constData());
             for (guint i = 0; i < plan->entries->len; i++) {
                 RhImportPlanEntry *entry =
                     static_cast<RhImportPlanEntry *>(
                         g_ptr_array_index(plan->entries, i));
-                if (entry->collisions == nullptr || entry->collisions->len == 0)
+                if (entry->collisions == nullptr)
                     continue;
-                collisionEntries++;
-                QStringList files;
-                for (guint c = 0; c < entry->collisions->len; c++)
-                    files.append(QString::fromUtf8(static_cast<const gchar *>(
-                        g_ptr_array_index(entry->collisions, c))));
-                collisionText += QStringLiteral("  %1 [%2]\n    %3\n    %4\n")
-                                     .arg(QString::fromUtf8(entry->name))
-                                     .arg(QString::fromUtf8(
-                                         entry->platform != nullptr ? entry->platform : "?"))
-                                     .arg(QString::fromUtf8(
-                                         entry->game_dir != nullptr ? entry->game_dir : "?"))
-                                     .arg(files.join(QStringLiteral(", ")));
-            }
-        }
-        if (collisionEntries > 0) {
-            const int picked = askCollisionPolicy(this, collisionEntries,
-                                                  collisionText);
-            if (picked < 0) {
-                rh_import_plans_free(plans);
-                m_importing = false;
-                return;
-            }
-            collisionPolicyText = picked == RH_COLLISION_OVERWRITE
-                ? tr("overwrite")
-                : picked == RH_COLLISION_COEXIST ? tr("keep both") : tr("skip");
-            for (RhImportPlan *plan : plans) {
-                for (guint i = 0; i < plan->entries->len; i++) {
-                    RhImportPlanEntry *entry =
-                        static_cast<RhImportPlanEntry *>(
-                            g_ptr_array_index(plan->entries, i));
-                    if (entry->collisions != nullptr
-                        && entry->collisions->len > 0)
-                        entry->collision_action =
-                            static_cast<RhImportCollisionAction>(picked);
+                for (guint c = 0; c < entry->collisions->len; c++) {
+                    const QString name = QString::fromUtf8(
+                        static_cast<const gchar *>(
+                            g_ptr_array_index(entry->collisions, c)));
+                    collisionFiles++;
+                    collisionPaths.append(
+                        QStringLiteral("%1/%2")
+                            .arg(QString::fromUtf8(
+                                     entry->game_dir != nullptr
+                                         ? entry->game_dir : ""),
+                                 name));
                 }
             }
         }
+        collisionPaths.removeDuplicates();
 
         /* 未指定平台或归属的条目执行时跳过，不计入确认数量。 */
         const int importable = entries - ambiguousEntries
@@ -1081,12 +995,11 @@ void MainWindow::startImport(const QStringList &directories)
                    ? QString()
                    : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")
                          + entriesText)
-            + (collisionEntries == 0
+            + (collisionPaths.isEmpty()
                    ? QString()
                    : QStringLiteral("\n\n")
-                         + tr("Existing files in target directories (%1):")
-                               .arg(collisionPolicyText)
-                         + QStringLiteral("\n") + collisionText);
+                         + tr("Existing files in target directories: %1")
+                               .arg(collisionFiles));
 
         if (importable == 0) {
             rh_import_plans_free(plans);
@@ -1103,7 +1016,7 @@ void MainWindow::startImport(const QStringList &directories)
                            ? QString()
                            : QStringLiteral("\n\n") + tr("Errors:") + QStringLiteral("\n")
                                  + errors.join('\n')),
-                false, this);
+                false, QStringList(), this);
             box.exec();
             return;
         }
@@ -1117,12 +1030,27 @@ void MainWindow::startImport(const QStringList &directories)
                 : detailText + QStringLiteral("\n\n")
                       + tr("%1 source directories failed to scan; see details.")
                             .arg(errors.size()),
-            true, this);
+            true, collisionPaths, this);
 
         if (confirm.exec() != QDialog::Accepted) {
             rh_import_plans_free(plans);
             m_importing = false;
             return;
+        }
+
+        const int collisionAction = confirm.collisionAction();
+        if (collisionAction >= 0) {
+            for (RhImportPlan *plan : plans) {
+                for (guint i = 0; i < plan->entries->len; i++) {
+                    RhImportPlanEntry *entry =
+                        static_cast<RhImportPlanEntry *>(
+                            g_ptr_array_index(plan->entries, i));
+                    if (entry->collisions != nullptr
+                        && entry->collisions->len > 0)
+                        entry->collision_action =
+                            static_cast<RhImportCollisionAction>(collisionAction);
+                }
+            }
         }
 
         gint64 jobId = 0;

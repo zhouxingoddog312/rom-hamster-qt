@@ -1,4 +1,4 @@
-# rom-hamster
+﻿# rom-hamster
 
 [![CI](https://github.com/zhouxingoddog312/rom-hamster-qt/actions/workflows/ci.yml/badge.svg)](https://github.com/zhouxingoddog312/rom-hamster-qt/actions/workflows/ci.yml)
 [![Release](https://github.com/zhouxingoddog312/rom-hamster-qt/actions/workflows/release.yml/badge.svg)](https://github.com/zhouxingoddog312/rom-hamster-qt/actions/workflows/release.yml)
@@ -16,12 +16,12 @@ Windows 11 / Linux 双端 ROM 库管理器：C11 核心 `libromham` + CLI + Qt 6
   补丁归入 `patcher/`、中断续做；`job_items` 单条事务 + 原子改名 + 失败回滚。
 - **库与检索**：SQLite 单文件（schema **v7**，14 表 + FTS5），13 维筛选 + 4 种排序，
   详情页 8 类媒体分页（图片走线程池解码与缩略图缓存，视频交外部播放器）。
-- **回收库**：删除游戏/文件进 `<库根>/.trash/` 并快照记录，可从「管理游戏 ▸ 回收库…」
+- **回收库**：删除游戏/文件进 `<库根>/.trash/` 并快照记录，可从「管理游戏 ▸ 回收库」
   还原（重名自动 `(2)`）、彻底删除或清空；CLI 对应 `trash list/restore/purge/clean`。
 - **DAT**：`dat import/list/sources/update` 与 GUI `DAT Sources…`；自建源清单、多镜像下载、
   `.part` + sha1 校验 + 续传/重试；命中后回填来源与标准名（可选改名）。
 - **去重**：整文件 sha1 + 去头 `canon_sha1`（NES 16 / SNES 512 字节头）；`dedup` 子命令出簇，
-  导入时逐项选择忽略 / 共存 / 覆盖；去重删除可选进库内回收库。
+  导入时逐项选择忽略 / 共存 / 覆盖；去重删除可选进回收库。
 - **导出**：ES-DE / ES / Pegasus 三份前端规格 + 模板引擎，文件名可选
   `original / dat / display`，golden file 逐字节比对。
 - **打包与 i18n**：三个 deb、CLI tarball、GUI AppImage、Windows zip（CLI/GUI）与

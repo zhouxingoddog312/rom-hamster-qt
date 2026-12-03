@@ -296,9 +296,9 @@ QWidget *DetailWindow::buildRomTab()
     };
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Import / Replace…"), page);
-    QPushButton *rename = new QPushButton(tr("Rename…"), page);
-    QPushButton *remove = new QPushButton(tr("Delete…"), page);
+    QPushButton *install = new QPushButton(tr("Import / Replace"), page);
+    QPushButton *rename = new QPushButton(tr("Rename"), page);
+    QPushButton *remove = new QPushButton(tr("Delete"), page);
     ops->addStretch(1);
     ops->addWidget(install);
     ops->addWidget(rename);
@@ -378,9 +378,9 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     open->setEnabled(false);
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Import / Replace…"), page);
-    QPushButton *rename = new QPushButton(tr("Rename…"), page);
-    QPushButton *remove = new QPushButton(tr("Delete…"), page);
+    QPushButton *install = new QPushButton(tr("Import / Replace"), page);
+    QPushButton *rename = new QPushButton(tr("Rename"), page);
+    QPushButton *remove = new QPushButton(tr("Delete"), page);
     ops->addWidget(open);
     ops->addStretch(1);
     ops->addWidget(install);
@@ -600,7 +600,7 @@ void DetailWindow::removeFile(const QString &kind, const QString &filename)
 {
     if (QMessageBox::question(
             this, tr("Delete File"),
-            tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin….")
+            tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin.")
                 .arg(filename),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
         != QMessageBox::Yes)
