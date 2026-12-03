@@ -98,7 +98,7 @@ static void test_plan_scan(void)
     g_assert_cmpuint(nested->roms->len, ==, 1);
     g_assert_cmpstr(g_ptr_array_index(nested->roms, 0), ==, "Nested Game.gb");
 
-    RhImportPlanEntry *zip_entry = find(plan, "collection.zip");
+    RhImportPlanEntry *zip_entry = find(plan, "collection");
     g_assert_nonnull(zip_entry);
     g_assert_null(zip_entry->platform);
     g_assert_true(zip_entry->ambiguous);
@@ -150,7 +150,7 @@ static void test_plan_scan_files(void)
     g_assert_cmpuint(plan->files_scanned, ==, 1);
 
     RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
-    g_assert_cmpstr(entry->name, ==, "b.gb");
+    g_assert_cmpstr(entry->name, ==, "b");
     g_assert_cmpstr(entry->platform, ==, "gb");
     g_assert_cmpuint(entry->roms->len, ==, 1);
     g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "b.gb");
@@ -1041,20 +1041,20 @@ static void test_scan_archive_branches(void)
     g_assert_cmpuint(plan->skipped_patch_archives, ==, 1);
     g_assert_cmpuint(plan->skipped_ambiguous_archives, ==, 1);
 
-    RhImportPlanEntry *single_entry = find_entry(plan, "single.zip");
+    RhImportPlanEntry *single_entry = find_entry(plan, "single");
     g_assert_nonnull(single_entry);
     g_assert_cmpstr(single_entry->platform, ==, "gb");
     g_assert_false(single_entry->is_arcade);
     g_assert_cmpstr(single_entry->rom_format, ==, "zip");
 
-    RhImportPlanEntry *arcade_entry = find_entry(plan, "sf2.zip");
+    RhImportPlanEntry *arcade_entry = find_entry(plan, "sf2");
     g_assert_nonnull(arcade_entry);
     g_assert_true(arcade_entry->is_arcade);
     g_assert_cmpstr(arcade_entry->rom_format, ==, "zip");
     /* 顶层 `.zip` 同时命中多个街机平台，不猜平台，执行阶段会跳过 */
     g_assert_null(arcade_entry->platform);
 
-    RhImportPlanEntry *ambiguous_entry = find_entry(plan, "ambiguous.zip");
+    RhImportPlanEntry *ambiguous_entry = find_entry(plan, "ambiguous");
     g_assert_nonnull(ambiguous_entry);
     g_assert_null(ambiguous_entry->platform);
     g_assert_true(ambiguous_entry->ambiguous);
@@ -1062,7 +1062,7 @@ static void test_scan_archive_branches(void)
     g_assert_cmpstr(ambiguous_entry->rom_format, ==, "zip");
 
     /* 混装包同样整包入库，平台留待预扫描交互指定 */
-    RhImportPlanEntry *mixed_entry = find_entry(plan, "mixed.zip");
+    RhImportPlanEntry *mixed_entry = find_entry(plan, "mixed");
     g_assert_nonnull(mixed_entry);
     g_assert_null(mixed_entry->platform);
     g_assert_true(mixed_entry->ambiguous);
@@ -1089,7 +1089,7 @@ static void test_scan_archive_branches(void)
     g_assert_cmpuint(stats.imported, ==, 1);
     g_assert_cmpuint(stats.skipped, ==, 4);
 
-    gchar *copied_single = g_build_filename(lib, "gb", "single.zip", "single.zip", NULL);
+    gchar *copied_single = g_build_filename(lib, "gb", "single", "single.zip", NULL);
     g_assert_true(g_file_test(copied_single, G_FILE_TEST_IS_REGULAR));
     g_free(copied_single);
 
@@ -1247,7 +1247,7 @@ static void test_assign_platform(void)
     g_assert_cmpint(err, ==, RH_OK);
     g_assert_cmpuint(plan->entries->len, ==, 1);
 
-    RhImportPlanEntry *entry = find_entry(plan, "game.bin");
+    RhImportPlanEntry *entry = find_entry(plan, "game");
     g_assert_nonnull(entry);
     g_assert_null(entry->platform);
     g_assert_null(entry->game_dir);
@@ -1259,18 +1259,18 @@ static void test_assign_platform(void)
     g_assert_false(rh_import_entry_assign_platform(entry, "megadrive", NULL));
     g_assert_null(entry->platform);
 
-    gchar *target = g_build_filename(lib, "megadrive", "game.bin", NULL);
+    gchar *target = g_build_filename(lib, "megadrive", "game", NULL);
     g_assert_cmpint(g_mkdir_with_parents(target, 0755), ==, 0);
     g_assert_true(rh_import_entry_assign_platform(entry, "megadrive", lib));
     g_assert_cmpstr(entry->platform, ==, "megadrive");
-    g_assert_cmpstr(entry->game_dir, ==, "megadrive/game.bin");
+    g_assert_cmpstr(entry->game_dir, ==, "megadrive/game");
     g_assert_false(entry->ambiguous);
     g_assert_true(entry->target_exists);
     g_free(target);
 
     g_assert_true(rh_import_entry_assign_platform(entry, "snes", lib));
     g_assert_cmpstr(entry->platform, ==, "snes");
-    g_assert_cmpstr(entry->game_dir, ==, "snes/game.bin");
+    g_assert_cmpstr(entry->game_dir, ==, "snes/game");
     g_assert_false(entry->target_exists);
 
     rh_import_plan_free(plan);

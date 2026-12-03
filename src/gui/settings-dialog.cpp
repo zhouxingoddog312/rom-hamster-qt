@@ -1,4 +1,5 @@
 #include "settings-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -60,6 +61,7 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root, QWidg
     note->setWordWrap(true);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
+    rh_ui::localizeStandardButtons(buttons);
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form);

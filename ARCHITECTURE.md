@@ -1294,7 +1294,7 @@ ROM_ROOT = /home/zhoux/roms
 | 设置菜单 | `Settings` 菜单：程序设置（库根目录、库文件、配置/数据目录）、平台规则、DAT 源清单、前端规格、打开配置目录。后三类可在内置编辑器里直接改并写回用户覆盖文件（`~/.config/rom-hamster`，Windows 为 `%APPDATA%\rom-hamster`），保存前做语法校验 |
 | 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（忽略/共存/覆盖 + 应用到全部） |
 | 图标与元数据 | 素材在 `resources/icons/`：`rom-hamster.svg` 为源文件，`rom-hamster-{16,32,48,256}.png` 由它导出并入库；GUI 用 `QIcon` 从 `.qrc` 的 `/icons` 前缀逐尺寸组装（SVG 不入 `.qrc`，不引 QtSvg）；构建从 `rom-hamster-256.png` 生成 `.ico`；Linux `.desktop`（`Exec=rom-hamster-gui`）+ AppStream metainfo（含截图与发布说明）+ man page |
-| 国际化 | CLI：gettext，msgid 用英文，提供 `zh_CN` `.po`；GUI：Qt Linguist，`.ts` 源文件 + `.qm` 编译进 `.qrc`。AppStream 描述必须英文。核心库不含任何用户可见字符串，两套 i18n 互不重叠 |
+| 国际化 | CLI：gettext，msgid 用英文，提供 `zh_CN` `.po`；GUI：Qt Linguist，`.ts` 源文件 + `.qm` 编译进 `.qrc`。AppStream 描述必须英文。核心库不含任何用户可见字符串，两套 i18n 互不重叠。Qt 自带标准按钮（Yes/No/Close/Save…）的文案依赖 qtbase 翻译文件，只在装了该文件时才本地化，因此标准按钮统一走 `src/gui/dialog-buttons.h` 显式赋译名（消息框由事件过滤器处理）；带详情区的导入确认框自绘，不用 `QMessageBox::setDetailedText` |
 | 首次运行 | CLI：没有 `init` 子命令；用 `--db PATH` 打开或新建库（缺省 `ROM_HAMSTER_DB` → `./romhamster.db`）。GUI：启动即 `QFileDialog::getExistingDirectory` 选目录，选完建 `<ROM_ROOT>/romhamster.db` 并进入主窗口，不插入欢迎页 |
 | 库版本防护 | 启动时检查 `PRAGMA user_version`：低于当前则迁移；高于当前则只读并提示"请升级 rom-hamster"，禁止写入（§3.4、§9.4） |
 | 版本检查 | 仅 GUI：启动后异步 GET `update_check_url` 的 JSON（`{"version":"x.y.z","url":"..."}`），3 秒超时；失败/断网静默，不影响启动；远程版本更高时用非模态提示打开下载页，**不下载、不安装**；结果按 `update_check_interval_hours` 缓存。CLI 不检查 |

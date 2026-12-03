@@ -44,6 +44,7 @@
 #include "dat-dialog.h"
 #include "dedup-dialog.h"
 #include "export-dialog.h"
+#include "import-confirm-dialog.h"
 #include "import-dups-dialog.h"
 #include "import-job.h"
 #include "model-games.h"
@@ -1091,38 +1092,34 @@ void MainWindow::startImport(const QStringList &directories)
             rh_import_plans_free(plans);
             m_importing = false;
 
-            QMessageBox box(this);
-            box.setIcon(QMessageBox::Information);
-            box.setWindowTitle(tr("Import"));
-            box.setText(entries == 0
-                ? tr("No entries can be imported.")
-                : tr("All %1 entries fail the import requirements and will be skipped during execution.")
-                      .arg(entries));
-            box.setDetailedText(detailText +
-                                (errors.isEmpty()
-                                     ? QString()
-                                     : tr("\n\nErrors:\n") + errors.join('\n')));
+            ImportConfirmDialog box(
+                tr("Import"),
+                entries == 0
+                    ? tr("No entries can be imported.")
+                    : tr("All %1 entries fail the import requirements and will be skipped during execution.")
+                          .arg(entries),
+                detailText
+                    + (errors.isEmpty()
+                           ? QString()
+                           : QStringLiteral("\n\n") + tr("Errors:") + QStringLiteral("\n")
+                                 + errors.join('\n')),
+                false, this);
             box.exec();
             return;
         }
 
-        QMessageBox confirm(this);
-        confirm.setIcon(QMessageBox::Question);
-        confirm.setWindowTitle(tr("Confirm Import"));
-        confirm.setText(tr("%1 import entries will be processed (new games %2, patch-only archives %3). Continue?")
-                            .arg(importable).arg(newGames).arg(assignedPatchArchives));
-        QCheckBox *datNames = new QCheckBox(
-            tr("Use DAT standard file names when matched (recommended)"), &confirm);
-        datNames->setChecked(true);
-        confirm.setCheckBox(datNames);
-        confirm.setDetailedText(detailText);
-        confirm.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
-        confirm.setDefaultButton(QMessageBox::Yes);
-        if (!errors.isEmpty())
-            confirm.setInformativeText(
-                tr("%1 source directories failed to scan; see details.").arg(errors.size()));
+        ImportConfirmDialog confirm(
+            tr("Confirm Import"),
+            tr("%1 import entries will be processed (new games %2, patch-only archives %3). Continue?")
+                .arg(importable).arg(newGames).arg(assignedPatchArchives),
+            errors.isEmpty()
+                ? detailText
+                : detailText + QStringLiteral("\n\n")
+                      + tr("%1 source directories failed to scan; see details.")
+                            .arg(errors.size()),
+            true, this);
 
-        if (confirm.exec() != QMessageBox::Yes) {
+        if (confirm.exec() != QDialog::Accepted) {
             rh_import_plans_free(plans);
             m_importing = false;
             return;
@@ -1136,7 +1133,8 @@ void MainWindow::startImport(const QStringList &directories)
         ImportExecThread *exec = new ImportExecThread(
             m_rules, m_dbPath, m_root, sources, plans,
             jobId, true, true,
-            datNames->isChecked() ? RH_IMPORT_NAMES_DAT : RH_IMPORT_NAMES_ORIGINAL,
+            confirm.datNamesChecked() ? RH_IMPORT_NAMES_DAT
+                                      : RH_IMPORT_NAMES_ORIGINAL,
             this);
 
         QProgressDialog *progress = new QProgressDialog(

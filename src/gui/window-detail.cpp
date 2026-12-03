@@ -505,14 +505,23 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
     if (replace && QFileInfo::exists(target)) {
         if (QMessageBox::question(
                 this, tr("Replace File"),
-                tr("The existing file will be moved to the Recycle Bin / Trash:\n%1")
+                tr("The existing file will be moved to the library's recycle bin:\n%1")
                     .arg(target),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             != QMessageBox::Yes)
             return;
-        if (!QFile::moveToTrash(target)) {
-            QMessageBox::warning(this, tr("Replace Failed"),
-                                 tr("Unable to move the old file to the Recycle Bin / Trash."));
+        const QByteArray root = m_root.toUtf8();
+        const QByteArray dirPath = m_dirPath.toUtf8();
+        const QByteArray name = filename.toUtf8();
+        const QByteArray kindUtf8 = kind.toUtf8();
+        const RhErr trashErr = rh_trash_discard_file(
+            m_store, root.constData(), dirPath.constData(), name.constData(),
+            kind.isEmpty() ? nullptr : kindUtf8.constData());
+        if (trashErr != RH_OK) {
+            QMessageBox::warning(
+                this, tr("Replace Failed"),
+                tr("Unable to move the old file to the library's recycle bin: %1")
+                    .arg(QString::fromUtf8(rh_err_str(trashErr))));
             return;
         }
     }

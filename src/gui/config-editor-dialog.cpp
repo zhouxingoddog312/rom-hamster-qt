@@ -1,4 +1,5 @@
 #include "config-editor-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QDialogButtonBox>
 #include <QDir>
@@ -117,6 +118,7 @@ ConfigEditorDialog::ConfigEditorDialog(ConfigKind kind, const QString &targetPat
     saveButton->setDefault(true);
     buttons->addButton(tr("Restore Template"), QDialogButtonBox::ResetRole);
     buttons->addButton(QDialogButtonBox::Cancel);
+    rh_ui::localizeStandardButtons(buttons);
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(pathLabel);

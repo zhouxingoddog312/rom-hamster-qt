@@ -1,4 +1,5 @@
 #include "ui-qt.h"
+#include "dialog-buttons.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -149,6 +150,7 @@ void on_text_view(void *ud, const char *title, const char *text)
 
     QDialogButtonBox *buttons =
         new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    rh_ui::localizeStandardButtons(buttons);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
 

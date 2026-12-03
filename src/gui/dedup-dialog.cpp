@@ -1,4 +1,5 @@
 #include "dedup-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -128,6 +129,7 @@ DedupDialog::DedupDialog(const QString &dbPath, const QString &root,
     bottom->addWidget(m_delete);
     bottom->addStretch(1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    rh_ui::localizeStandardButtons(buttons);
     bottom->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -315,7 +317,7 @@ void DedupDialog::deleteSelected()
     confirm.setWindowTitle(tr("Delete Selected Files"));
     auto *layout = new QVBoxLayout(&confirm);
     layout->addWidget(new QLabel(
-        tr("The following %1 file(s) will be moved to the Recycle Bin / Trash "
+        tr("The following %1 file(s) will be moved to the library's recycle bin "
            "and removed from the library:").arg(paths.size()), &confirm));
     auto *pathLabel = new QLabel(preview, &confirm);
     pathLabel->setWordWrap(true);
@@ -325,13 +327,14 @@ void DedupDialog::deleteSelected()
         tr("I understand these files will be removed from the library and disk."),
         &confirm);
     auto *permanentCheck = new QCheckBox(
-        tr("Delete permanently instead of moving to Trash (cannot be undone)"),
+        tr("Delete permanently instead of moving to the library's recycle bin (cannot be undone)"),
         &confirm);
     layout->addWidget(confirmCheck);
     layout->addWidget(permanentCheck);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &confirm);
+    rh_ui::localizeStandardButtons(buttons);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Delete"));
     buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
     connect(confirmCheck, &QCheckBox::toggled,

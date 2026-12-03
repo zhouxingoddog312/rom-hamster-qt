@@ -1,4 +1,5 @@
 #include "import-dups-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -111,6 +112,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    rh_ui::localizeStandardButtons(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 

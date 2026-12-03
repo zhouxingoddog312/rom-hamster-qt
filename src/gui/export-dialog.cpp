@@ -1,4 +1,5 @@
 #include "export-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -129,6 +130,7 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
     form->addRow(tr("ROM file names:"), m_names);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    rh_ui::localizeStandardButtons(buttons);
     m_export = buttons->addButton(tr("Export"), QDialogButtonBox::ActionRole);
     m_export->setDefault(true);
 

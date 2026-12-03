@@ -347,7 +347,11 @@ static void add_single_entry(RhImportPlan *plan, const RhPlatformRules *rules,
                              const gchar *rom_format,
                              const gchar *fallback_platform)
 {
-    RhImportPlanEntry *entry = entry_new("", NULL, item->display);
+    /* 单文件条目用去掉扩展名的主名作游戏名，避免生成 "xxx.zip/" 这样的目录 */
+    gchar *stem = rh_str_stem(item->display);
+    RhImportPlanEntry *entry = entry_new("", NULL,
+                                         stem != NULL ? stem : item->display);
+    g_free(stem);
     g_ptr_array_add(entry->roms, g_strdup(item->display));
     g_ptr_array_add(entry->roms_raw, g_bytes_ref(item->raw));
     entry->ambiguous = ambiguous;

@@ -1,4 +1,5 @@
 #include "trash-dialog.h"
+#include "dialog-buttons.h"
 
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -90,6 +91,7 @@ TrashDialog::TrashDialog(RhStore *store, const QString &root, QWidget *parent)
     m_purge = buttons->addButton(tr("Delete Permanently"), QDialogButtonBox::DestructiveRole);
     m_clear = buttons->addButton(tr("Empty Recycle Bin"), QDialogButtonBox::DestructiveRole);
     buttons->addButton(QDialogButtonBox::Close);
+    rh_ui::localizeStandardButtons(buttons);
     layout->addWidget(buttons);
 
     connect(m_restore, &QPushButton::clicked, this, &TrashDialog::restoreSelected);

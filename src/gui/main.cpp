@@ -25,6 +25,7 @@
 
 #include "config-paths.h"
 #include "core-bridge.h"
+#include "dialog-buttons.h"
 #include "rh-version.h"
 #include "version-check.h"
 #include "window-main.h"
@@ -149,6 +150,7 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("goddog312"));
     QApplication::setWindowIcon(applicationIcon());
     installTranslator(app);
+    rh_ui::installMessageBoxButtonLocalizer(&app);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
