@@ -86,17 +86,21 @@ static void test_plan_scan(void)
     g_assert_cmpstr(media->kind, ==, "covers");
     g_assert_cmpstr(media->filename, ==, "covers/Tetris.png");
 
-    RhImportPlanEntry *snes_entry = find(plan, "snes");
+    /* snes/ 里没有补丁与媒体，按“一个文件一条游戏”处理，条目名取文件主名 */
+    RhImportPlanEntry *snes_entry = find(plan, "Super Metroid");
     g_assert_nonnull(snes_entry);
     g_assert_cmpstr(snes_entry->platform, ==, "snes");
     g_assert_cmpuint(snes_entry->roms->len, ==, 1);
+    g_assert_cmpstr(g_ptr_array_index(snes_entry->roms, 0), ==,
+                    "snes/Super Metroid.sfc");
 
     RhImportPlanEntry *nested = find(plan, "Nested Game");
     g_assert_nonnull(nested);
     g_assert_cmpstr(nested->platform, ==, "gb");
     g_assert_cmpstr(nested->game_dir, ==, "gb/Nested Game");
     g_assert_cmpuint(nested->roms->len, ==, 1);
-    g_assert_cmpstr(g_ptr_array_index(nested->roms, 0), ==, "Nested Game.gb");
+    g_assert_cmpstr(g_ptr_array_index(nested->roms, 0), ==,
+                    "gb/Nested Game/Nested Game.gb");
 
     RhImportPlanEntry *zip_entry = find(plan, "collection");
     g_assert_nonnull(zip_entry);
@@ -167,6 +171,57 @@ static void test_plan_scan_files(void)
     g_free(root);
 }
 
+/* 隐藏文件/目录（'.' 开头，含 .trash）在目录扫描时一律跳过。 */
+static void test_plan_skips_hidden(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *root = g_dir_make_tmp("romham-hidden-XXXXXX", NULL);
+
+    touch(root, ".DS_Store");
+    touch(root, ".hidden.gb");
+    touch(root, "gb/.trash/Tetris.gb");
+    touch(root, "gb/Tetris.gb");
+    touch(root, "gb/covers/.cache.png");
+    touch(root, "gb/covers/Tetris.png");
+
+    RhErr err = RH_ERR_INVALID;
+    RhImportPlan *plan = rh_import_plan_scan(rules, root, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+    g_assert_cmpuint(plan->files_scanned, ==, 2);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpstr(entry->name, ==, "gb");
+    g_assert_cmpuint(entry->roms->len, ==, 1);
+    g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "Tetris.gb");
+    g_assert_cmpuint(entry->media->len, ==, 1);
+    RhImportMediaFile *media = g_ptr_array_index(entry->media, 0);
+    g_assert_cmpstr(media->filename, ==, "covers/Tetris.png");
+
+    rh_import_plan_free(plan);
+    rh_platform_rules_free(rules);
+
+    const gchar *files[] = {
+        ".DS_Store", ".hidden.gb", "gb/.trash/Tetris.gb", "gb/Tetris.gb",
+        "gb/covers/.cache.png", "gb/covers/Tetris.png",
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(files); i++) {
+        gchar *path = g_build_filename(root, files[i], NULL);
+        g_remove(path);
+        g_free(path);
+    }
+    const gchar *dirs[] = {
+        "gb/.trash", "gb/covers", "gb",
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(dirs); i++) {
+        gchar *path = g_build_filename(root, dirs[i], NULL);
+        g_rmdir(path);
+        g_free(path);
+    }
+    g_rmdir(root);
+    g_free(root);
+}
+
 static void test_plan_errors(void)
 {
     RhPlatformRules *rules = load();
@@ -213,20 +268,22 @@ static void test_gbk_filename(void)
     g_assert_cmpuint(plan->guessed_names, ==, 1);
     g_assert_cmpuint(plan->escaped_names, ==, 0);
 
-    RhImportPlanEntry *entry = find(plan, "gb");
+    RhImportPlanEntry *entry = find(plan, "游戏");
     g_assert_nonnull(entry);
     g_assert_cmpuint(entry->roms->len, ==, 1);
-    g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "游戏.gb");
+    g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "gb/游戏.gb");
 
     GBytes *raw = g_ptr_array_index(entry->roms_raw, 0);
     gsize len = 0;
     const gchar *data = g_bytes_get_data(raw, &len);
-    g_assert_cmpuint(len, ==, sizeof gbk_name - 1);
-    g_assert_cmpint(memcmp(data, gbk_name, len), ==, 0);
+    /* 路径里多了 "gb/" 前缀，原始字节同样带前缀，才能真正定位 */
+    g_assert_cmpuint(len, ==, sizeof gbk_name - 1 + 3);
+    g_assert_cmpint(memcmp(data, "gb/", 3), ==, 0);
+    g_assert_cmpint(memcmp(data + 3, gbk_name, sizeof gbk_name - 1), ==, 0);
 
     /* 用原始字节拼出来的路径必须真的能定位到文件 */
     gchar *raw_copy = g_strndup(data, len);
-    gchar *located = g_build_filename(gb, raw_copy, NULL);
+    gchar *located = g_build_filename(root, raw_copy, NULL);
     g_assert_true(g_file_test(located, G_FILE_TEST_IS_REGULAR));
     g_free(located);
     g_free(raw_copy);
@@ -259,19 +316,20 @@ static void test_invalid_filename(void)
     g_assert_cmpint(err, ==, RH_OK);
     g_assert_cmpuint(plan->escaped_names, ==, 1);
 
-    RhImportPlanEntry *entry = find(plan, "gb");
+    RhImportPlanEntry *entry = find(plan, "%FF%FE");
     g_assert_nonnull(entry);
     g_assert_cmpuint(entry->roms->len, ==, 1);
-    g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "%FF%FE.gb");
+    g_assert_cmpstr(g_ptr_array_index(entry->roms, 0), ==, "gb/%FF%FE.gb");
 
     GBytes *raw = g_ptr_array_index(entry->roms_raw, 0);
     gsize len = 0;
     const gchar *data = g_bytes_get_data(raw, &len);
-    g_assert_cmpuint(len, ==, sizeof bad_name - 1);
-    g_assert_cmpint(memcmp(data, bad_name, len), ==, 0);
+    g_assert_cmpuint(len, ==, sizeof bad_name - 1 + 3);
+    g_assert_cmpint(memcmp(data, "gb/", 3), ==, 0);
+    g_assert_cmpint(memcmp(data + 3, bad_name, sizeof bad_name - 1), ==, 0);
 
     gchar *raw_copy = g_strndup(data, len);
-    gchar *located = g_build_filename(gb, raw_copy, NULL);
+    gchar *located = g_build_filename(root, raw_copy, NULL);
     g_assert_true(g_file_test(located, G_FILE_TEST_IS_REGULAR));
     g_free(located);
     g_free(raw_copy);
@@ -594,10 +652,10 @@ static void test_execute_dat_names(void)
     g_assert_cmpuint(stats.renamed, ==, 1);
 
     /* 来源名 Tetris.gb 被替换为 DAT 标准名 Tetris (World).gb。 */
-    gchar *renamed = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *renamed = g_build_filename(lib, "gb", "Tetris", "Tetris (World).gb", NULL);
     g_assert_true(g_file_test(renamed, G_FILE_TEST_IS_REGULAR));
     g_free(renamed);
-    gchar *original = g_build_filename(lib, "gb", "gb", "Tetris.gb", NULL);
+    gchar *original = g_build_filename(lib, "gb", "Tetris", "Tetris.gb", NULL);
     g_assert_false(g_file_test(original, G_FILE_TEST_EXISTS));
     g_free(original);
 
@@ -682,7 +740,7 @@ static void test_collision_coexist(void)
     gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
     gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
     write_file(src, "gb/Tetris (World).gb", "new");
-    write_file(lib, "gb/gb/Tetris (World).gb", "old");
+    write_file(lib, "gb/Tetris (World)/Tetris (World).gb", "old");
 
     RhStore *store = open_store_at(lib);
     RhErr err = RH_OK;
@@ -703,15 +761,16 @@ static void test_collision_coexist(void)
                     ==, RH_OK);
     g_assert_cmpuint(stats.imported, ==, 1);
 
-    gchar *old_path = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *old_path =
+        g_build_filename(lib, "gb", "Tetris (World)", "Tetris (World).gb", NULL);
     gchar *old = NULL;
     g_assert_true(g_file_get_contents(old_path, &old, NULL, NULL));
     g_assert_cmpstr(old, ==, "old");
     g_free(old);
     g_free(old_path);
 
-    gchar *new_path =
-        g_build_filename(lib, "gb", "gb", "Tetris (World) (2).gb", NULL);
+    gchar *new_path = g_build_filename(lib, "gb", "Tetris (World)",
+                                       "Tetris (World) (2).gb", NULL);
     gchar *content = NULL;
     g_assert_true(g_file_get_contents(new_path, &content, NULL, NULL));
     g_assert_cmpstr(content, ==, "new");
@@ -744,7 +803,7 @@ static void test_collision_overwrite(void)
     gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
     gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
     write_file(src, "gb/Tetris (World).gb", "new");
-    write_file(lib, "gb/gb/Tetris (World).gb", "old");
+    write_file(lib, "gb/Tetris (World)/Tetris (World).gb", "old");
 
     RhStore *store = open_store_at(lib);
     RhErr err = RH_OK;
@@ -763,7 +822,8 @@ static void test_collision_overwrite(void)
                     ==, RH_OK);
     g_assert_cmpuint(stats.imported, ==, 1);
 
-    gchar *target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *target = g_build_filename(lib, "gb", "Tetris (World)",
+                                     "Tetris (World).gb", NULL);
     gchar *content = NULL;
     g_assert_true(g_file_get_contents(target, &content, NULL, NULL));
     g_assert_cmpstr(content, ==, "new");
@@ -797,22 +857,31 @@ static void test_platform_dir_mismatch(void)
     RhErr err = RH_ERR_INVALID;
     RhImportPlan *plan = rh_import_plan_scan(rules, root, &err);
     g_assert_cmpint(err, ==, RH_OK);
-    g_assert_cmpuint(plan->entries->len, ==, 1);
+    /* 平台名目录当容器：每个文件各成一条，混入的 .nes 转待指定 */
+    g_assert_cmpuint(plan->entries->len, ==, 2);
 
-    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
-    g_assert_null(entry->platform);
-    g_assert_true(entry->ambiguous);
-    g_assert_cmpuint(entry->roms->len, ==, 2);
+    for (guint i = 0; i < plan->entries->len; i++) {
+        RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, i);
+        const gchar *rom = g_ptr_array_index(entry->roms, 0);
+        if (g_str_has_suffix(rom, ".gb")) {
+            g_assert_cmpstr(entry->platform, ==, "gb");
+            g_assert_false(entry->ambiguous);
+        } else {
+            g_assert_null(entry->platform);
+            g_assert_true(entry->ambiguous);
+        }
+    }
 
     rh_import_plan_free(plan);
 
-    /* 同一目录内文件都与目录平台相容时，仍按目录名判定。 */
+    /* 只剩一个游戏文件时不再当容器，整目录按目录名判定。 */
     gchar *stray = g_build_filename(root, "gb", "Stray.nes", NULL);
     g_remove(stray);
     g_free(stray);
     plan = rh_import_plan_scan(rules, root, &err);
     g_assert_cmpint(err, ==, RH_OK);
-    entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
     g_assert_cmpstr(entry->platform, ==, "gb");
     g_assert_false(entry->ambiguous);
 
@@ -982,7 +1051,8 @@ static void test_dup_reimport_overwrite(void)
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_overwritten, ==, 1);
 
-    gchar *target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *target = g_build_filename(lib, "gb", "Tetris (World)",
+                                     "Tetris (World).gb", NULL);
     gchar *content = NULL;
     g_assert_true(g_file_get_contents(target, &content, NULL, NULL));
     g_assert_cmpstr(content, ==, "old");
@@ -1020,11 +1090,75 @@ static void test_dup_reimport_coexist(void)
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_coexisted, ==, 1);
 
-    gchar *coexist =
-        g_build_filename(lib, "gb", "gb", "Tetris (World) (2).gb", NULL);
+    gchar *coexist = g_build_filename(lib, "gb", "Tetris (World)",
+                                      "Tetris (World) (2).gb", NULL);
     g_assert_true(g_file_test(coexist, G_FILE_TEST_EXISTS));
     g_free(coexist);
 
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+/* 多碟游戏重复导入并选共存：m3u 已存在不能被当成冲突整条跳过。 */
+static void test_reimport_multidisc_coexist(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "psp/jie (Disc 1).cso", "disc-one");
+    write_file(src, "psp/jie (Disc 2).cso", "disc-two");
+
+    RhStore *store = open_store_at(lib);
+    RhErr first_err = RH_OK;
+    RhImportPlan *first_plan = rh_import_plan_scan(rules, src, &first_err);
+    g_assert_cmpint(first_err, ==, RH_OK);
+    g_assert_cmpuint(first_plan->entries->len, ==, 1);
+    RhImportExecOptions first_options = {0};
+    first_options.root = lib;
+    first_options.source_dir = src;
+    first_options.generate_m3u = TRUE;
+    RhImportExecStats first_stats;
+    g_assert_cmpint(rh_import_execute(store, rules, first_plan, &first_options,
+                                      &first_stats), ==, RH_OK);
+    g_assert_cmpuint(first_stats.imported, ==, 1);
+    rh_import_plan_free(first_plan);
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpuint(entry->roms->len, ==, 2);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules, &err),
+                    ==, RH_OK);
+    g_assert_cmpuint(entry->dups->len, ==, 2);
+    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_COEXIST));
+    g_assert_true(rh_import_dup_set_action(entry, 1, RH_DUP_COEXIST));
+
+    rh_import_plan_detect_collisions(plan, lib);
+    entry->collision_action = RH_COLLISION_SKIP;
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    options.generate_m3u = TRUE;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    g_assert_cmpuint(stats.dup_coexisted, ==, 2);
+
+    gchar *m3u = g_build_filename(lib, "psp", "jie", "jie.m3u", NULL);
+    g_assert_true(g_file_test(m3u, G_FILE_TEST_EXISTS));
+    g_free(m3u);
+
+    rh_import_plan_free(plan);
     store_close(store);
     rh_platform_rules_free(rules);
     remove_tree(src);
@@ -1061,7 +1195,8 @@ static void test_execute_rollback(void)
     g_assert_cmpuint(stats.imported, ==, 0);
 
     /* 游戏行已回滚；占位文件保持原样。 */
-    gchar *target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *target = g_build_filename(lib, "gb", "Tetris",
+                                     "Tetris.gb", NULL);
     g_assert_false(g_file_test(target, G_FILE_TEST_EXISTS));
     g_free(target);
     gchar *gb_path = g_build_filename(lib, "gb", NULL);
@@ -1130,7 +1265,8 @@ static void test_execute_cancel(void)
     g_assert_cmpuint(games->len, ==, 1);
     g_ptr_array_unref(games);
 
-    gchar *gb_target = g_build_filename(lib, "gb", "gb", "Tetris (World).gb", NULL);
+    gchar *gb_target = g_build_filename(lib, "gb", "Tetris (World)",
+                                        "Tetris (World).gb", NULL);
     gchar *snes_target = g_build_filename(lib, "snes", "snes", "Super Metroid.sfc", NULL);
     int present = (g_file_test(gb_target, G_FILE_TEST_EXISTS) ? 1 : 0)
                 + (g_file_test(snes_target, G_FILE_TEST_EXISTS) ? 1 : 0);
@@ -1600,6 +1736,7 @@ int main(int argc, char **argv)
     rh_test_init(&argc, &argv);
     g_test_add_func("/import/plan-scan", test_plan_scan);
     g_test_add_func("/import/plan-scan-files", test_plan_scan_files);
+    g_test_add_func("/import/plan-skips-hidden", test_plan_skips_hidden);
     g_test_add_func("/import/plan-errors", test_plan_errors);
     g_test_add_func("/import/plan-dir-platform-mismatch", test_platform_dir_mismatch);
     g_test_add_func("/import/plan-source-dir-hint", test_plan_source_dir_hint);
@@ -1616,6 +1753,7 @@ int main(int argc, char **argv)
     g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
     g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
     g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);
+    g_test_add_func("/import/multidisc-reimport-coexist", test_reimport_multidisc_coexist);
     g_test_add_func("/import/execute-rollback", test_execute_rollback);
     g_test_add_func("/import/execute-cancel", test_execute_cancel);
     g_test_add_func("/import/execute-multidisc", test_execute_multidisc);

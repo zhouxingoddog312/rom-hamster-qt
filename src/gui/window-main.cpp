@@ -897,15 +897,24 @@ void MainWindow::startImport(const QStringList &directories)
                         }
 
                         bool ok = false;
-                        /* 单文件条目显示带后缀的文件名；多碟/多文件条目显示
-                         * 组名与文件数，避免只露出其中一个碟的文件名。 */
-                        const QString dialogName =
-                            entry->roms->len == 1
-                                ? QString::fromUtf8(static_cast<const gchar *>(
-                                      g_ptr_array_index(entry->roms, 0)))
-                                : tr("%1 (%2 files)")
-                                      .arg(QString::fromUtf8(entry->name))
-                                      .arg(static_cast<int>(entry->roms->len));
+                        /* 单文件条目显示带后缀的文件名；多碟/多文件条目先给组名，
+                         * 换行缩进列出各文件（含后缀），便于判断平台。 */
+                        QString dialogName;
+                        if (entry->roms->len == 1) {
+                            dialogName = QString::fromUtf8(static_cast<const gchar *>(
+                                g_ptr_array_index(entry->roms, 0)));
+                        } else {
+                            dialogName = QString::fromUtf8(entry->name);
+                            const guint shown = MIN(entry->roms->len, 8u);
+                            for (guint r = 0; r < shown; r++) {
+                                dialogName += QStringLiteral("\n    ");
+                                dialogName += QString::fromUtf8(
+                                    static_cast<const gchar *>(
+                                        g_ptr_array_index(entry->roms, r)));
+                            }
+                            if (entry->roms->len > shown)
+                                dialogName += QStringLiteral("\n    …");
+                        }
                         const QString picked = QInputDialog::getItem(
                             this, tr("Select Platform"),
                             tr("Entry: %1\nSource directory: %2\n"
@@ -941,18 +950,29 @@ void MainWindow::startImport(const QStringList &directories)
                 const QString entryName = QString::fromUtf8(
                     entry->name != nullptr ? entry->name : "(null)");
                 /* 单 ROM 条目显示带后缀的原文件名；多碟显示组名与文件数。 */
-                const QString entryLabel =
-                    entry->roms->len == 1
-                        ? QString::fromUtf8(static_cast<const gchar *>(
-                              g_ptr_array_index(entry->roms, 0)))
-                        : tr("%1 (%2 files)")
-                              .arg(entryName)
-                              .arg(static_cast<int>(entry->roms->len));
                 const QString entryPlat = entry->platform != nullptr
                     ? QString::fromUtf8(entry->platform)
                     : tr("unspecified");
-                entriesText += QStringLiteral("  %1  [%2]\n")
-                                   .arg(entryLabel, entryPlat);
+                if (entry->roms->len == 1) {
+                    entriesText += QStringLiteral("  %1  [%2]\n")
+                                       .arg(QString::fromUtf8(
+                                                static_cast<const gchar *>(
+                                                    g_ptr_array_index(entry->roms, 0))),
+                                            entryPlat);
+                } else {
+                    /* 多文件条目：先给组名，换行缩进列出每个文件（含后缀） */
+                    entriesText += QStringLiteral("  %1  [%2]\n")
+                                       .arg(entryName, entryPlat);
+                    const guint shown = MIN(entry->roms->len, 8u);
+                    for (guint r = 0; r < shown; r++) {
+                        entriesText += QStringLiteral("      %1\n")
+                                           .arg(QString::fromUtf8(
+                                               static_cast<const gchar *>(
+                                                   g_ptr_array_index(entry->roms, r))));
+                    }
+                    if (entry->roms->len > shown)
+                        entriesText += QStringLiteral("      …\n");
+                }
             }
         }
         if (patchTargets != nullptr)
