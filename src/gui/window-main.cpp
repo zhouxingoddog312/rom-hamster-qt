@@ -1376,10 +1376,22 @@ void MainWindow::startImport(const QStringList &directories)
             }
         }
 
+        /* 附件内容重复：执行时整条跳过，不计入待导入数量。 */
+        int attachDuplicates = 0;
+        for (RhImportPlan *plan : plans) {
+            for (guint i = 0; i < plan->entries->len; i++) {
+                RhImportPlanEntry *entry =
+                    static_cast<RhImportPlanEntry *>(
+                        g_ptr_array_index(plan->entries, i));
+                if (entry->attach_duplicate)
+                    attachDuplicates++;
+            }
+        }
+
         /* 未指定平台或归属的条目执行时跳过，不计入确认数量。 */
         const int importable = entries - ambiguousEntries
                              - static_cast<int>(unassignedPatchArchives)
-                             - dupIgnoredEntries;
+                             - dupIgnoredEntries - attachDuplicates;
         const int assignedPatchArchives = static_cast<int>(patchArchives)
                                         - static_cast<int>(unassignedPatchArchives);
         const int newGames = importable - assignedPatchArchives;
@@ -1394,7 +1406,8 @@ void MainWindow::startImport(const QStringList &directories)
                " (including unspecified %10, skipped during execution)\n"
                "Undetermined platform (skipped during execution): %11\n"
                "Encoding-guessed names: %13, escaped names: %14\n"
-               "Skipped as duplicates: %18")
+               "Skipped as duplicates: %18\n"
+               "Duplicate attachments ignored: %22")
                 .arg(filesScanned)
                 .arg(importable)
                 .arg(mediaCount)
@@ -1414,6 +1427,7 @@ void MainWindow::startImport(const QStringList &directories)
                 .arg(emptyRomGames)
                 .arg(attachmentFiles)
                 .arg(pendingAttachments)
+                .arg(attachDuplicates)
             + (entriesText.isEmpty()
                    ? QString()
                    : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")

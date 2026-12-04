@@ -81,6 +81,7 @@ typedef struct {
     RhAttachKind attach_kind;     /* 判定为附属物后的类型 */
     gchar     *attach_media_kind; /* attach_kind = MEDIA 时的媒体类型 */
     gchar     *attach_target;     /* 附件落点（相对游戏目录，如 patcher/x.ips） */
+    gboolean   attach_duplicate;  /* 附件内容与目标游戏已有附件重复 */
     gchar     *rom_format;        /* raw/zip/7z；归档条目按外层容器填写 */
     GPtrArray *dups;              /* RhImportDup*，导入前查重结果 */
     GPtrArray *collisions;        /* gchar*：目标位置已存在的文件（相对游戏目录） */

@@ -840,6 +840,35 @@ static void test_attachment_flow(void)
     g_ptr_array_unref(media);
     g_ptr_array_unref(games);
 
+    /* 再次导入同一来源：附件内容重复，执行时整条跳过。 */
+    RhImportPlan *again = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    RhImportPlanEntry *patch_again = find(again, "hack");
+    g_assert_nonnull(patch_again);
+    g_assert_true(rh_import_entry_set_attachment(patch_again, rules,
+                                                 RH_ATTACH_PATCH, NULL));
+    g_assert_true(rh_import_entry_assign_attachment_game(patch_again, store,
+                                                         "aaaa0001"));
+    RhImportPlanEntry *media_again = find(again, "cover");
+    g_assert_nonnull(media_again);
+    g_assert_true(rh_import_entry_set_attachment(media_again, rules,
+                                                 RH_ATTACH_MEDIA, "covers"));
+    g_assert_true(rh_import_entry_assign_new_game(media_again, "My Cover Game",
+                                                  "gb", lib));
+    rh_import_plan_set_root(again, lib);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(again, store, lib, rules,
+                                                     &err),
+                    ==, RH_OK);
+    g_assert_true(patch_again->attach_duplicate);
+    g_assert_true(media_again->attach_duplicate);
+
+    RhImportExecStats stats2;
+    g_assert_cmpint(rh_import_execute(store, rules, again, &options, &stats2),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats2.imported, ==, 0);
+    g_assert_cmpuint(stats2.skipped, ==, 2);
+    rh_import_plan_free(again);
+
     rh_import_plan_free(plan);
     store_close(store);
     rh_platform_rules_free(rules);

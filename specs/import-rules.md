@@ -123,8 +123,11 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
    - 媒体 → `<类型目录>/<文件名>`（目录名以 `platforms.yml/conf` 的
      `[media_type_dirs]` 为准）。
 5. 交互框取消 = 放弃本次导入（不会静默跳过单个条目）。
-6. 附件条目不参与 ROM 查重（`detect_duplicates` 跳过），但参与目标位置的
-   冲突检测；冲突处置沿用确认框的三个选项。
+6. 附件条目不参与 ROM 查重对话框，但会做**附件内容查重**：
+   对目标游戏下同 kind 的附件比较大小 + SHA1，完全相同的标记
+   `attach_duplicate`，执行时整条跳过（避免同一附件导入两份）。
+   确认框单列「重复附件已忽略 N」。
+7. 附件参与目标位置的冲突检测；冲突处置沿用确认框的三个选项。
 
 ### 5.2 媒体类型判定（N3）
 

@@ -1367,45 +1367,24 @@ Select an existing game to which the patches will be added.</source>
         <translation>补丁</translation>
     </message>
     <message>
-        <location line="+149"/>
-        <source>Files scanned: %1
-Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)
-Media files: %3, patch files: %4, attachments %20
-Skipped: unknown types %5, undetermined game/attachment %21
-Patch-only archives: %7 total, unassigned %17 (skipped during execution)
-Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
-Undetermined platform (skipped during execution): %11
-Encoding-guessed names: %13, escaped names: %14
-Skipped as duplicates: %18</source>
-        <translation>扫描文件：%1
-待导入条目：%2（新建游戏 %15，纯补丁包 %16，空 ROM 条目 %19）
-媒体文件：%3，补丁文件：%4，附件 %20
-已跳过：未知类型 %5，未判定游戏或附件 %21
-纯补丁包：共 %7，未归属 %17（执行时跳过）
-平台不确定的压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
-平台未确定（执行时跳过）：%11
-编码推测名：%13，转义名：%14
-按重复跳过：%18</translation>
-    </message>
-    <message>
-        <location line="+52"/>
+        <location line="+215"/>
         <source>Errors:</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-501"/>
+        <location line="-515"/>
         <location line="+10"/>
         <location line="+5"/>
         <location line="+31"/>
         <location line="+298"/>
-        <location line="+149"/>
+        <location line="+163"/>
         <location line="+62"/>
         <location line="+54"/>
         <source>Import</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-1465"/>
+        <location line="-1479"/>
         <source>Checking duplicates (%1/%2): %3</source>
         <translation>正在检查重复文件（%1/%2）：%3</translation>
     </message>
@@ -1584,7 +1563,30 @@ Select a platform; unspecified entries will be skipped during execution.</source
         <translation>正在检查重复文件…</translation>
     </message>
     <message>
-        <location line="+144"/>
+        <location line="+120"/>
+        <source>Files scanned: %1
+Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)
+Media files: %3, patch files: %4, attachments %20
+Skipped: unknown types %5, undetermined game/attachment %21
+Patch-only archives: %7 total, unassigned %17 (skipped during execution)
+Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
+Undetermined platform (skipped during execution): %11
+Encoding-guessed names: %13, escaped names: %14
+Skipped as duplicates: %18
+Duplicate attachments ignored: %22</source>
+        <translation>扫描文件：%1
+待导入条目：%2（新建游戏 %15，纯补丁包 %16，空 ROM 条目 %19）
+媒体文件：%3，补丁文件：%4，附件 %20
+已跳过：未知类型 %5，未判定游戏或附件 %21
+纯补丁包：共 %7，未归属 %17（执行时跳过）
+平台不确定的压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
+平台未确定（执行时跳过）：%11
+编码推测名：%13，转义名：%14
+按重复跳过：%18
+重复附件已忽略：%22</translation>
+    </message>
+    <message>
+        <location line="+38"/>
         <source>Existing files in target directories: %1</source>
         <translation>目标目录已有同名文件：%1</translation>
     </message>
@@ -1604,12 +1606,12 @@ Select a platform; unspecified entries will be skipped during execution.</source
         <translation>条目：</translation>
     </message>
     <message>
-        <location line="-187"/>
+        <location line="-201"/>
         <source>unspecified</source>
         <translation>未指定</translation>
     </message>
     <message>
-        <location line="+216"/>
+        <location line="+230"/>
         <source>Confirm Import</source>
         <translation>确认导入</translation>
     </message>
@@ -1624,8 +1626,8 @@ Select a platform; unspecified entries will be skipped during execution.</source
         <translation>正在导入…</translation>
     </message>
     <message>
-        <location line="-212"/>
-        <location line="+212"/>
+        <location line="-226"/>
+        <location line="+226"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -1667,7 +1669,7 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-1375"/>
+        <location line="-1389"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>

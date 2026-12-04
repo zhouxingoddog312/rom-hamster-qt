@@ -12,6 +12,7 @@
 #include "dat.h"
 #include "dedup.h"
 #include "rh-archive.h"
+#include "rh-hash.h"
 #include "rh-records.h"
 #include "rh-str.h"
 #include "trash.h"
@@ -1261,6 +1262,65 @@ static const RhImportDup *find_dup(const RhImportPlanEntry *entry,
     return NULL;
 }
 
+/*
+ * 附件查重：只比对目标游戏下同 kind 的附件（补丁/媒体），
+ * 大小 + SHA1 完全相同才算重复；新游戏没有已有附件，自然不会重复。
+ */
+static gboolean attachment_is_duplicate(RhStore *store,
+                                        const RhImportPlanEntry *entry,
+                                        const gchar *source_dir)
+{
+    if (entry->attach_kind == RH_ATTACH_NONE || entry->roms->len != 1)
+        return FALSE;
+
+    RhErr err = RH_OK;
+    RhGame *game = NULL;
+    if (entry->target_game_id != NULL) {
+        game = store_game_get(store, entry->target_game_id, &err);
+    } else if (entry->game_dir != NULL) {
+        game = store_game_get_by_dir(store, entry->game_dir, &err);
+    }
+    if (err != RH_OK || game == NULL) {
+        rh_game_free(game);
+        return FALSE;
+    }
+
+    const gchar *kind = entry->attach_kind == RH_ATTACH_PATCH
+        ? "patcher" : entry->attach_media_kind;
+    if (kind == NULL) {
+        rh_game_free(game);
+        return FALSE;
+    }
+
+    gchar *src = source_path(source_dir, entry,
+                             g_ptr_array_index(entry->roms_raw, 0));
+    if (src == NULL) {
+        rh_game_free(game);
+        return FALSE;
+    }
+
+    gboolean duplicate = FALSE;
+    RhHashResult hash;
+    RhHashOptions opts = { .flags = RH_HASH_SHA1 };
+    if (rh_hash_file(src, &opts, &hash) == RH_OK && hash.has_sha1) {
+        GPtrArray *media = store_media_for_game(store, game->id, kind, &err);
+        if (media != NULL) {
+            for (guint i = 0; i < media->len; i++) {
+                RhMediaFile *m = g_ptr_array_index(media, i);
+                if (m->has_size && m->size == (gint64)hash.size
+                    && m->sha1 != NULL && g_strcmp0(m->sha1, hash.sha1) == 0) {
+                    duplicate = TRUE;
+                    break;
+                }
+            }
+            g_ptr_array_unref(media);
+        }
+    }
+    g_free(src);
+    rh_game_free(game);
+    return duplicate;
+}
+
 RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
                                        const char *root,
                                        const RhPlatformRules *rules,
@@ -1302,11 +1362,18 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
         RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
         if (entry->dups != NULL)
             g_ptr_array_remove_range(entry->dups, 0, entry->dups->len);
-        if (entry->is_patch_bundle || entry->attach_kind != RH_ATTACH_NONE
-            || entry->platform == NULL || entry->game_dir == NULL
-            || entry->roms == NULL || entry->roms->len == 0
-            || plan->source_dir == NULL)
+        entry->attach_duplicate = FALSE;
+        if (entry->is_patch_bundle || entry->platform == NULL
+            || entry->game_dir == NULL || entry->roms == NULL
+            || entry->roms->len == 0 || plan->source_dir == NULL)
             continue;
+
+        /* 附件：单独做内容查重，不进入 ROM 查重流程。 */
+        if (entry->attach_kind != RH_ATTACH_NONE) {
+            entry->attach_duplicate = attachment_is_duplicate(
+                store, entry, plan->source_dir);
+            continue;
+        }
 
         for (guint i = 0; i < entry->roms->len; i++) {
             const gchar *rel = g_ptr_array_index(entry->roms, i);
@@ -2017,6 +2084,10 @@ static EntryOutcome execute_attachment(RhStore *store,
         *out_message = g_strdup("附件条目缺少来源文件或落点");
         return ENTRY_SKIPPED;
     }
+    if (entry->attach_duplicate) {
+        *out_message = g_strdup("附件内容重复，已忽略");
+        return ENTRY_SKIPPED;
+    }
 
     RhErr err = RH_OK;
     RhGame *game = NULL;
@@ -2122,10 +2193,8 @@ static EntryOutcome execute_attachment(RhStore *store,
         file->filename = g_strdup(stored);
         file->has_size = TRUE;
         file->size = size;
-        if (entry->attach_kind == RH_ATTACH_PATCH) {
-            file->crc32 = g_strdup_printf("%08x", crc);
-            file->sha1 = g_strdup(sha1);
-        }
+        file->crc32 = g_strdup_printf("%08x", crc);
+        file->sha1 = g_strdup(sha1);
         file->sort = 0;
         g_ptr_array_add(media, file);
     }
