@@ -879,6 +879,37 @@ static void test_plan_source_dir_hint(void)
     g_free(tmp);
 }
 
+/* 同一目录里仅碟号不同的文件要合成一条多碟游戏，才能生成 m3u。 */
+static void test_plan_multidisc_merge(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *root = g_dir_make_tmp("romham-disc-XXXXXX", NULL);
+    touch(root, "jie (Disc 1).chd");
+    touch(root, "jie (Disc 2).chd");
+
+    RhErr err = RH_ERR_INVALID;
+    RhImportPlan *plan = rh_import_plan_scan(rules, root, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 1);
+
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpstr(entry->name, ==, "jie");
+    g_assert_cmpuint(entry->roms->len, ==, 2);
+    g_assert_cmpstr(entry->rom_format, ==, "chd");
+
+    rh_import_plan_free(plan);
+    rh_platform_rules_free(rules);
+
+    gchar *d1 = g_build_filename(root, "jie (Disc 1).chd", NULL);
+    gchar *d2 = g_build_filename(root, "jie (Disc 2).chd", NULL);
+    g_remove(d1);
+    g_remove(d2);
+    g_rmdir(root);
+    g_free(d1);
+    g_free(d2);
+    g_free(root);
+}
+
 /* 同一目录导入两次：第二次会同时命中“重复”与“目标同名”。
  * 查重处置必须先生效，且已处置的 ROM 不再作为冲突重复询问；
  * 覆盖/共存都必须计入成功，而不是“成功0 跳过1”。 */
@@ -1572,6 +1603,7 @@ int main(int argc, char **argv)
     g_test_add_func("/import/plan-errors", test_plan_errors);
     g_test_add_func("/import/plan-dir-platform-mismatch", test_platform_dir_mismatch);
     g_test_add_func("/import/plan-source-dir-hint", test_plan_source_dir_hint);
+    g_test_add_func("/import/plan-multidisc-merge", test_plan_multidisc_merge);
 #ifndef _WIN32
     g_test_add_func("/import/gbk-filename", test_gbk_filename);
     g_test_add_func("/import/invalid-filename", test_invalid_filename);

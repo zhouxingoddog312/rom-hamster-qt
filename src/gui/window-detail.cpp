@@ -323,9 +323,13 @@ QWidget *DetailWindow::buildRomTab()
     };
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Import / Replace"), page);
+    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
-    QPushButton *remove = new QPushButton(tr("Delete"), page);
+    QPushButton *remove = new QPushButton(tr("Delete File"), page);
+    install->setToolTip(tr("Install a file for the selected entry when it is missing, "
+                           "or replace the existing one; the old file goes to the recycle bin"));
+    rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
+    remove->setToolTip(tr("Move the file to the recycle bin and drop its record"));
     ops->addStretch(1);
     ops->addWidget(install);
     ops->addWidget(rename);
@@ -405,9 +409,13 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     open->setEnabled(false);
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Import / Replace"), page);
+    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
-    QPushButton *remove = new QPushButton(tr("Delete"), page);
+    QPushButton *remove = new QPushButton(tr("Delete File"), page);
+    install->setToolTip(tr("Install a file for the selected entry when it is missing, "
+                           "or replace the existing one; the old file goes to the recycle bin"));
+    rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
+    remove->setToolTip(tr("Move the file to the recycle bin and drop its record"));
     ops->addWidget(open);
     ops->addStretch(1);
     ops->addWidget(install);

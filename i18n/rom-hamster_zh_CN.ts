@@ -407,14 +407,14 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+391"/>
+        <location line="+418"/>
         <location line="+48"/>
         <location line="+25"/>
         <source>Error: %1</source>
         <translation>错误：%1</translation>
     </message>
     <message>
-        <location line="-456"/>
+        <location line="-483"/>
         <source>Metadata</source>
         <translation>元数据</translation>
     </message>
@@ -459,7 +459,7 @@
         <translation>评分</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+20"/>
         <source>ROM Format</source>
         <translation>ROM 格式</translation>
     </message>
@@ -580,30 +580,18 @@
         <translation>文件状态</translation>
     </message>
     <message>
-        <location line="+36"/>
-        <location line="+82"/>
-        <source>Import / Replace</source>
-        <translation>导入 / 替换</translation>
-    </message>
-    <message>
-        <location line="-81"/>
-        <location line="+82"/>
+        <location line="+37"/>
+        <location line="+86"/>
         <source>Rename</source>
         <translation>改名</translation>
     </message>
     <message>
-        <location line="-81"/>
-        <location line="+82"/>
-        <source>Delete</source>
-        <translation>删除</translation>
-    </message>
-    <message>
-        <location line="-32"/>
+        <location line="-31"/>
         <source>Select a file to preview</source>
         <translation>选择文件查看预览</translation>
     </message>
     <message>
-        <location line="+172"/>
+        <location line="+176"/>
         <source>Unable to move the old file to the library&apos;s recycle bin: %1</source>
         <translation>无法把旧文件移入回收库：%1</translation>
     </message>
@@ -613,7 +601,7 @@
         <translation>%1 将移入回收库并从库中移除。之后可在「管理游戏 ▸ 回收库」中还原。</translation>
     </message>
     <message>
-        <location line="-227"/>
+        <location line="-231"/>
         <source>Open with External Player</source>
         <translation>用外部播放器打开</translation>
     </message>
@@ -623,7 +611,7 @@
         <translation>用系统程序打开</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+36"/>
         <source>Not an image file: %1</source>
         <translation>非图片文件：%1</translation>
     </message>
@@ -643,17 +631,17 @@
         <translation>（无说明）</translation>
     </message>
     <message>
-        <location line="-213"/>
+        <location line="-221"/>
         <source>OK</source>
         <translation>正常</translation>
     </message>
     <message>
-        <location line="+83"/>
+        <location line="+87"/>
         <source>Missing</source>
         <translation>缺失</translation>
     </message>
     <message>
-        <location line="-86"/>
+        <location line="-90"/>
         <source>Missing (click to import)</source>
         <translation>缺失（点击补入）</translation>
     </message>
@@ -664,12 +652,36 @@
     </message>
     <message>
         <location line="+69"/>
-        <location line="+86"/>
+        <location line="+90"/>
         <source>Size mismatch</source>
         <translation>大小不符</translation>
     </message>
     <message>
-        <location line="+158"/>
+        <location line="-47"/>
+        <location line="+86"/>
+        <source>Install / Replace</source>
+        <translation>补入 / 替换</translation>
+    </message>
+    <message>
+        <location line="-83"/>
+        <location line="+86"/>
+        <source>Install a file for the selected entry when it is missing, or replace the existing one; the old file goes to the recycle bin</source>
+        <translation>所选条目缺文件时补入，已有文件时替换；被替换的旧文件移入回收库</translation>
+    </message>
+    <message>
+        <location line="-84"/>
+        <location line="+86"/>
+        <source>Rename the file on disk; the extension cannot be changed</source>
+        <translation>重命名磁盘上的文件，不能改扩展名</translation>
+    </message>
+    <message>
+        <location line="-85"/>
+        <location line="+86"/>
+        <source>Move the file to the recycle bin and drop its record</source>
+        <translation>把文件移入回收库，并删除该文件记录</translation>
+    </message>
+    <message>
+        <location line="+117"/>
         <source>Import Missing File</source>
         <translation>补入缺失文件</translation>
     </message>
@@ -739,7 +751,9 @@
         <translation>文件名非法，或扩展名与原文件不一致。</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="-295"/>
+        <location line="+86"/>
+        <location line="+223"/>
         <source>Delete File</source>
         <translation>删除文件</translation>
     </message>
@@ -1115,12 +1129,12 @@
         <translation>打开库目录</translation>
     </message>
     <message>
-        <location line="+759"/>
+        <location line="+763"/>
         <source>Failed to check duplicates: %1</source>
         <translation>查重失败：%1</translation>
     </message>
     <message>
-        <location line="-728"/>
+        <location line="-732"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
@@ -1347,16 +1361,16 @@ Select an existing game to which the patches will be added.</source>
         <translation>当前库以只读方式打开，不能导入。</translation>
     </message>
     <message>
-        <location line="+382"/>
+        <location line="+386"/>
         <source>Errors:</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-388"/>
+        <location line="-392"/>
         <location line="+10"/>
         <location line="+5"/>
         <location line="+31"/>
-        <location line="+187"/>
+        <location line="+191"/>
         <location line="+147"/>
         <location line="+61"/>
         <location line="+54"/>
@@ -1364,7 +1378,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-1150"/>
+        <location line="-1154"/>
         <source>Checking duplicates (%1/%2): %3</source>
         <translation>正在检查重复文件（%1/%2）：%3</translation>
     </message>
@@ -1465,7 +1479,13 @@ Select an existing game to which the patches will be added.</source>
         <translation>不指定（执行时跳过）</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+14"/>
+        <location line="+42"/>
+        <source>%1 (%2 files)</source>
+        <translation>%1（%2 个文件）</translation>
+    </message>
+    <message>
+        <location line="-38"/>
         <source>Select Platform</source>
         <translation>指定平台</translation>
     </message>
@@ -1479,7 +1499,7 @@ Select a platform; unspecified entries will be skipped during execution.</source
 请选择平台；不指定的条目将在执行时跳过。</translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+56"/>
         <source>Checking for duplicate files…</source>
         <translation>正在检查重复文件…</translation>
     </message>
@@ -1588,7 +1608,7 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-1060"/>
+        <location line="-1064"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>

@@ -527,6 +527,97 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
     rh_classify_result_free(result);
 }
 
+/* 多碟：同一目录里仅碟号不同的文件应合成一个条目，才能生成按碟号排序的 m3u。
+ * 返回去掉碟号标记后的名字（保留原始大小写）；不是碟片文件返回 NULL。 */
+static gchar *disc_base_name(const gchar *filename)
+{
+    int disc = 0;
+    if (filename == NULL || !rh_str_parse_disc(filename, &disc))
+        return NULL;
+
+    gchar *stem = rh_str_stem(filename);
+    if (stem == NULL)
+        return NULL;
+
+    static const char *const keywords[] = { "disc", "disk", "cd", "side" };
+    gchar *lower = g_ascii_strdown(stem, -1);
+    gsize cut = strlen(lower);
+    for (gsize k = 0; k < G_N_ELEMENTS(keywords); k++) {
+        const gchar *p = lower;
+        while ((p = strstr(p, keywords[k])) != NULL) {
+            const gsize off = (gsize)(p - lower);
+            const gboolean boundary =
+                off == 0 || !g_ascii_isalpha(lower[off - 1]);
+            if (boundary) {
+                if (off < cut)
+                    cut = off;
+                break;
+            }
+            p += strlen(keywords[k]);
+        }
+    }
+    if (cut == strlen(lower)) {
+        g_free(lower);
+        g_free(stem);
+        return NULL;
+    }
+    while (cut > 0 && (lower[cut - 1] == ' ' || lower[cut - 1] == '-'
+                       || lower[cut - 1] == '_' || lower[cut - 1] == '.'
+                       || lower[cut - 1] == '(' || lower[cut - 1] == '['))
+        cut--;
+
+    gchar *name = g_strndup(stem, cut);
+    g_free(lower);
+    g_free(stem);
+    return name;
+}
+
+/* 把同目录、同名前缀、碟号不同的单文件条目合并成一条多碟游戏。 */
+static void merge_disc_entries(RhImportPlan *plan)
+{
+    for (guint i = 0; i < plan->entries->len; i++) {
+        RhImportPlanEntry *a = g_ptr_array_index(plan->entries, i);
+        if (a->is_patch_bundle || a->roms->len != 1)
+            continue;
+        gchar *base = disc_base_name(g_ptr_array_index(a->roms, 0));
+        if (base == NULL)
+            continue;
+
+        for (guint j = i + 1; j < plan->entries->len;) {
+            RhImportPlanEntry *b = g_ptr_array_index(plan->entries, j);
+            gboolean merged = FALSE;
+            if (!b->is_patch_bundle && b->roms->len == 1
+                && g_strcmp0(b->platform, a->platform) == 0) {
+                gchar *other = disc_base_name(g_ptr_array_index(b->roms, 0));
+                if (other != NULL && g_strcmp0(base, other) == 0) {
+                    g_ptr_array_add(a->roms,
+                                    g_strdup(g_ptr_array_index(b->roms, 0)));
+                    g_ptr_array_add(a->roms_raw,
+                                    g_bytes_ref(g_ptr_array_index(b->roms_raw, 0)));
+                    while (b->media->len > 0)
+                        g_ptr_array_add(a->media,
+                                        g_ptr_array_steal_index(b->media, 0));
+                    while (b->patches->len > 0) {
+                        g_ptr_array_add(a->patches,
+                                        g_ptr_array_steal_index(b->patches, 0));
+                        g_ptr_array_add(a->patches_raw,
+                                        g_ptr_array_steal_index(b->patches_raw, 0));
+                    }
+                    g_free(a->name);
+                    a->name = g_strdup(base);
+                    fill_game_dir(a, plan->source_dir);
+                    g_ptr_array_remove_index(plan->entries, j);
+                    merged = TRUE;
+                }
+                g_free(other);
+            }
+            if (!merged)
+                j++;
+        }
+        g_free(base);
+    }
+}
+
 RhImportPlan *rh_import_plan_scan(const RhPlatformRules *rules, const char *source_dir,
                                   RhErr *out_err)
 {
@@ -585,6 +676,7 @@ RhImportPlan *rh_import_plan_scan(const RhPlatformRules *rules, const char *sour
     }
 
     g_ptr_array_free(names, TRUE);
+    merge_disc_entries(plan);
     return plan;
 }
 
@@ -630,6 +722,7 @@ RhImportPlan *rh_import_plan_scan_files(const RhPlatformRules *rules,
         g_free(full);
         rh_fname_free(item);
     }
+    merge_disc_entries(plan);
     return plan;
 }
 

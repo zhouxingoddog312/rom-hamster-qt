@@ -897,13 +897,15 @@ void MainWindow::startImport(const QStringList &directories)
                         }
 
                         bool ok = false;
-                        /* 条目名是去扩展名的主名，这里要显示带后缀的原文件名，
-                         * 用户才能据此判断平台。 */
+                        /* 单文件条目显示带后缀的文件名；多碟/多文件条目显示
+                         * 组名与文件数，避免只露出其中一个碟的文件名。 */
                         const QString dialogName =
-                            entry->roms->len > 0
+                            entry->roms->len == 1
                                 ? QString::fromUtf8(static_cast<const gchar *>(
                                       g_ptr_array_index(entry->roms, 0)))
-                                : QString::fromUtf8(entry->name);
+                                : tr("%1 (%2 files)")
+                                      .arg(QString::fromUtf8(entry->name))
+                                      .arg(static_cast<int>(entry->roms->len));
                         const QString picked = QInputDialog::getItem(
                             this, tr("Select Platform"),
                             tr("Entry: %1\nSource directory: %2\n"
@@ -938,12 +940,14 @@ void MainWindow::startImport(const QStringList &directories)
                 }
                 const QString entryName = QString::fromUtf8(
                     entry->name != nullptr ? entry->name : "(null)");
-                /* 单 ROM 条目在详情里显示带后缀的原文件名，便于判断平台。 */
+                /* 单 ROM 条目显示带后缀的原文件名；多碟显示组名与文件数。 */
                 const QString entryLabel =
                     entry->roms->len == 1
                         ? QString::fromUtf8(static_cast<const gchar *>(
                               g_ptr_array_index(entry->roms, 0)))
-                        : entryName;
+                        : tr("%1 (%2 files)")
+                              .arg(entryName)
+                              .arg(static_cast<int>(entry->roms->len));
                 const QString entryPlat = entry->platform != nullptr
                     ? QString::fromUtf8(entry->platform)
                     : tr("unspecified");
