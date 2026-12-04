@@ -36,8 +36,8 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R5 | 每个名字保留「显示名 + 原始字节」两份：显示名用于 UI 与入库（UTF-8 / GB18030 推测 / `%XX` 转义兜底），原始字节用于定位磁盘真实文件。**绝不因编码推测重命名来源文件**。 | 已实现 |
 | R6 | 单文件分类优先级：复合后缀 → 归档（.zip/.rar/.7z）→ 媒体 → ROM → 补丁 → 未知。 | 已实现 |
 | R7 | 未知扩展名（`.txt`、`.xyz` 等）计入 `skipped_unknown`，不生成条目。 | 已实现 |
-| R8 | 媒体文件（covers/screenshots/videos/marquees/miximages/intro/patcher 目录内）归入当前游戏条目，计入 `files_scanned`。**单独出现在顶层**的媒体文件当前只计入 `skipped_media`，不生成条目 —— 由 R9 改造。 | 部分实现（R9） |
-| R9 | **歧义文件交互**：单独出现的 `.pkg`、单独的补丁（`.ips/.bps/.xdelta` 等）、单独的媒体文件，必须让用户指定「这是个游戏」还是「这是补丁/媒体」。详见 §4。 | 待实现 |
+| R8 | 媒体文件（covers/screenshots/videos/marquees/miximages/intro/patcher 目录内）归入当前游戏条目，计入 `files_scanned`。**单独出现在顶层**的媒体文件走 R9 判定。 | 已实现 |
+| R9 | **歧义文件交互**：单独出现的 `.pkg`、单独的补丁（`.ips/.bps/.xdelta` 等）、单独的媒体文件，必须让用户指定「这是个游戏」还是「这是补丁/媒体」。详见 §5。 | 已实现 |
 | R10 | 目录内**有补丁文件**或**有媒体子目录** → 整目录视为**一个游戏**（`split_files = FALSE`）。 | 已实现 |
 | R11 | 否则目录按「**一个文件一条游戏**」拆分（`split_files = TRUE`），并对非媒体子目录递归。用于装多个 ROM 的合集目录不被粘成一条。 | 已实现 |
 | R12 | 目录名是平台名时当「容器」（里面每个文件各成一条游戏）的条件：**无补丁文件、无媒体子目录、且 ROM+归档计数 ≥ 2**。否则仍按整目录一个游戏处理。 | 已实现 |
@@ -94,30 +94,37 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 
 ---
 
-## 5. 单独出现的补丁 / 媒体 / `.pkg`（R9，待实现）
+## 5. 单独出现的补丁 / 媒体 / `.pkg`（R9，已实现）
 
 起点：顶层出现 `.pkg`、`.ips/.bps/.xdelta` 等补丁、或 `.png/.mp4` 等媒体。
-这类文件既可能是「本体」（游戏 ROM），也可能是「附属物」，**不能一律当补丁，
-也不能一律当游戏**（例如 PSP 的 `.pkg` 既可能是游戏本体，也可能是 DLC/补丁）。
+判定条件：扫描到的独立文件，其扩展名出现在任一平台的 `patch_formats` 里，
+或本身被分类为补丁/媒体，即置 `needs_attach_decision`，计入
+`plan->pending_attachments`。这类文件既可能是「本体」（游戏 ROM），也可能是
+「附属物」，**不能一律当补丁，也不能一律当游戏**。
 
 ### 5.1 交互
 
 1. 对每个这类文件弹框，标题带文件名，两个选项：
-   - **这是游戏** → 走既有流程（进入 §2/§3，平台判定后照常导入）。
+   - **这是游戏本体** → 走既有流程（进入 §2/§3，平台判定后照常导入）。
    - **这是补丁 / 媒体** → 进入 5.2。
-2. 选「补丁/媒体」后，先确定**归属游戏**：
-   - 库内已有该游戏 → 用户直接选择（列表可搜索，按文件名相似度排序，
-     默认按相似度降序，展示「游戏名 + 平台」）。
+2. 选「补丁/媒体」后先选类型：`补丁（patcher/）` 或某个媒体类型
+   （covers / screenshots / videos / marquees / miximages / intro）。
+3. 再确定**归属游戏**：
+   - 库内已有该游戏 → 用户直接选择（列表可搜索，按文件名相似度降序，
+     展示「游戏名 [平台] — 目录 (相似度%)」）。
    - 库内没有该游戏 → 允许**空 ROM 创建游戏条目**：
-     - 弹出名称输入框，默认填充值 = **该文件名去扩展名**；
-     - 平台需指定（同 R21 的候选规则）；
+     - 名称输入框默认填充 = **该文件名去扩展名**；
+     - 平台必选（全部平台可选）；
      - 生成的条目 `roms` 为空，媒体/补丁照常写入；
+     - 目标目录若已存在同目录游戏，执行时并入该游戏，不再新建一行；
      - ROM 之后可在详情页「Install / Replace」补入。
-3. 归属确定后：
-   - 补丁 → 目标游戏目录下 `patcher/`；
-   - 媒体 → 按类型落到 `covers/`、`screenshots/`、`videos/`、`marquees/`、
-     `miximages/`、`intro/`（目录名以 `platforms.conf` 的
+4. 落点（`entry->attach_target`，相对游戏目录）：
+   - 补丁 → `patcher/<文件名>`；
+   - 媒体 → `<类型目录>/<文件名>`（目录名以 `platforms.yml/conf` 的
      `[media_type_dirs]` 为准）。
+5. 交互框取消 = 放弃本次导入（不会静默跳过单个条目）。
+6. 附件条目不参与 ROM 查重（`detect_duplicates` 跳过），但参与目标位置的
+   冲突检测；冲突处置沿用确认框的三个选项。
 
 ### 5.2 媒体类型判定（N3）
 
@@ -127,10 +134,19 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 
 ### 5.3 空 ROM 新条目（N2）
 
-- 空 ROM 条目**计入**待导入数量，同时在确认框中**单列**一行：
-  「空 ROM 新建 N」。
+- 空 ROM 条目**计入**待导入数量，同时在确认框中单列：
+  「新建游戏 N」与「空 ROM 条目 M」。
 - 执行阶段：只为该条目建目录、写媒体/补丁、写 `games` 记录，不写 `roms`。
 - 后续补 ROM 走详情页「Install / Replace」，等同一次单文件导入。
+
+### 5.4 核心接口
+
+| 接口 | 作用 |
+| --- | --- |
+| `rh_import_entry_set_game` | 判定为游戏本体，清除待判定标记 |
+| `rh_import_entry_set_attachment` | 判定为补丁/媒体，计算 `attach_target` 并清空平台与归属 |
+| `rh_import_entry_assign_attachment_game` | 归属到已有游戏（`target_game_id` + 游戏目录） |
+| `rh_import_entry_assign_new_game` | 空 ROM 新条目：名字 + 平台 → 重建 `game_dir` |
 
 ---
 
@@ -173,7 +189,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | --- | --- |
 | `files_scanned` | 已识别的有效文件数（ROM/归档/补丁/媒体） |
 | `skipped_unknown` | 扩展名无法识别的文件数 |
-| `skipped_media` | 顶层单独出现、未归入任何游戏的媒体数（R9 后改为弹框） |
+| `pending_attachments` | 待用户判定「游戏 or 补丁/媒体」的条目数（R9） |
 | `skipped_patch_archives` | 纯补丁包数 |
 | `skipped_mixed_archives` | 混装包数 |
 | `skipped_ambiguous_archives` | 二义包数 |
@@ -191,6 +207,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R3、R4、R10–R14 | `scan_game_tree` / `scan_platform_container` / `dir_is_platform_container` |
 | R6、R7 | `rh_classify_file`（`src/core/classify.c`） |
 | R8 | `media_dir_kind` + `consume_file` |
+| R9 | `plan_add_file`（标记）+ `rh_import_entry_set_*` / `execute_attachment` + GUI `askAttachmentDecision` |
 | R15 | `disc_base_name` / `merge_disc_entries` |
 | R17–R21 | `resolve_platform` / `add_single_entry` / `rh_import_entry_assign_platform` |
 | R24–R25 | `plan_add_file` + `rh_classify_archive` |

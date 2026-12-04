@@ -39,6 +39,8 @@ void rh_import_entry_free(RhImportPlanEntry *entry)
     g_free(entry->game_dir);
     g_free(entry->target_game_id);
     g_free(entry->rom_format);
+    g_free(entry->attach_media_kind);
+    g_free(entry->attach_target);
     g_ptr_array_free(entry->roms, TRUE);
     g_ptr_array_free(entry->roms_raw, TRUE);
     g_ptr_array_free(entry->media, TRUE);
@@ -106,6 +108,42 @@ static const gchar *media_dir_kind(const RhPlatformRules *rules, const char *nam
 static gboolean fname_is_hidden(const RhFName *name)
 {
     return name != NULL && name->display != NULL && name->display[0] == '.';
+}
+
+/* 扩展名出现在任何平台的补丁后缀里（如 .ips/.pkg/.cia）：单独出现时
+ * 既可能是本体也可能是补丁，必须先问用户，不能一律当游戏。 */
+static gboolean ext_is_patch_like(const RhPlatformRules *rules,
+                                  const char *filename)
+{
+    gchar *ext = rh_str_extension(filename);
+    if (ext == NULL)
+        return FALSE;
+
+    gboolean found = FALSE;
+    const GPtrArray *all = rh_platform_all(rules);
+    for (guint i = 0; i < all->len && !found; i++) {
+        const RhPlatform *platform = g_ptr_array_index(all, i);
+        for (guint k = 0; k < platform->patch_formats->len; k++) {
+            if (g_strcmp0(g_ptr_array_index(platform->patch_formats, k), ext) == 0) {
+                found = TRUE;
+                break;
+            }
+        }
+    }
+    g_free(ext);
+    return found;
+}
+
+/* 标记“游戏本体 or 补丁/媒体”待判定条目。 */
+static void mark_attach_decision(RhImportPlan *plan, RhImportPlanEntry *entry,
+                                 const gchar *suggested_media_kind)
+{
+    entry->needs_attach_decision = TRUE;
+    if (suggested_media_kind != NULL) {
+        g_free(entry->attach_media_kind);
+        entry->attach_media_kind = g_strdup(suggested_media_kind);
+    }
+    plan->pending_attachments++;
 }
 
 /* 把文件归入条目；返回是否已被消费 */
@@ -735,7 +773,15 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
     plan->files_scanned++;
     RhClassifyResult *result = rh_classify_file(rules, item->display);
     if (result->kind == RH_CLASSIFY_MEDIA) {
-        plan->skipped_media++;
+        /* 顶层单独出现的媒体：可能属于某个游戏，交给用户判定（R9）。 */
+        gchar *format = container_format_for(item->display);
+        add_single_entry(plan, rules, source_dir, item, FALSE, FALSE, format,
+                         NULL, platform_hint);
+        g_free(format);
+        mark_attach_decision(plan,
+                             g_ptr_array_index(plan->entries,
+                                               plan->entries->len - 1),
+                             result->media_kind);
     } else if (result->kind == RH_CLASSIFY_UNKNOWN) {
         plan->skipped_unknown++;
     } else if (result->kind == RH_CLASSIFY_ARCHIVE) {
@@ -786,6 +832,15 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
         add_single_entry(plan, rules, source_dir, item, result->ambiguous,
                          FALSE, format, NULL, platform_hint);
         g_free(format);
+        /* 补丁后缀（.ips/.pkg/.cia 等）单独出现时先问用户是本体还是补丁 */
+        if (result->kind == RH_CLASSIFY_PATCH
+            || (result->kind == RH_CLASSIFY_ROM
+                && ext_is_patch_like(rules, item->display))) {
+            mark_attach_decision(plan,
+                                 g_ptr_array_index(plan->entries,
+                                                   plan->entries->len - 1),
+                                 NULL);
+        }
     }
     rh_classify_result_free(result);
 }
@@ -842,7 +897,7 @@ static void merge_disc_entries(RhImportPlan *plan)
 {
     for (guint i = 0; i < plan->entries->len; i++) {
         RhImportPlanEntry *a = g_ptr_array_index(plan->entries, i);
-        if (a->is_patch_bundle || a->roms->len != 1)
+        if (a->is_patch_bundle || a->needs_attach_decision || a->roms->len != 1)
             continue;
         gchar *base = disc_base_name(g_ptr_array_index(a->roms, 0));
         if (base == NULL)
@@ -851,7 +906,8 @@ static void merge_disc_entries(RhImportPlan *plan)
         for (guint j = i + 1; j < plan->entries->len;) {
             RhImportPlanEntry *b = g_ptr_array_index(plan->entries, j);
             gboolean merged = FALSE;
-            if (!b->is_patch_bundle && b->roms->len == 1
+            if (!b->is_patch_bundle && !b->needs_attach_decision
+                && b->roms->len == 1
                 && g_strcmp0(b->platform, a->platform) == 0) {
                 gchar *other = disc_base_name(g_ptr_array_index(b->roms, 0));
                 if (other != NULL && g_strcmp0(base, other) == 0) {
@@ -1066,6 +1122,107 @@ gboolean rh_import_entry_assign_patch_target(RhImportPlanEntry *entry,
     return TRUE;
 }
 
+void rh_import_entry_set_game(RhImportPlanEntry *entry)
+{
+    if (entry == NULL)
+        return;
+    entry->needs_attach_decision = FALSE;
+    entry->attach_kind = RH_ATTACH_NONE;
+    g_clear_pointer(&entry->attach_media_kind, g_free);
+    g_clear_pointer(&entry->attach_target, g_free);
+}
+
+gboolean rh_import_entry_set_attachment(RhImportPlanEntry *entry,
+                                        const RhPlatformRules *rules,
+                                        RhAttachKind kind,
+                                        const char *media_kind)
+{
+    if (entry == NULL || rules == NULL || entry->roms->len != 1)
+        return FALSE;
+    if (kind != RH_ATTACH_PATCH && kind != RH_ATTACH_MEDIA)
+        return FALSE;
+    if (kind == RH_ATTACH_MEDIA && !rh_media_kind_valid(media_kind))
+        return FALSE;
+
+    const gchar *base =
+        rh_str_basename(g_ptr_array_index(entry->roms, 0));
+    if (base == NULL)
+        return FALSE;
+
+    gchar *target = NULL;
+    if (kind == RH_ATTACH_PATCH) {
+        target = g_strconcat("patcher/", base, NULL);
+    } else {
+        const gchar *dir = rh_platform_media_dir(rules, media_kind);
+        target = g_strconcat(dir != NULL ? dir : media_kind, "/", base, NULL);
+    }
+
+    g_free(entry->attach_target);
+    entry->attach_target = target;
+    entry->attach_kind = kind;
+    g_free(entry->attach_media_kind);
+    entry->attach_media_kind =
+        kind == RH_ATTACH_MEDIA ? g_strdup(media_kind) : NULL;
+    entry->needs_attach_decision = FALSE;
+    entry->ambiguous = FALSE;
+    g_clear_pointer(&entry->platform, g_free);
+    g_clear_pointer(&entry->game_dir, g_free);
+    g_clear_pointer(&entry->target_game_id, g_free);
+    entry->target_exists = FALSE;
+    return TRUE;
+}
+
+gboolean rh_import_entry_assign_attachment_game(RhImportPlanEntry *entry,
+                                                RhStore *store,
+                                                const char *game_id)
+{
+    if (entry == NULL || entry->attach_kind == RH_ATTACH_NONE || store == NULL
+        || game_id == NULL || game_id[0] == '\0')
+        return FALSE;
+
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get(store, game_id, &err);
+    if (game == NULL || err != RH_OK) {
+        rh_game_free(game);
+        return FALSE;
+    }
+
+    g_free(entry->target_game_id);
+    entry->target_game_id = g_strdup(game->id);
+    g_free(entry->platform);
+    entry->platform = g_strdup(game->platform);
+    g_free(entry->game_dir);
+    entry->game_dir = g_strdup(game->dir_path);
+    entry->target_exists = TRUE;
+    entry->ambiguous = FALSE;
+    rh_game_free(game);
+    return TRUE;
+}
+
+gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
+                                         const char *name,
+                                         const char *platform,
+                                         const char *root)
+{
+    if (entry == NULL || entry->attach_kind == RH_ATTACH_NONE
+        || platform == NULL || platform[0] == '\0' || root == NULL)
+        return FALSE;
+
+    if (name != NULL && name[0] != '\0') {
+        g_free(entry->name);
+        entry->name = g_strdup(name);
+    }
+    g_free(entry->platform);
+    entry->platform = g_strdup(platform);
+    g_clear_pointer(&entry->target_game_id, g_free);
+    entry->ambiguous = FALSE;
+    g_free(entry->game_dir);
+    entry->game_dir = NULL;
+    entry->target_exists = FALSE;
+    fill_game_dir(entry, root);
+    return TRUE;
+}
+
 /* ===========================================================================
  * 导入前查重（只读）
  * ========================================================================= */
@@ -1133,8 +1290,9 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
     guint total = 0;
     for (guint e = 0; e < plan->entries->len; e++) {
         RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
-        if (entry->is_patch_bundle || entry->platform == NULL
-            || entry->game_dir == NULL || entry->roms == NULL)
+        if (entry->is_patch_bundle || entry->attach_kind != RH_ATTACH_NONE
+            || entry->platform == NULL || entry->game_dir == NULL
+            || entry->roms == NULL)
             continue;
         total += entry->roms->len;
     }
@@ -1144,9 +1302,10 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
         RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
         if (entry->dups != NULL)
             g_ptr_array_remove_range(entry->dups, 0, entry->dups->len);
-        if (entry->is_patch_bundle || entry->platform == NULL ||
-            entry->game_dir == NULL || entry->roms == NULL ||
-            entry->roms->len == 0 || plan->source_dir == NULL)
+        if (entry->is_patch_bundle || entry->attach_kind != RH_ATTACH_NONE
+            || entry->platform == NULL || entry->game_dir == NULL
+            || entry->roms == NULL || entry->roms->len == 0
+            || plan->source_dir == NULL)
             continue;
 
         for (guint i = 0; i < entry->roms->len; i++) {
@@ -1827,6 +1986,198 @@ static gchar *coexist_relative(const gchar *game_dir_abs, const gchar *relative)
     return result;
 }
 
+/* 附件落点的共存名：保持库里统一用 '/' 分隔。 */
+static gchar *attachment_coexist(const gchar *game_dir_abs,
+                                 const gchar *relative)
+{
+    gchar *subdir = g_path_get_dirname(relative);
+    gchar *base = g_path_get_basename(relative);
+    gchar *sub_abs = g_build_filename(game_dir_abs, subdir, NULL);
+    gchar *new_base = coexist_name(sub_abs, base);
+    gchar *result = g_strcmp0(subdir, ".") == 0
+        ? g_strdup(new_base)
+        : g_strconcat(subdir, "/", new_base, NULL);
+    g_free(subdir);
+    g_free(base);
+    g_free(sub_abs);
+    g_free(new_base);
+    return result;
+}
+
+/*
+ * 单独出现的补丁/媒体：落进已有游戏目录，或为空 ROM 的新条目建目录。
+ * 目标目录已有同名文件时按 entry->collision_action 处理。
+ */
+static EntryOutcome execute_attachment(RhStore *store,
+                                       const RhImportPlanEntry *entry,
+                                       const RhImportExecOptions *options,
+                                       guint seq, gchar **out_message)
+{
+    if (entry->attach_target == NULL || entry->roms->len != 1) {
+        *out_message = g_strdup("附件条目缺少来源文件或落点");
+        return ENTRY_SKIPPED;
+    }
+
+    RhErr err = RH_OK;
+    RhGame *game = NULL;
+    gboolean create_game = FALSE;
+
+    if (entry->target_game_id != NULL) {
+        game = store_game_get(store, entry->target_game_id, &err);
+        if (err != RH_OK) {
+            *out_message = g_strdup(rh_err_str(err));
+            rh_game_free(game);
+            return ENTRY_FAILED;
+        }
+        if (game == NULL) {
+            *out_message = g_strdup("归属游戏不存在");
+            return ENTRY_FAILED;
+        }
+    } else {
+        if (entry->platform == NULL || entry->game_dir == NULL) {
+            *out_message = g_strdup("平台未确定");
+            return ENTRY_SKIPPED;
+        }
+        game = store_game_get_by_dir(store, entry->game_dir, &err);
+        if (err != RH_OK) {
+            *out_message = g_strdup(rh_err_str(err));
+            rh_game_free(game);
+            return ENTRY_FAILED;
+        }
+        if (game == NULL) {
+            create_game = TRUE;
+            game = rh_game_new();
+            game->id = new_game_id(store);
+            if (game->id == NULL) {
+                rh_game_free(game);
+                *out_message = g_strdup("无法生成游戏 ID");
+                return ENTRY_FAILED;
+            }
+            game->platform = g_strdup(entry->platform);
+            game->name = g_strdup(entry->name);
+            game->game_main_name = g_strdup(entry->name);
+            game->dir_path = g_strdup(entry->game_dir);
+        }
+    }
+
+    const gchar *kind = entry->attach_kind == RH_ATTACH_PATCH
+        ? "patcher" : entry->attach_media_kind;
+    gchar *game_dir_abs = g_build_filename(options->root, game->dir_path, NULL);
+    gchar *stored = g_strdup(entry->attach_target);
+    gchar *dst = g_build_filename(game_dir_abs, stored, NULL);
+
+    if (g_file_test(dst, G_FILE_TEST_EXISTS)) {
+        if (entry->collision_action == RH_COLLISION_SKIP) {
+            g_free(dst);
+            g_free(stored);
+            g_free(game_dir_abs);
+            rh_game_free(game);
+            *out_message = g_strdup("目标文件已存在");
+            return ENTRY_SKIPPED;
+        }
+        if (entry->collision_action == RH_COLLISION_COEXIST) {
+            g_free(stored);
+            stored = attachment_coexist(game_dir_abs, entry->attach_target);
+            g_free(dst);
+            dst = g_build_filename(game_dir_abs, stored, NULL);
+        } else {
+            rh_trash_discard_file(store, options->root, game->dir_path,
+                                  entry->attach_target, kind);
+            if (!create_game)
+                store_delete_file_row_keep_game(store, game->id,
+                                                entry->attach_target, kind);
+        }
+    }
+
+    gchar *src = source_path(options->source_dir, entry,
+                             g_ptr_array_index(entry->roms_raw, 0));
+    if (src == NULL) {
+        g_free(dst);
+        g_free(stored);
+        g_free(game_dir_abs);
+        rh_game_free(game);
+        *out_message = g_strdup("来源文件名无法在当前平台定位");
+        return ENTRY_FAILED;
+    }
+
+    EntryWrites writes;
+    entry_writes_init(&writes);
+    gchar *parent = g_path_get_dirname(dst);
+    ensure_dir(parent, &writes);
+    g_free(parent);
+
+    guint32 crc = 0;
+    gint64 size = 0;
+    gchar *sha1 = NULL;
+    gchar *error = NULL;
+    err = copy_one(src, dst, &crc, &size, &sha1, NULL, &error);
+    g_free(src);
+
+    GPtrArray *media = g_ptr_array_new_with_free_func(
+        (GDestroyNotify)rh_media_file_free);
+    if (err == RH_OK) {
+        remember_file(&writes, dst);
+        RhMediaFile *file = rh_media_file_new();
+        file->kind = g_strdup(kind);
+        file->filename = g_strdup(stored);
+        file->has_size = TRUE;
+        file->size = size;
+        if (entry->attach_kind == RH_ATTACH_PATCH) {
+            file->crc32 = g_strdup_printf("%08x", crc);
+            file->sha1 = g_strdup(sha1);
+        }
+        file->sort = 0;
+        g_ptr_array_add(media, file);
+    }
+    g_free(sha1);
+
+    if (err == RH_OK) {
+        if (entry->attach_kind == RH_ATTACH_PATCH) {
+            GPtrArray *names = g_ptr_array_new();
+            g_ptr_array_add(names, (gpointer)entry->attach_target);
+            merge_patch_type(game, names);
+            g_ptr_array_free(names, TRUE);
+        }
+        err = store_begin(store);
+        if (err == RH_OK) {
+            if (create_game) {
+                GPtrArray *no_roms = g_ptr_array_new();
+                err = store_game_insert(store, game, no_roms, media, NULL);
+                g_ptr_array_free(no_roms, TRUE);
+            } else {
+                err = store_game_append_media(store, game, media);
+            }
+        }
+        if (err == RH_OK && options->job_id > 0)
+            err = store_job_item_set(store, options->job_id, (int)seq,
+                                     entry_label(entry), "import",
+                                     entry->platform, game->id, "imported", NULL);
+        if (err == RH_OK)
+            err = store_commit(store);
+        else
+            store_rollback(store);
+    }
+
+    g_ptr_array_free(media, TRUE);
+    g_free(dst);
+    g_free(stored);
+    g_free(game_dir_abs);
+
+    if (err != RH_OK) {
+        entry_writes_free(&writes, TRUE);
+        if (error == NULL)
+            error = g_strdup(rh_err_str(err));
+        *out_message = error;
+        rh_game_free(game);
+        return ENTRY_FAILED;
+    }
+
+    entry_writes_free(&writes, FALSE);
+    rh_game_free(game);
+    *out_message = NULL;
+    return ENTRY_IMPORTED;
+}
+
 void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
 {
     if (plan == NULL || root == NULL)
@@ -1842,6 +2193,20 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
         if (entry->game_dir == NULL)
             continue;
         gchar *dir = g_build_filename(root, entry->game_dir, NULL);
+
+        /* 附件只有唯一落点（patcher/ 或媒体目录），不按 ROM 规则探测。 */
+        if (entry->attach_kind != RH_ATTACH_NONE) {
+            if (entry->attach_target != NULL) {
+                gchar *full =
+                    g_build_filename(dir, entry->attach_target, NULL);
+                if (g_file_test(full, G_FILE_TEST_EXISTS))
+                    g_ptr_array_add(entry->collisions,
+                                    g_strdup(entry->attach_target));
+                g_free(full);
+            }
+            g_free(dir);
+            continue;
+        }
 
         for (guint i = 0; i < entry->roms->len; i++) {
             /* 已在查重对话框里由用户处置过的 ROM 不再算冲突：忽略的不会写入，
@@ -1886,8 +2251,17 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
     if (out_renamed != NULL)
         *out_renamed = 0;
 
+    if (entry->attach_kind != RH_ATTACH_NONE)
+        return execute_attachment(store, entry, options, seq, out_message);
+
     if (entry->is_patch_bundle)
         return execute_patch_bundle(store, entry, options, seq, out_message);
+
+    if (entry->needs_attach_decision) {
+        /* 交互阶段没判定的条目不猜：宁可跳过，也不把补丁当游戏导进去。 */
+        *out_message = g_strdup("未判定是游戏还是补丁/媒体");
+        return ENTRY_SKIPPED;
+    }
 
     if (entry->platform == NULL || entry->game_dir == NULL) {
         *out_message = g_strdup("平台未确定");

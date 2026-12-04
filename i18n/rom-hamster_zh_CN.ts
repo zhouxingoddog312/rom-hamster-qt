@@ -1020,7 +1020,7 @@
 <context>
     <name>ImportDupsDialog</name>
     <message>
-        <location filename="../src/gui/import-dups-dialog.cpp" line="+47"/>
+        <location filename="../src/gui/import-dups-dialog.cpp" line="+48"/>
         <source>Duplicate Files Found</source>
         <translation>发现重复文件</translation>
     </message>
@@ -1099,7 +1099,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/window-main.cpp" line="+180"/>
+        <location filename="../src/gui/window-main.cpp" line="+185"/>
         <source>Library: %1</source>
         <translation>库：%1</translation>
     </message>
@@ -1129,12 +1129,12 @@
         <translation>打开库目录</translation>
     </message>
     <message>
-        <location line="+763"/>
+        <location line="+1071"/>
         <source>Failed to check duplicates: %1</source>
         <translation>查重失败：%1</translation>
     </message>
     <message>
-        <location line="-732"/>
+        <location line="-1040"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
@@ -1337,11 +1337,12 @@ Select an existing game to which the patches will be added.</source>
     </message>
     <message>
         <location line="+7"/>
+        <location line="+115"/>
         <source>Filter by game name, platform, or directory</source>
         <translation>按游戏名、平台或目录筛选</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="-107"/>
         <source>Assign to This Game</source>
         <translation>归属到此游戏</translation>
     </message>
@@ -1351,7 +1352,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>不归属</translation>
     </message>
     <message>
-        <location line="+37"/>
+        <location line="+238"/>
         <source>Read-Only Library</source>
         <translation>只读库</translation>
     </message>
@@ -1361,24 +1362,50 @@ Select an existing game to which the patches will be added.</source>
         <translation>当前库以只读方式打开，不能导入。</translation>
     </message>
     <message>
-        <location line="+386"/>
+        <location line="+294"/>
+        <source>patch</source>
+        <translation>补丁</translation>
+    </message>
+    <message>
+        <location line="+149"/>
+        <source>Files scanned: %1
+Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)
+Media files: %3, patch files: %4, attachments %20
+Skipped: unknown types %5, undetermined game/attachment %21
+Patch-only archives: %7 total, unassigned %17 (skipped during execution)
+Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
+Undetermined platform (skipped during execution): %11
+Encoding-guessed names: %13, escaped names: %14
+Skipped as duplicates: %18</source>
+        <translation>扫描文件：%1
+待导入条目：%2（新建游戏 %15，纯补丁包 %16，空 ROM 条目 %19）
+媒体文件：%3，补丁文件：%4，附件 %20
+已跳过：未知类型 %5，未判定游戏或附件 %21
+纯补丁包：共 %7，未归属 %17（执行时跳过）
+平台不确定的压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
+平台未确定（执行时跳过）：%11
+编码推测名：%13，转义名：%14
+按重复跳过：%18</translation>
+    </message>
+    <message>
+        <location line="+52"/>
         <source>Errors:</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-392"/>
+        <location line="-501"/>
         <location line="+10"/>
         <location line="+5"/>
         <location line="+31"/>
-        <location line="+191"/>
-        <location line="+147"/>
-        <location line="+61"/>
+        <location line="+298"/>
+        <location line="+149"/>
+        <location line="+62"/>
         <location line="+54"/>
         <source>Import</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-1154"/>
+        <location line="-1465"/>
         <source>Checking duplicates (%1/%2): %3</source>
         <translation>正在检查重复文件（%1/%2）：%3</translation>
     </message>
@@ -1434,7 +1461,66 @@ Select an existing game to which the patches will be added.</source>
         <translation>将“%1”及其文件移入回收库？之后可在「管理游戏 ▸ 回收库」中还原。</translation>
     </message>
     <message>
-        <location line="+218"/>
+        <location line="+230"/>
+        <source>Game or Attachment</source>
+        <translation>游戏还是附件</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>File: %1
+Source directory: %2
+This file may be a game ROM, or a patch/media file belonging to a game.</source>
+        <translation>文件：%1
+来源目录：%2
+这个文件可能是游戏本体，也可能是属于某个游戏的补丁/媒体文件。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>This is a game (ROM)</source>
+        <translation>这是游戏本体（ROM）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This is a patch or media file</source>
+        <translation>这是补丁或媒体文件</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Type:</source>
+        <translation>类型：</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Patch (patcher/)</source>
+        <translation>补丁（patcher/）</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>The attachment belongs to</source>
+        <translation>附件归属</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>An existing game</source>
+        <translation>已有游戏</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>A new entry without ROM (add the ROM later)</source>
+        <translation>新建空 ROM 条目（之后补入 ROM）</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Game name:</source>
+        <translation>游戏名：</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Platform:</source>
+        <translation>平台：</translation>
+    </message>
+    <message>
+        <location line="+121"/>
         <source>An import task is already in progress.</source>
         <translation>已有导入任务在进行中。</translation>
     </message>
@@ -1454,7 +1540,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>正在预扫描（%1/%2）：%3</translation>
     </message>
     <message>
-        <location line="+37"/>
+        <location line="+39"/>
         <source>%1: %2</source>
         <translation>%1：%2</translation>
     </message>
@@ -1474,18 +1560,12 @@ Select an existing game to which the patches will be added.</source>
         <translation>纯补丁包只能归属到已有游戏；当前库为空，这些包将跳过。</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+98"/>
         <source>Unspecified (skipped during execution)</source>
         <translation>不指定（执行时跳过）</translation>
     </message>
     <message>
-        <location line="+14"/>
-        <location line="+42"/>
-        <source>%1 (%2 files)</source>
-        <translation>%1（%2 个文件）</translation>
-    </message>
-    <message>
-        <location line="-38"/>
+        <location line="+27"/>
         <source>Select Platform</source>
         <translation>指定平台</translation>
     </message>
@@ -1499,33 +1579,12 @@ Select a platform; unspecified entries will be skipped during execution.</source
 请选择平台；不指定的条目将在执行时跳过。</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+85"/>
         <source>Checking for duplicate files…</source>
         <translation>正在检查重复文件…</translation>
     </message>
     <message>
-        <location line="+108"/>
-        <source>Files scanned: %1
-Entries to import: %2 (new games %15, patch-only archives %16)
-Media files: %3, patch files: %4
-Skipped: unknown types %5, top-level media %6
-Patch-only archives: %7 total, unassigned %17 (skipped during execution)
-Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
-Undetermined platform (skipped during execution): %11
-Encoding-guessed names: %13, escaped names: %14
-Skipped as duplicates: %18</source>
-        <translation>扫描文件：%1
-本次导入条目：%2（新建游戏 %15，纯补丁包 %16）
-其中媒体文件：%3，补丁文件：%4
-跳过：未知类型 %5，顶层媒体 %6
-纯补丁包：共 %7，未归属 %17（执行时跳过）
-待定平台压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
-平台未定（执行时跳过）：%11
-编码推测名：%13，转义名：%14
-因重复跳过：%18</translation>
-    </message>
-    <message>
-        <location line="+34"/>
+        <location line="+144"/>
         <source>Existing files in target directories: %1</source>
         <translation>目标目录已有同名文件：%1</translation>
     </message>
@@ -1545,22 +1604,17 @@ Skipped as duplicates: %18</source>
         <translation>条目：</translation>
     </message>
     <message>
-        <location line="-151"/>
+        <location line="-187"/>
         <source>unspecified</source>
         <translation>未指定</translation>
     </message>
     <message>
-        <location line="+180"/>
+        <location line="+216"/>
         <source>Confirm Import</source>
         <translation>确认导入</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>%1 import entries will be processed (new games %2, patch-only archives %3). Continue?</source>
-        <translation>将处理 %1 个导入条目（新建游戏 %2，纯补丁包 %3），是否继续？</translation>
-    </message>
-    <message>
-        <location line="+5"/>
+        <location line="+7"/>
         <source>%1 source directories failed to scan; see details.</source>
         <translation>有 %1 个来源目录扫描失败，详见详情。</translation>
     </message>
@@ -1570,13 +1624,18 @@ Skipped as duplicates: %18</source>
         <translation>正在导入…</translation>
     </message>
     <message>
-        <location line="-209"/>
-        <location line="+209"/>
+        <location line="-212"/>
+        <location line="+212"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="-44"/>
+        <source>%1 import entries will be processed (new games %2, patch-only archives %3, empty-ROM entries %4). Continue?</source>
+        <translation>将导入 %1 个条目（新建游戏 %2，纯补丁包 %3，空 ROM 条目 %4）。继续？</translation>
+    </message>
+    <message>
+        <location line="+59"/>
         <source>Importing: %1</source>
         <translation>正在导入：%1</translation>
     </message>
@@ -1608,12 +1667,12 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-1064"/>
+        <location line="-1375"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>
     <message>
-        <location line="+567"/>
+        <location line="+768"/>
         <source>Open a library before importing.</source>
         <translation>请先打开库再导入。</translation>
     </message>

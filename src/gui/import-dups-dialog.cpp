@@ -18,7 +18,8 @@ int countDupCandidates(const RhImportPlan *plan)
     for (guint i = 0; i < plan->entries->len; i++) {
         RhImportPlanEntry *entry = static_cast<RhImportPlanEntry *>(
             g_ptr_array_index(plan->entries, i));
-        if (entry->is_patch_bundle || entry->platform == nullptr
+        if (entry->is_patch_bundle || entry->attach_kind != RH_ATTACH_NONE
+            || entry->platform == nullptr
             || entry->game_dir == nullptr || entry->roms == nullptr)
             continue;
         count += static_cast<int>(entry->roms->len);

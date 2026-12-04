@@ -10,6 +10,7 @@
 #include <glib.h>
 
 extern "C" {
+#include "classify.h"
 #include "dat.h"
 #include "dat-fetch.h"
 #include "dat-source.h"
@@ -24,6 +25,7 @@ extern "C" {
 #include "rh-err.h"
 #include "rh-path.h"
 #include "rh-records.h"
+#include "rh-str.h"
 #include "rh-ui.h"
 #include "store.h"
 }

@@ -24,6 +24,16 @@ typedef struct {
     GBytes *filename_raw;  /* 同一路径的原始字节 */
 } RhImportMediaFile;
 
+/*
+ * 单独出现的文件（顶层补丁、顶层媒体、.pkg 这类二义后缀）既可能是游戏本体，
+ * 也可能属于某个已有/新建游戏。导入前由用户判定，再按此决定落盘位置。
+ */
+typedef enum {
+    RH_ATTACH_NONE = 0,   /* 未判定：仍按游戏本体处理 */
+    RH_ATTACH_PATCH = 1,  /* 补丁：落 <游戏目录>/patcher/ */
+    RH_ATTACH_MEDIA = 2   /* 媒体：落 <游戏目录>/<类型目录>/ */
+} RhAttachKind;
+
 /* 导入前查重时用户可选的处置。默认忽略，避免无提示覆盖。 */
 typedef enum {
     RH_DUP_IGNORE = 0,
@@ -66,7 +76,11 @@ typedef struct {
     gboolean   target_exists;     /* 目标目录已存在（只读探测） */
     gboolean   is_arcade;         /* 街机 ZIP：一个包就是一个游戏 */
     gboolean   is_patch_bundle;   /* 纯补丁包：roms 保存外层包，patches 保存包内补丁 */
-    gchar     *target_game_id;    /* 纯补丁包归属的已有游戏 ID，未指定为 NULL */
+    gchar     *target_game_id;    /* 纯补丁包/附件归属的已有游戏 ID，未指定为 NULL */
+    gboolean   needs_attach_decision; /* 导入前必须询问“游戏本体 or 补丁/媒体” */
+    RhAttachKind attach_kind;     /* 判定为附属物后的类型 */
+    gchar     *attach_media_kind; /* attach_kind = MEDIA 时的媒体类型 */
+    gchar     *attach_target;     /* 附件落点（相对游戏目录，如 patcher/x.ips） */
     gchar     *rom_format;        /* raw/zip/7z；归档条目按外层容器填写 */
     GPtrArray *dups;              /* RhImportDup*，导入前查重结果 */
     GPtrArray *collisions;        /* gchar*：目标位置已存在的文件（相对游戏目录） */
@@ -80,7 +94,7 @@ typedef struct {
     gchar     *root_platform;
     guint      files_scanned;
     guint      skipped_unknown;
-    guint      skipped_media;
+    guint      pending_attachments;   /* 待用户判定“游戏 or 补丁/媒体”的条目数 */
     guint      guessed_names;  /* 按 GB18030 推测成功的名字数 */
     guint      escaped_names;  /* 无法解码、只能转义的名字数 */
     guint      skipped_patch_archives;    /* 纯补丁包：预扫描发现数，同时生成待归属条目 */
@@ -118,6 +132,29 @@ gboolean rh_import_entry_assign_platform(RhImportPlanEntry *entry,
 gboolean rh_import_entry_assign_patch_target(RhImportPlanEntry *entry,
                                              RhStore *store,
                                              const char *game_id);
+/* 判定为游戏本体：清除待判定标记，照常走平台判定与导入流程。 */
+void rh_import_entry_set_game(RhImportPlanEntry *entry);
+/*
+ * 判定为补丁/媒体：按类型计算落点（patcher/ 或 <类型目录>/），
+ * 清空平台与归属，随后必须调用下面两个归属函数之一。
+ * kind 为 MEDIA 时 media_kind 必须是合法媒体类型。
+ */
+gboolean rh_import_entry_set_attachment(RhImportPlanEntry *entry,
+                                        const RhPlatformRules *rules,
+                                        RhAttachKind kind,
+                                        const char *media_kind);
+/* 附件归属到已有游戏：设置 target_game_id、平台与游戏目录。 */
+gboolean rh_import_entry_assign_attachment_game(RhImportPlanEntry *entry,
+                                                RhStore *store,
+                                                const char *game_id);
+/*
+ * 附件新建条目：以 name（为空时沿用文件名主名）与 platform 建 game_dir。
+ * 目标目录已存在时执行阶段会并入该游戏，不再新建一行。
+ */
+gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
+                                         const char *name,
+                                         const char *platform,
+                                         const char *root);
 /*
  * 导入前查重：对每个 ROM 按 size + canon_sha1/sha1 找库内已有文件。
  * 结果写入 entry->dups，可重复调用（先清空旧结果）。只读，不改计划其他字段。

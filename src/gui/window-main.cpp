@@ -14,6 +14,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -36,8 +38,11 @@
 #include <QToolBar>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVector>
 
 #include <QApplication>
+
+#include <algorithm>
 
 #include "config-editor-dialog.h"
 #include "config-paths.h"
@@ -727,6 +732,207 @@ static QString choosePatchTarget(QWidget *parent, const GPtrArray *games,
                                               : QString();
 }
 
+/* R9：单独出现的补丁/媒体/.pkg 的判定结果。 */
+struct AttachmentDecision {
+    bool aborted = false;
+    RhAttachKind kind = RH_ATTACH_NONE; /* NONE 表示“游戏本体” */
+    QString mediaKind;
+    QString gameId;
+    QString newName;
+    QString platform;
+};
+
+/*
+ * 先问这个文件是游戏本体还是补丁/媒体；选附属物时再定归属：
+ * 归入已有游戏，或空 ROM 新建条目（名字默认取文件名主名）。
+ */
+static AttachmentDecision askAttachmentDecision(QWidget *parent,
+                                                const QString &fileName,
+                                                const QString &source,
+                                                const GPtrArray *games,
+                                                const RhPlatformRules *rules,
+                                                RhAttachKind suggested,
+                                                const QString &suggestedMediaKind)
+{
+    AttachmentDecision decision;
+
+    QDialog dialog(parent);
+    dialog.setWindowTitle(
+        QCoreApplication::translate("MainWindow", "Game or Attachment"));
+    dialog.resize(620, 460);
+
+    QVBoxLayout *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(
+        QCoreApplication::translate(
+            "MainWindow",
+            "File: %1\nSource directory: %2\n"
+            "This file may be a game ROM, or a patch/media file belonging to a game.")
+            .arg(fileName, QDir::toNativeSeparators(source)), &dialog));
+
+    QRadioButton *asGame = new QRadioButton(
+        QCoreApplication::translate("MainWindow", "This is a game (ROM)"), &dialog);
+    QRadioButton *asAttach = new QRadioButton(
+        QCoreApplication::translate("MainWindow", "This is a patch or media file"),
+        &dialog);
+    layout->addWidget(asGame);
+    layout->addWidget(asAttach);
+    (suggested == RH_ATTACH_NONE ? asGame : asAttach)->setChecked(true);
+
+    QHBoxLayout *kindRow = new QHBoxLayout;
+    kindRow->addWidget(new QLabel(
+        QCoreApplication::translate("MainWindow", "Type:"), &dialog));
+    QComboBox *kindBox = new QComboBox(&dialog);
+    kindBox->addItem(QCoreApplication::translate("MainWindow", "Patch (patcher/)"),
+                     QStringLiteral("patch"));
+    for (gsize i = 0; i < G_N_ELEMENTS(rh_media_kind_names); i++) {
+        const gchar *kind = rh_media_kind_names[i];
+        if (g_strcmp0(kind, "patcher") == 0)
+            continue;
+        const gchar *dir = rh_platform_media_dir(rules, kind);
+        kindBox->addItem(QString::fromUtf8(dir != nullptr ? dir : kind),
+                         QString::fromUtf8(kind));
+    }
+    if (!suggestedMediaKind.isEmpty()) {
+        const int index = kindBox->findData(suggestedMediaKind);
+        if (index > 0)
+            kindBox->setCurrentIndex(index);
+    }
+    kindRow->addWidget(kindBox, 1);
+    layout->addLayout(kindRow);
+
+    QGroupBox *targetBox = new QGroupBox(
+        QCoreApplication::translate("MainWindow", "The attachment belongs to"),
+        &dialog);
+    QVBoxLayout *targetLayout = new QVBoxLayout(targetBox);
+    QRadioButton *toExisting = new QRadioButton(
+        QCoreApplication::translate("MainWindow", "An existing game"), targetBox);
+    targetLayout->addWidget(toExisting);
+    QLineEdit *search = new QLineEdit(targetBox);
+    search->setPlaceholderText(QCoreApplication::translate(
+        "MainWindow", "Filter by game name, platform, or directory"));
+    targetLayout->addWidget(search);
+    QComboBox *gameBox = new QComboBox(targetBox);
+    targetLayout->addWidget(gameBox);
+
+    QRadioButton *toNew = new QRadioButton(
+        QCoreApplication::translate(
+            "MainWindow", "A new entry without ROM (add the ROM later)"),
+        targetBox);
+    targetLayout->addWidget(toNew);
+    QHBoxLayout *nameRow = new QHBoxLayout;
+    nameRow->addWidget(new QLabel(
+        QCoreApplication::translate("MainWindow", "Game name:"), targetBox));
+    QLineEdit *nameEdit = new QLineEdit(targetBox);
+    nameEdit->setText(QFileInfo(fileName).completeBaseName());
+    nameRow->addWidget(nameEdit, 1);
+    nameRow->addWidget(new QLabel(
+        QCoreApplication::translate("MainWindow", "Platform:"), targetBox));
+    QComboBox *platformBox = new QComboBox(targetBox);
+    const GPtrArray *all = rh_platform_all(rules);
+    for (guint i = 0; i < all->len; i++) {
+        const RhPlatform *platform =
+            static_cast<const RhPlatform *>(g_ptr_array_index(all, i));
+        platformBox->addItem(QString::fromUtf8(platform->id),
+                             QString::fromUtf8(platform->id));
+    }
+    nameRow->addWidget(platformBox, 1);
+    targetLayout->addLayout(nameRow);
+    layout->addWidget(targetBox);
+
+    QDialogButtonBox *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+
+    /* 已有游戏按文件名相似度排序，最像的排前面。 */
+    struct GameItem {
+        int score;
+        QString label;
+        QString id;
+    };
+    QVector<GameItem> items;
+    const QByteArray stemUtf8 =
+        QFileInfo(fileName).completeBaseName().toUtf8();
+    if (games != nullptr) {
+        for (guint i = 0; i < games->len; i++) {
+            const RhGame *game =
+                static_cast<const RhGame *>(g_ptr_array_index(games, i));
+            const int score = rh_str_similarity(
+                stemUtf8.constData(), game->name != nullptr ? game->name : "");
+            items.append({score,
+                          QStringLiteral("%1 [%2] — %3 (%4%)")
+                              .arg(QString::fromUtf8(game->name),
+                                   QString::fromUtf8(game->platform),
+                                   QString::fromUtf8(game->dir_path))
+                              .arg(score),
+                          QString::fromUtf8(game->id)});
+        }
+        std::sort(items.begin(), items.end(),
+                  [](const GameItem &a, const GameItem &b) {
+                      return a.score > b.score;
+                  });
+    }
+
+    const auto refill = [&items, gameBox, search]() {
+        gameBox->clear();
+        const QString keyword = search->text().trimmed();
+        for (const GameItem &item : items) {
+            if (!keyword.isEmpty()
+                && !item.label.contains(keyword, Qt::CaseInsensitive))
+                continue;
+            gameBox->addItem(item.label, item.id);
+        }
+    };
+
+    QObject::connect(search, &QLineEdit::textChanged, &dialog, refill);
+    refill();
+
+    const auto sync = [=]() {
+        const bool attach = asAttach->isChecked();
+        kindBox->setEnabled(attach);
+        targetBox->setEnabled(attach);
+        const bool existing = attach && toExisting->isChecked();
+        search->setEnabled(existing);
+        gameBox->setEnabled(existing);
+        const bool create = attach && toNew->isChecked();
+        nameEdit->setEnabled(create);
+        platformBox->setEnabled(create);
+        buttons->button(QDialogButtonBox::Ok)
+            ->setEnabled(!attach
+                         || (existing ? gameBox->count() > 0
+                                      : platformBox->count() > 0
+                                            && !nameEdit->text().trimmed().isEmpty()));
+    };
+    QObject::connect(asGame, &QRadioButton::toggled, &dialog, sync);
+    QObject::connect(asAttach, &QRadioButton::toggled, &dialog, sync);
+    QObject::connect(toExisting, &QRadioButton::toggled, &dialog, sync);
+    QObject::connect(toNew, &QRadioButton::toggled, &dialog, sync);
+    QObject::connect(nameEdit, &QLineEdit::textChanged, &dialog, sync);
+    (items.isEmpty() ? toNew : toExisting)->setChecked(true);
+    sync();
+
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        decision.aborted = true;
+        return decision;
+    }
+
+    if (!asAttach->isChecked())
+        return decision;
+
+    decision.kind = kindBox->currentData().toString() == QLatin1String("patch")
+        ? RH_ATTACH_PATCH : RH_ATTACH_MEDIA;
+    if (decision.kind == RH_ATTACH_MEDIA)
+        decision.mediaKind = kindBox->currentData().toString();
+    if (toExisting->isChecked()) {
+        decision.gameId = gameBox->currentData().toString();
+    } else {
+        decision.newName = nameEdit->text().trimmed();
+        decision.platform = platformBox->currentData().toString();
+    }
+    return decision;
+}
+
 void MainWindow::startImport(const QStringList &directories)
 {
     if (m_store == nullptr) {
@@ -810,9 +1016,11 @@ void MainWindow::startImport(const QStringList &directories)
         int mediaCount = 0;
         int patchCount = 0;
         int ambiguousEntries = 0;
+        int attachmentFiles = 0;
+        int emptyRomGames = 0;
         guint filesScanned = 0;
         guint skippedUnknown = 0;
-        guint skippedMedia = 0;
+        guint pendingAttachments = 0;
         guint patchArchives = 0;
         guint unassignedPatchArchives = 0;
         guint mixedArchives = 0;
@@ -837,7 +1045,7 @@ void MainWindow::startImport(const QStringList &directories)
             entries += static_cast<int>(result.plan->entries->len);
             filesScanned += result.plan->files_scanned;
             skippedUnknown += result.plan->skipped_unknown;
-            skippedMedia += result.plan->skipped_media;
+            pendingAttachments += result.plan->pending_attachments;
             patchArchives += result.plan->skipped_patch_archives;
             mixedArchives += result.plan->skipped_mixed_archives;
             ambiguousArchives += result.plan->skipped_ambiguous_archives;
@@ -846,7 +1054,7 @@ void MainWindow::startImport(const QStringList &directories)
         }
 
         GPtrArray *patchTargets = nullptr;
-        if (patchArchives > 0) {
+        if (patchArchives > 0 || pendingAttachments > 0) {
             RhGameFilter filter = {0};
             filter.order_by = "name";
             filter.limit = -1;
@@ -871,6 +1079,71 @@ void MainWindow::startImport(const QStringList &directories)
                 RhImportPlanEntry *entry = static_cast<RhImportPlanEntry *>(
                     g_ptr_array_index(result.plan->entries, i));
 
+                if (entry->needs_attach_decision) {
+                    const QString fileName = QString::fromUtf8(
+                        entry->roms->len > 0
+                            ? static_cast<const gchar *>(
+                                  g_ptr_array_index(entry->roms, 0))
+                            : entry->name);
+                    RhAttachKind suggested = RH_ATTACH_NONE;
+                    if (entry->attach_media_kind != nullptr) {
+                        suggested = RH_ATTACH_MEDIA;
+                    } else if (entry->roms->len > 0) {
+                        RhClassifyResult *classified = rh_classify_file(
+                            m_rules,
+                            static_cast<const gchar *>(
+                                g_ptr_array_index(entry->roms, 0)));
+                        if (classified->kind == RH_CLASSIFY_PATCH)
+                            suggested = RH_ATTACH_PATCH;
+                        rh_classify_result_free(classified);
+                    }
+
+                    const AttachmentDecision decision = askAttachmentDecision(
+                        this, fileName, result.source, patchTargets, m_rules,
+                        suggested,
+                        entry->attach_media_kind != nullptr
+                            ? QString::fromUtf8(entry->attach_media_kind)
+                            : QString());
+                    if (decision.aborted) {
+                        if (patchTargets != nullptr)
+                            g_ptr_array_unref(patchTargets);
+                        rh_import_plans_free(plans);
+                        m_importing = false;
+                        return;
+                    }
+
+                    if (decision.kind == RH_ATTACH_NONE) {
+                        rh_import_entry_set_game(entry);
+                    } else {
+                        const QByteArray mediaUtf8 = decision.mediaKind.toUtf8();
+                        const gboolean converted = rh_import_entry_set_attachment(
+                            entry, m_rules, decision.kind,
+                            decision.kind == RH_ATTACH_MEDIA
+                                ? mediaUtf8.constData() : nullptr);
+                        if (converted) {
+                            if (!decision.gameId.isEmpty()) {
+                                const QByteArray idUtf8 = decision.gameId.toUtf8();
+                                rh_import_entry_assign_attachment_game(
+                                    entry, m_store, idUtf8.constData());
+                            } else {
+                                const QByteArray nameUtf8 =
+                                    decision.newName.toUtf8();
+                                const QByteArray platUtf8 =
+                                    decision.platform.toUtf8();
+                                rh_import_entry_assign_new_game(
+                                    entry, nameUtf8.constData(),
+                                    platUtf8.constData(),
+                                    rootUtf8.constData());
+                                emptyRomGames++;
+                            }
+                            attachmentFiles++;
+                        } else {
+                            /* 判定失败时退回游戏本体，条目仍可走既有流程 */
+                            rh_import_entry_set_game(entry);
+                        }
+                    }
+                }
+
                 if (entry->is_patch_bundle) {
                     const QString gameId = choosePatchTarget(
                         this, patchTargets, QString::fromUtf8(entry->name), result.source);
@@ -879,7 +1152,9 @@ void MainWindow::startImport(const QStringList &directories)
                         rh_import_entry_assign_patch_target(entry, m_store,
                                                             idUtf8.constData());
                     }
-                } else if (entry->platform == nullptr) {
+                } else if (entry->attach_kind == RH_ATTACH_NONE
+                           && entry->roms->len > 0
+                           && entry->platform == nullptr) {
                     GPtrArray *found = entry->roms->len > 0
                         ? rh_platform_candidates_for_file(
                               m_rules,
@@ -939,6 +1214,8 @@ void MainWindow::startImport(const QStringList &directories)
                 if (entry->is_patch_bundle) {
                     if (entry->target_game_id == nullptr)
                         unassignedPatchArchives++;
+                } else if (entry->needs_attach_decision) {
+                    ambiguousEntries++;
                 } else if (entry->platform == nullptr) {
                     ambiguousEntries++;
                     if (entry->roms->len > 0
@@ -953,7 +1230,23 @@ void MainWindow::startImport(const QStringList &directories)
                 const QString entryPlat = entry->platform != nullptr
                     ? QString::fromUtf8(entry->platform)
                     : tr("unspecified");
-                if (entry->roms->len == 1) {
+                if (entry->attach_kind != RH_ATTACH_NONE && entry->roms->len > 0) {
+                    /* 附件：文件名 → 类型 → 目标游戏目录 */
+                    const QString fileName = QString::fromUtf8(
+                        static_cast<const gchar *>(
+                            g_ptr_array_index(entry->roms, 0)));
+                    const QString kind = entry->attach_kind == RH_ATTACH_PATCH
+                        ? tr("patch")
+                        : QString::fromUtf8(entry->attach_media_kind != nullptr
+                                                ? entry->attach_media_kind
+                                                : "");
+                    entriesText += QStringLiteral("  %1  → %2 → %3\n")
+                                       .arg(fileName, kind,
+                                            QString::fromUtf8(
+                                                entry->game_dir != nullptr
+                                                    ? entry->game_dir
+                                                    : ""));
+                } else if (entry->roms->len == 1) {
                     entriesText += QStringLiteral("  %1  [%2]\n")
                                        .arg(QString::fromUtf8(
                                                 static_cast<const gchar *>(
@@ -1093,9 +1386,9 @@ void MainWindow::startImport(const QStringList &directories)
 
         const QString detailText =
             tr("Files scanned: %1\n"
-               "Entries to import: %2 (new games %15, patch-only archives %16)\n"
-               "Media files: %3, patch files: %4\n"
-               "Skipped: unknown types %5, top-level media %6\n"
+               "Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)\n"
+               "Media files: %3, patch files: %4, attachments %20\n"
+               "Skipped: unknown types %5, undetermined game/attachment %21\n"
                "Patch-only archives: %7 total, unassigned %17 (skipped during execution)\n"
                "Archives with undetermined platforms: mixed %8, ambiguous %9"
                " (including unspecified %10, skipped during execution)\n"
@@ -1107,7 +1400,6 @@ void MainWindow::startImport(const QStringList &directories)
                 .arg(mediaCount)
                 .arg(patchCount)
                 .arg(skippedUnknown)
-                .arg(skippedMedia)
                 .arg(patchArchives)
                 .arg(mixedArchives)
                 .arg(ambiguousArchives)
@@ -1119,6 +1411,9 @@ void MainWindow::startImport(const QStringList &directories)
                 .arg(assignedPatchArchives)
                 .arg(unassignedPatchArchives)
                 .arg(dupIgnoredEntries)
+                .arg(emptyRomGames)
+                .arg(attachmentFiles)
+                .arg(pendingAttachments)
             + (entriesText.isEmpty()
                    ? QString()
                    : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")
@@ -1151,8 +1446,9 @@ void MainWindow::startImport(const QStringList &directories)
 
         ImportConfirmDialog confirm(
             tr("Confirm Import"),
-            tr("%1 import entries will be processed (new games %2, patch-only archives %3). Continue?")
-                .arg(importable).arg(newGames).arg(assignedPatchArchives),
+            tr("%1 import entries will be processed (new games %2, patch-only archives %3, empty-ROM entries %4). Continue?")
+                .arg(importable).arg(newGames).arg(assignedPatchArchives)
+                .arg(emptyRomGames),
             errors.isEmpty()
                 ? detailText
                 : detailText + QStringLiteral("\n\n")

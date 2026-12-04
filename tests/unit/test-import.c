@@ -69,7 +69,7 @@ static void test_plan_scan(void)
     g_assert_cmpuint(plan->entries->len, ==, 4);
     g_assert_cmpuint(plan->files_scanned, ==, 7);
     g_assert_cmpuint(plan->skipped_unknown, ==, 1);
-    g_assert_cmpuint(plan->skipped_media, ==, 0);
+    g_assert_cmpuint(plan->pending_attachments, ==, 0);
 
     RhImportPlanEntry *gb_entry = find(plan, "gb");
     g_assert_nonnull(gb_entry);
@@ -723,6 +723,121 @@ static void test_execute_conflict(void)
     RhGameFilter filter = {0};
     GPtrArray *games = store_games_list(store, &filter, &err);
     g_assert_cmpuint(games->len, ==, 0);
+    g_ptr_array_unref(games);
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+/* R9：单独出现的补丁/媒体先判定，再归入已有游戏或空 ROM 新条目。 */
+static void test_attachment_flow(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+
+    write_file(src, "hack.ips", "patch-bytes");
+    write_file(src, "cover.png", "img-bytes");
+
+    RhStore *store = open_store_at(lib);
+
+    /* 已有游戏：补丁应落到它的 patcher/ 下 */
+    RhGame *target = rh_game_new();
+    target->id = g_strdup("aaaa0001");
+    target->platform = g_strdup("gb");
+    target->name = g_strdup("Tetris");
+    target->game_main_name = g_strdup("Tetris");
+    target->dir_path = g_strdup("gb/Tetris");
+    GPtrArray *empty_roms = g_ptr_array_new();
+    GPtrArray *empty_media = g_ptr_array_new();
+    g_assert_cmpint(store_game_insert(store, target, empty_roms, empty_media, NULL),
+                    ==, RH_OK);
+    g_ptr_array_free(empty_roms, TRUE);
+    g_ptr_array_free(empty_media, TRUE);
+    rh_game_free(target);
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->pending_attachments, ==, 2);
+    g_assert_cmpuint(plan->entries->len, ==, 2);
+
+    RhImportPlanEntry *patch_entry = find(plan, "hack");
+    g_assert_nonnull(patch_entry);
+    g_assert_true(patch_entry->needs_attach_decision);
+    g_assert_true(rh_import_entry_set_attachment(patch_entry, rules,
+                                                 RH_ATTACH_PATCH, NULL));
+    g_assert_cmpstr(patch_entry->attach_target, ==, "patcher/hack.ips");
+    g_assert_cmpuint(patch_entry->roms->len, ==, 1);
+    g_assert_null(patch_entry->platform);
+
+    RhImportPlanEntry *media_entry = find(plan, "cover");
+    g_assert_nonnull(media_entry);
+    g_assert_true(media_entry->needs_attach_decision);
+    g_assert_cmpstr(media_entry->attach_media_kind, ==, "covers");
+    g_assert_true(rh_import_entry_set_attachment(media_entry, rules,
+                                                 RH_ATTACH_MEDIA, "covers"));
+    g_assert_cmpstr(media_entry->attach_target, ==, "covers/cover.png");
+
+    g_assert_true(rh_import_entry_assign_attachment_game(patch_entry, store,
+                                                         "aaaa0001"));
+    g_assert_cmpstr(patch_entry->game_dir, ==, "gb/Tetris");
+    g_assert_cmpstr(patch_entry->platform, ==, "gb");
+
+    g_assert_true(rh_import_entry_assign_new_game(media_entry, "My Cover Game",
+                                                  "gb", lib));
+    g_assert_cmpstr(media_entry->game_dir, ==, "gb/My Cover Game");
+    rh_import_plan_set_root(plan, lib);
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 2);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    g_assert_cmpuint(stats.failed, ==, 0);
+
+    gchar *patch_path =
+        g_build_filename(lib, "gb", "Tetris", "patcher", "hack.ips", NULL);
+    gchar *content = NULL;
+    g_assert_true(g_file_get_contents(patch_path, &content, NULL, NULL));
+    g_assert_cmpstr(content, ==, "patch-bytes");
+    g_free(content);
+    g_free(patch_path);
+
+    gchar *cover_path = g_build_filename(lib, "gb", "My Cover Game", "covers",
+                                         "cover.png", NULL);
+    g_assert_true(g_file_test(cover_path, G_FILE_TEST_IS_REGULAR));
+    g_free(cover_path);
+
+    /* 空 ROM 新条目：games 有行、roms 为空、covers 一条 */
+    RhGameFilter filter = {0};
+    GPtrArray *games = store_games_list(store, &filter, &err);
+    g_assert_cmpuint(games->len, ==, 2);
+    const RhGame *created = NULL;
+    for (guint i = 0; i < games->len; i++) {
+        const RhGame *game = g_ptr_array_index(games, i);
+        if (g_strcmp0(game->dir_path, "gb/My Cover Game") == 0)
+            created = game;
+    }
+    g_assert_nonnull(created);
+    g_assert_cmpstr(created->platform, ==, "gb");
+    GPtrArray *roms = store_roms_for_game(store, created->id, &err);
+    g_assert_cmpuint(roms->len, ==, 0);
+    g_ptr_array_unref(roms);
+    GPtrArray *media = store_media_for_game(store, created->id, NULL, &err);
+    g_assert_cmpuint(media->len, ==, 1);
+    RhMediaFile *cover = g_ptr_array_index(media, 0);
+    g_assert_cmpstr(cover->kind, ==, "covers");
+    g_assert_cmpstr(cover->filename, ==, "covers/cover.png");
+    g_ptr_array_unref(media);
     g_ptr_array_unref(games);
 
     rh_import_plan_free(plan);
@@ -1750,6 +1865,7 @@ int main(int argc, char **argv)
     g_test_add_func("/import/execute-dat-names", test_execute_dat_names);
     g_test_add_func("/import/execute-conflict", test_execute_conflict);
     g_test_add_func("/import/collision-coexist", test_collision_coexist);
+    g_test_add_func("/import/attachment-flow", test_attachment_flow);
     g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
     g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
     g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);
