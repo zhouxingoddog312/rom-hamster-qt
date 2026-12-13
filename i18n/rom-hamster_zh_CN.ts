@@ -913,7 +913,22 @@
         <translation>多碟</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+5"/>
+        <source>Verified against DAT</source>
+        <translation>已与 DAT 校验一致</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Known bad dump</source>
+        <translation>已知坏 dump</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not verified</source>
+        <translation>未校验</translation>
+    </message>
+    <message>
+        <location line="+14"/>
         <source>Name</source>
         <translation>名称</translation>
     </message>
@@ -959,8 +974,8 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>ROM Status</source>
-        <translation>ROM 状态</translation>
+        <source>DAT Status</source>
+        <translation>DAT 校验</translation>
     </message>
 </context>
 <context>
@@ -987,12 +1002,12 @@
     </message>
     <message>
         <location line="+5"/>
-        <location line="+74"/>
+        <location line="+85"/>
         <source>Show Details</source>
         <translation>显示详情</translation>
     </message>
     <message>
-        <location line="-41"/>
+        <location line="-52"/>
         <source>These files already exist in the target directories:</source>
         <translation>目标目录中已存在以下文件：</translation>
     </message>
@@ -1012,7 +1027,7 @@
         <translation>跳过这些文件</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+45"/>
         <source>Hide Details</source>
         <translation>收起详情</translation>
     </message>
@@ -1129,12 +1144,12 @@
         <translation>打开库目录</translation>
     </message>
     <message>
-        <location line="+1071"/>
+        <location line="+1096"/>
         <source>Failed to check duplicates: %1</source>
         <translation>查重失败：%1</translation>
     </message>
     <message>
-        <location line="-1040"/>
+        <location line="-1065"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
@@ -1362,7 +1377,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>当前库以只读方式打开，不能导入。</translation>
     </message>
     <message>
-        <location line="+294"/>
+        <location line="+319"/>
         <source>patch</source>
         <translation>补丁</translation>
     </message>
@@ -1372,11 +1387,11 @@ Select an existing game to which the patches will be added.</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-515"/>
+        <location line="-540"/>
         <location line="+10"/>
         <location line="+5"/>
         <location line="+31"/>
-        <location line="+298"/>
+        <location line="+323"/>
         <location line="+163"/>
         <location line="+62"/>
         <location line="+54"/>
@@ -1384,7 +1399,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-1479"/>
+        <location line="-1504"/>
         <source>Checking duplicates (%1/%2): %3</source>
         <translation>正在检查重复文件（%1/%2）：%3</translation>
     </message>
@@ -1539,7 +1554,7 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>纯补丁包只能归属到已有游戏；当前库为空，这些包将跳过。</translation>
     </message>
     <message>
-        <location line="+98"/>
+        <location line="+121"/>
         <source>Unspecified (skipped during execution)</source>
         <translation>不指定（执行时跳过）</translation>
     </message>
@@ -1558,7 +1573,7 @@ Select a platform; unspecified entries will be skipped during execution.</source
 请选择平台；不指定的条目将在执行时跳过。</translation>
     </message>
     <message>
-        <location line="+85"/>
+        <location line="+87"/>
         <source>Checking for duplicate files…</source>
         <translation>正在检查重复文件…</translation>
     </message>
@@ -1669,7 +1684,7 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-1389"/>
+        <location line="-1414"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>
@@ -1985,12 +2000,12 @@ Error: %1</source>
         <translation>启动后导入目录</translation>
     </message>
     <message>
-        <location line="+194"/>
+        <location line="+196"/>
         <source>Select ROM Library Root Directory</source>
         <translation>选择 ROM 库根目录</translation>
     </message>
     <message>
-        <location line="-113"/>
+        <location line="-111"/>
         <source>Unable to create library root directory: %1</source>
         <translation>无法创建库根目录：%1</translation>
     </message>
@@ -2012,7 +2027,7 @@ Upgrade rom-hamster before writing to it.</source>
 请升级 rom-hamster 后再写入。</translation>
     </message>
     <message>
-        <location line="+75"/>
+        <location line="+73"/>
         <source>Welcome to rom-hamster</source>
         <translation>欢迎使用 rom-hamster</translation>
     </message>
@@ -2027,7 +2042,7 @@ Upgrade rom-hamster before writing to it.</source>
         <translation>跳过</translation>
     </message>
     <message>
-        <location line="-130"/>
+        <location line="-128"/>
         <source>Create New Library?</source>
         <translation>新建 ROM 库？</translation>
     </message>
@@ -2039,7 +2054,7 @@ Create a new empty library here?</source>
 是否在此新建一个空库？</translation>
     </message>
     <message>
-        <location line="+117"/>
+        <location line="+115"/>
         <source>No ROM library is open yet.
 
 Choose a library directory to get started — rom-hamster will create its database (romhamster.db) there and import your ROMs into it. You can create or switch libraries anytime from 「管理游戏 ▸ 切换库目录」.</source>

@@ -44,6 +44,7 @@ typedef enum {
 typedef struct {
     RhArchiveBranch branch;
     gchar     *platform;    /* ROM 候选唯一时给出平台 ID，否则 NULL */
+    GPtrArray *candidates;  /* gchar*：包内 ROM 命中过的平台 ID（去重，可能为空） */
     gboolean   ambiguous;   /* 平台候选不唯一或后缀二义 */
     guint      rom_count;
     guint      patch_count;

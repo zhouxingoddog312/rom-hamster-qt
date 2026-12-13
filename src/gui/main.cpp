@@ -230,6 +230,10 @@ int main(int argc, char *argv[])
     };
 
     MainWindow window(nullptr, QString(), QString(), nullptr);
+    /* 主窗口先显示，再打开库：否则「新建 ROM 库？」这类确认框会在空屏幕前
+     * 先弹出来，用户看不到它的父窗口。 */
+    window.show();
+    QApplication::processEvents();
 
     /* 打开库并把结果交给主窗口；dbPath 为空表示用 <root>/romhamster.db。
      * persist 为真时把根目录记为“上次使用”（手动选择路径）。
@@ -336,8 +340,6 @@ int main(int argc, char *argv[])
             }
         }
     }
-
-    window.show();
 
     /* 选库目录选择器的起始目录：取当前库根（或上次库根）的上级目录。不会在
      * 一个库目录里面再建库，所以从父目录开始选更合理；顶级根（盘符根/“/”）

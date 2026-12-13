@@ -178,6 +178,14 @@ QVariant GameTableModel::data(const QModelIndex &index, int role) const
     case ColDiscs:
         return game->is_multi_disc ? tr("Multi-disc") : QString();
     case ColStatus:
+        /* 这是 DAT 校验结论（good/baddump/unknown），与详情页里逐个文件的
+         * 落盘状态无关，所以用与详情页 DAT Verification 一致的中文说法。 */
+        if (g_strcmp0(game->rom_status, "good") == 0)
+            return tr("Verified against DAT");
+        if (g_strcmp0(game->rom_status, "baddump") == 0)
+            return tr("Known bad dump");
+        if (g_strcmp0(game->rom_status, "unknown") == 0)
+            return tr("Not verified");
         return QString::fromUtf8(game->rom_status != nullptr ? game->rom_status : "");
     default:
         return QVariant();
@@ -200,7 +208,7 @@ QVariant GameTableModel::headerData(int section, Qt::Orientation orientation,
     case ColRegion:    return tr("Region");
     case ColRating:    return tr("Rating");
     case ColDiscs:     return tr("Discs");
-    case ColStatus:    return tr("ROM Status");
+    case ColStatus:    return tr("DAT Status");
     default:           return QVariant();
     }
 }

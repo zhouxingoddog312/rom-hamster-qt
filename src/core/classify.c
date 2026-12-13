@@ -99,16 +99,9 @@ RhClassifyResult *rh_classify_file(const RhPlatformRules *rules, const char *fil
         return result;
     }
 
-    /* 3. 媒体（封面/截图/视频/…），按类型后缀白名单判定 */
-    const gchar *media_kind = rh_classify_media_kind(rules, filename);
-    if (media_kind != NULL) {
-        result->kind = RH_CLASSIFY_MEDIA;
-        result->media_kind = g_strdup(media_kind);
-        g_free(ext);
-        return result;
-    }
-
-    /* 4. ROM：普通后缀匹配 */
+    /* 3. ROM：先于媒体判定。像 .md 既是 Mega Drive 映像，又在
+     * [media_suffix_rules] 的 intro 里出现；真实库里 .md 几乎都是 ROM，
+     * 所以平台后缀优先，媒体只在其后才能认领（.png/.mp4 等不冲突）。 */
     GPtrArray *candidates = rh_platform_candidates_for_file(rules, filename);
     if (candidates->len > 0) {
         result->kind = RH_CLASSIFY_ROM;
@@ -124,6 +117,15 @@ RhClassifyResult *rh_classify_file(const RhPlatformRules *rules, const char *fil
         return result;
     }
     g_ptr_array_free(candidates, TRUE);
+
+    /* 4. 媒体（封面/截图/视频/…），按类型后缀白名单判定 */
+    const gchar *media_kind = rh_classify_media_kind(rules, filename);
+    if (media_kind != NULL) {
+        result->kind = RH_CLASSIFY_MEDIA;
+        result->media_kind = g_strdup(media_kind);
+        g_free(ext);
+        return result;
+    }
 
     /* 5. 补丁：属于某平台的 patch_formats，且不是该平台的 ROM 后缀 */
     for (guint i = 0; i < rh_platform_all(rules)->len; i++) {
@@ -148,6 +150,8 @@ void rh_archive_classify_free(RhArchiveClassifyResult *result)
     if (result == NULL)
         return;
     g_free(result->platform);
+    if (result->candidates != NULL)
+        g_ptr_array_free(result->candidates, TRUE);
     g_free(result);
 }
 
@@ -231,12 +235,17 @@ RhArchiveClassifyResult *rh_classify_archive(const RhPlatformRules *rules,
     }
 
     result->ambiguous = platform_ambiguous || g_hash_table_size(platform_ids) > 1;
-    if (g_hash_table_size(platform_ids) == 1) {
+    result->candidates = g_ptr_array_new_with_free_func(g_free);
+    const guint platform_count = g_hash_table_size(platform_ids);
+    if (platform_count > 0) {
         GHashTableIter iter;
         gpointer key = NULL;
         g_hash_table_iter_init(&iter, platform_ids);
-        if (g_hash_table_iter_next(&iter, &key, NULL))
-            result->platform = g_strdup(key);
+        while (g_hash_table_iter_next(&iter, &key, NULL)) {
+            g_ptr_array_add(result->candidates, g_strdup(key));
+            if (platform_count == 1)
+                result->platform = g_strdup(key);
+        }
     }
     g_hash_table_unref(platform_ids);
 
@@ -248,8 +257,10 @@ RhArchiveClassifyResult *rh_classify_archive(const RhPlatformRules *rules,
         result->branch = RH_ARCHIVE_ARCADE;
     else if (result->ambiguous)
         result->branch = RH_ARCHIVE_AMBIGUOUS;
+    /* 单个 ROM 包里附带 readme/nfo 之类未知杂项，仍算单 ROM 包：
+     * 未知条目不影响平台与本体，不该因为一个 .txt 就退回让用户手选。 */
     else if (result->rom_count == 1 && result->patch_count == 0 &&
-             result->media_count == 0 && result->unknown_count == 0)
+             result->media_count == 0)
         result->branch = RH_ARCHIVE_SINGLE_ROM;
     else
         result->branch = RH_ARCHIVE_MIXED;

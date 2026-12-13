@@ -47,6 +47,8 @@ void rh_import_entry_free(RhImportPlanEntry *entry)
     g_ptr_array_free(entry->media, TRUE);
     g_ptr_array_free(entry->patches, TRUE);
     g_ptr_array_free(entry->patches_raw, TRUE);
+    if (entry->platform_candidates != NULL)
+        g_ptr_array_free(entry->platform_candidates, TRUE);
     if (entry->dups != NULL)
         g_ptr_array_free(entry->dups, TRUE);
     if (entry->collisions != NULL)
@@ -246,15 +248,7 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
                           const char *full, const char *platform_hint);
 static gboolean dir_is_platform_container(const RhPlatformRules *rules,
                                           const char *path);
-
-static void scan_game_tree(RhImportPlan *plan, const RhPlatformRules *rules,
-                           const char *root, RhFName *subdir,
-                           const char *entry_name, guint depth,
-                           const char *platform_hint);
-static void scan_platform_container(RhImportPlan *plan,
-                                    const RhPlatformRules *rules,
-                                    const char *root, RhFName *subdir,
-                                    const char *platform_id, guint depth);
+static gchar *clean_game_name(const RhPlatformRules *rules, const char *display);
 /* 把新加入条目的 ROM 路径补上目录前缀（相对计划根），原始字节同步拼接。 */
 static void prefix_new_entries(RhImportPlan *plan, guint before,
                                const RhFName *subdir)
@@ -281,8 +275,13 @@ static void scan_game_tree(RhImportPlan *plan, const RhPlatformRules *rules,
                            const char *entry_name, guint depth,
                            const char *platform_hint)
 {
+    /* 目录名作游戏名时也剥掉尾部可识别后缀（如 "Sonic.md/" → "Sonic"），
+     * 但保留原串给后面的平台名判断用。 */
+    gchar *clean_name = clean_game_name(rules, entry_name);
     RhImportPlanEntry *entry = entry_new(subdir->display, subdir->raw,
-                                         entry_name);
+                                         clean_name != NULL ? clean_name
+                                                            : entry_name);
+    g_free(clean_name);
     gchar *dir_path = child_native_path(root, subdir);
     GDir *dir = dir_path != NULL ? g_dir_open(dir_path, 0, NULL) : NULL;
     if (dir == NULL) {
@@ -705,6 +704,36 @@ static gchar *container_format_for(const gchar *filename)
     return format != NULL ? format : g_strdup("raw");
 }
 
+/* 从显示名末尾逐层剥掉所有可识别后缀：归档后缀（.zip/.7z/...）、各平台
+ * ROM 后缀、补丁后缀（.ips/.bps/...）、媒体后缀（.png/.mp4/...），以及
+ * p8.png 这类复合后缀。只剥尾部、逐段判断，遇到不可识别的段就停，所以
+ * "Mr. Do" / "Foo v1.2" 里的点不会被误剥。
+ *
+ * 补丁/媒体后缀也要剥：hack.ips → hack、cover.png → cover，与原先
+ * rh_str_stem 只剥末段的行为保持一致。
+ *
+ * 例：Sonic.md.zip → Sonic.md → Sonic；celeste.p8.png → celeste.p8 → celeste。 */
+static gchar *clean_game_name(const RhPlatformRules *rules, const char *display)
+{
+    gchar *name = g_strdup(display != NULL ? display : "");
+    for (;;) {
+        RhClassifyResult *result = rh_classify_file(rules, name);
+        /* 任何非 UNKNOWN 的分类都说明当前末段是一个可识别后缀，剥掉它。 */
+        gboolean recognized = (result->kind != RH_CLASSIFY_UNKNOWN);
+        rh_classify_result_free(result);
+        if (!recognized)
+            break;
+        gchar *next = rh_str_stem(name);
+        if (next == NULL || g_strcmp0(next, name) == 0) {
+            g_free(next);
+            break;
+        }
+        g_free(name);
+        name = next;
+    }
+    return name;
+}
+
 static void add_single_entry(RhImportPlan *plan, const RhPlatformRules *rules,
                              const char *source_dir, RhFName *item,
                              gboolean ambiguous, gboolean is_arcade,
@@ -712,8 +741,9 @@ static void add_single_entry(RhImportPlan *plan, const RhPlatformRules *rules,
                              const gchar *fallback_platform,
                              const char *platform_hint)
 {
-    /* 单文件条目用去掉扩展名的主名作游戏名，避免生成 "xxx.zip/" 这样的目录 */
-    gchar *stem = rh_str_stem(item->display);
+    /* 单文件条目用剥掉全部可识别后缀的主名作游戏名，避免生成
+     * "Sonic.md/" 这种内层后缀残留的目录。 */
+    gchar *stem = clean_game_name(rules, item->display);
     RhImportPlanEntry *entry = entry_new("", NULL,
                                          stem != NULL ? stem : item->display);
     g_free(stem);
@@ -736,12 +766,27 @@ static void add_single_entry(RhImportPlan *plan, const RhPlatformRules *rules,
     g_ptr_array_add(plan->entries, entry);
 }
 
+/* 压缩包内容给出的平台候选记到条目上：GUI 的「指定平台」框按它列选项，
+ * 而不是按外层 .zip 后缀退化成“全部平台”。 */
+static void set_entry_platform_candidates(RhImportPlanEntry *entry,
+                                          const GPtrArray *candidates)
+{
+    if (entry == NULL || candidates == NULL || candidates->len == 0)
+        return;
+    if (entry->platform_candidates == NULL)
+        entry->platform_candidates = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < candidates->len; i++)
+        g_ptr_array_add(entry->platform_candidates,
+                        g_strdup(g_ptr_array_index(candidates, i)));
+}
+
 static void add_patch_bundle_entry(RhImportPlan *plan,
                                    const RhPlatformRules *rules,
                                    RhFName *item,
                                    const RhArchiveList *list,
                                    const gchar *rom_format)
 {
+    /* 补丁包不建游戏目录，名字保留原始文件名（含后缀）方便用户辨认。 */
     RhImportPlanEntry *entry = entry_new("", NULL, item->display);
     entry->is_patch_bundle = TRUE;
     g_ptr_array_add(entry->roms, g_strdup(item->display));
@@ -801,29 +846,37 @@ static void plan_add_file(RhImportPlan *plan, const RhPlatformRules *rules,
                     g_ptr_array_add(paths, g_strdup(e->pathname));
             }
             RhArchiveClassifyResult *ac = rh_classify_archive(rules, paths);
+            gchar *format = container_format_for(item->display);
             if (ac->branch == RH_ARCHIVE_PATCHES) {
                 plan->skipped_patch_archives++;
-                gchar *format = container_format_for(item->display);
                 add_patch_bundle_entry(plan, rules, item, list, format);
-                g_free(format);
             } else if (ac->branch == RH_ARCHIVE_MIXED) {
                 plan->skipped_mixed_archives++;
                 add_single_entry(plan, rules, source_dir, item,
-                                 TRUE, FALSE,
-                                 container_format_for(item->display), NULL,
-                                 platform_hint);
+                                 TRUE, FALSE, format, NULL, platform_hint);
+                set_entry_platform_candidates(
+                    g_ptr_array_index(plan->entries, plan->entries->len - 1),
+                    ac->candidates);
             } else if (ac->branch == RH_ARCHIVE_AMBIGUOUS) {
                 plan->skipped_ambiguous_archives++;
                 add_single_entry(plan, rules, source_dir, item,
-                                 TRUE, FALSE,
-                                 container_format_for(item->display), NULL,
-                                 platform_hint);
+                                 TRUE, FALSE, format, NULL, platform_hint);
+                set_entry_platform_candidates(
+                    g_ptr_array_index(plan->entries, plan->entries->len - 1),
+                    ac->candidates);
             } else {
                 add_single_entry(plan, rules, source_dir, item, FALSE,
                                  ac->branch == RH_ARCHIVE_ARCADE,
-                                 container_format_for(item->display),
-                                 ac->platform, platform_hint);
+                                 format, ac->platform, platform_hint);
+                /* 街机包内的成员后缀（.bin/.rom）会命中一大堆平台，那不代表
+                 * 这包属于它们；街机 ZIP 的平台候选仍按外层 .zip 的后缀给。 */
+                if (ac->branch == RH_ARCHIVE_PSV) {
+                    set_entry_platform_candidates(
+                        g_ptr_array_index(plan->entries, plan->entries->len - 1),
+                        ac->candidates);
+                }
             }
+            g_free(format);
             rh_archive_classify_free(ac);
             g_ptr_array_free(paths, TRUE);
             rh_archive_list_free(list);
@@ -894,7 +947,7 @@ static gchar *disc_base_name(const gchar *filename)
 }
 
 /* 把同目录、同名前缀、碟号不同的单文件条目合并成一条多碟游戏。 */
-static void merge_disc_entries(RhImportPlan *plan)
+static void merge_disc_entries(RhImportPlan *plan, const RhPlatformRules *rules)
 {
     for (guint i = 0; i < plan->entries->len; i++) {
         RhImportPlanEntry *a = g_ptr_array_index(plan->entries, i);
@@ -926,7 +979,7 @@ static void merge_disc_entries(RhImportPlan *plan)
                                         g_ptr_array_steal_index(b->patches_raw, 0));
                     }
                     g_free(a->name);
-                    a->name = g_strdup(base);
+                    a->name = clean_game_name(rules, base);
                     fill_game_dir(a, plan->source_dir);
                     g_ptr_array_remove_index(plan->entries, j);
                     merged = TRUE;
@@ -1010,7 +1063,7 @@ RhImportPlan *rh_import_plan_scan(const RhPlatformRules *rules, const char *sour
     }
 
     g_ptr_array_free(names, TRUE);
-    merge_disc_entries(plan);
+    merge_disc_entries(plan, rules);
     return plan;
 }
 
@@ -1057,7 +1110,7 @@ RhImportPlan *rh_import_plan_scan_files(const RhPlatformRules *rules,
         g_free(full);
         rh_fname_free(item);
     }
-    merge_disc_entries(plan);
+    merge_disc_entries(plan, rules);
     return plan;
 }
 

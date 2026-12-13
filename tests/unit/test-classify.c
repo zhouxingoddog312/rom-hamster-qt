@@ -40,6 +40,21 @@ static void test_rom(void)
     g_assert_cmpstr(((RhPlatform *)g_ptr_array_index(r->candidates, 0))->id, ==, "pico-8");
     rh_classify_result_free(r);
 
+    /* .md 同时出现在 Mega Drive 后缀与 intro 媒体后缀里：按 ROM 算 */
+    r = rh_classify_file(rules, "Sonic.md");
+    g_assert_cmpint(r->kind, ==, RH_CLASSIFY_ROM);
+    g_assert_cmpuint(r->candidates->len, ==, 1);
+    g_assert_cmpstr(((RhPlatform *)g_ptr_array_index(r->candidates, 0))->id,
+                    ==, "megadrive");
+    rh_classify_result_free(r);
+
+    /* .sfc 只属于 snes：satellaview 不再抢 .sfc，否则任何 SFC ROM 都二义 */
+    r = rh_classify_file(rules, "Mario.sfc");
+    g_assert_cmpint(r->kind, ==, RH_CLASSIFY_ROM);
+    g_assert_false(r->ambiguous);
+    g_assert_cmpstr(((RhPlatform *)g_ptr_array_index(r->candidates, 0))->id, ==, "snes");
+    rh_classify_result_free(r);
+
     rh_platform_rules_free(rules);
 }
 
@@ -118,11 +133,12 @@ static void test_archive_branches(void)
     g_assert_cmpint(r->branch, ==, RH_ARCHIVE_ARCADE);
     rh_archive_classify_free(r);
 
-    /* 二义性包：.bin 命中多个平台 */
+    /* 二义性包：.bin 命中多个平台，候选要一并给出，供“指定平台”框列选项 */
     const char *ambiguous[] = { "game.bin" };
     r = classify_entries(rules, ambiguous, G_N_ELEMENTS(ambiguous));
     g_assert_cmpint(r->branch, ==, RH_ARCHIVE_AMBIGUOUS);
     g_assert_true(r->ambiguous);
+    g_assert_cmpuint(r->candidates->len, >, 1);
     rh_archive_classify_free(r);
 
     /* 单 ROM 包：平台可从内部条目唯一确定 */
@@ -130,6 +146,21 @@ static void test_archive_branches(void)
     r = classify_entries(rules, single, G_N_ELEMENTS(single));
     g_assert_cmpint(r->branch, ==, RH_ARCHIVE_SINGLE_ROM);
     g_assert_cmpstr(r->platform, ==, "gb");
+    rh_archive_classify_free(r);
+
+    /* 单 ROM 包 + readme 之类未知杂项：仍按单 ROM 包定平台，不退回问用户 */
+    const char *single_with_readme[] = { "Sonic.md", "release.nfo" };
+    r = classify_entries(rules, single_with_readme,
+                         G_N_ELEMENTS(single_with_readme));
+    g_assert_cmpint(r->branch, ==, RH_ARCHIVE_SINGLE_ROM);
+    g_assert_cmpstr(r->platform, ==, "megadrive");
+    rh_archive_classify_free(r);
+
+    /* 单 .sfc 压缩包：snes 唯一，不再算二义 */
+    const char *sfc[] = { "Mario.sfc" };
+    r = classify_entries(rules, sfc, G_N_ELEMENTS(sfc));
+    g_assert_cmpint(r->branch, ==, RH_ARCHIVE_SINGLE_ROM);
+    g_assert_cmpstr(r->platform, ==, "snes");
     rh_archive_classify_free(r);
 
     /* 混合包：ROM 与媒体同包 */

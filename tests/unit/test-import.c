@@ -1561,10 +1561,27 @@ static void test_scan_archive_branches(void)
     build_zip(path, ambiguous);
     g_free(path);
 
+    /* 实机验收的混装目录：三个单 ROM 压缩包（1 个 md、2 个 sfc）都必须
+     * 由包内内容定出平台，不能再按外层 .zip 后缀弹「指定平台」框。 */
+    const gchar *md_rom[] = { "Sonic.md", NULL };
+    path = g_build_filename(src, "sonic.zip", NULL);
+    build_zip(path, md_rom);
+    g_free(path);
+
+    const gchar *sfc_rom[] = { "Mario.sfc", NULL };
+    path = g_build_filename(src, "mario.zip", NULL);
+    build_zip(path, sfc_rom);
+    g_free(path);
+
+    const gchar *sfc_rom_with_nfo[] = { "Zelda.sfc", "release.nfo", NULL };
+    path = g_build_filename(src, "zelda.zip", NULL);
+    build_zip(path, sfc_rom_with_nfo);
+    g_free(path);
+
     RhErr err = RH_OK;
     RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
     g_assert_cmpint(err, ==, RH_OK);
-    g_assert_cmpuint(plan->entries->len, ==, 5);
+    g_assert_cmpuint(plan->entries->len, ==, 8);
     g_assert_cmpuint(plan->skipped_mixed_archives, ==, 1);
     g_assert_cmpuint(plan->skipped_patch_archives, ==, 1);
     g_assert_cmpuint(plan->skipped_ambiguous_archives, ==, 1);
@@ -1581,6 +1598,8 @@ static void test_scan_archive_branches(void)
     g_assert_cmpstr(arcade_entry->rom_format, ==, "zip");
     /* 顶层 `.zip` 同时命中多个街机平台，不猜平台，执行阶段会跳过 */
     g_assert_null(arcade_entry->platform);
+    /* 街机包内的 .bin/.rom 命中一堆家用机平台，不能拿来当候选 */
+    g_assert_null(arcade_entry->platform_candidates);
 
     RhImportPlanEntry *ambiguous_entry = find_entry(plan, "ambiguous");
     g_assert_nonnull(ambiguous_entry);
@@ -1588,6 +1607,9 @@ static void test_scan_archive_branches(void)
     g_assert_true(ambiguous_entry->ambiguous);
     g_assert_false(ambiguous_entry->is_arcade);
     g_assert_cmpstr(ambiguous_entry->rom_format, ==, "zip");
+    /* 「指定平台」框的候选来自包内内容，而不是外层 .zip 后缀 */
+    g_assert_nonnull(ambiguous_entry->platform_candidates);
+    g_assert_cmpuint(ambiguous_entry->platform_candidates->len, >, 1);
 
     /* 混装包同样整包入库，平台留待预扫描交互指定 */
     RhImportPlanEntry *mixed_entry = find_entry(plan, "mixed");
@@ -1606,6 +1628,23 @@ static void test_scan_archive_branches(void)
     g_assert_cmpstr(g_ptr_array_index(patch_entry->roms, 0), ==, "fixes.zip");
     g_assert_cmpuint(patch_entry->patches->len, ==, 2);
 
+    RhImportPlanEntry *md_entry = find_entry(plan, "sonic");
+    g_assert_nonnull(md_entry);
+    g_assert_cmpstr(md_entry->platform, ==, "megadrive");
+    g_assert_false(md_entry->ambiguous);
+
+    RhImportPlanEntry *sfc_entry = find_entry(plan, "mario");
+    g_assert_nonnull(sfc_entry);
+    g_assert_cmpstr(sfc_entry->platform, ==, "snes");
+    g_assert_false(sfc_entry->ambiguous);
+
+    /* 包内多一个 .nfo 杂项不影响「单 ROM 包」判定 */
+    RhImportPlanEntry *sfc_nfo_entry = find_entry(plan, "zelda");
+    g_assert_nonnull(sfc_nfo_entry);
+    g_assert_cmpstr(sfc_nfo_entry->platform, ==, "snes");
+    g_assert_false(sfc_nfo_entry->ambiguous);
+    g_assert_cmpuint(plan->skipped_mixed_archives, ==, 1);
+
     /* 普通归档按整包入库；未归属纯补丁包与其余待定条目跳过。 */
     RhStore *store = open_store_at(lib);
     RhImportExecOptions options = {0};
@@ -1614,7 +1653,7 @@ static void test_scan_archive_branches(void)
     RhImportExecStats stats;
     g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
                     ==, RH_OK);
-    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.imported, ==, 4);
     g_assert_cmpuint(stats.skipped, ==, 4);
 
     gchar *copied_single = g_build_filename(lib, "gb", "single", "single.zip", NULL);
@@ -1623,7 +1662,7 @@ static void test_scan_archive_branches(void)
 
     RhGameFilter filter = {0};
     GPtrArray *games = store_games_list(store, &filter, &err);
-    g_assert_cmpuint(games->len, ==, 1);
+    g_assert_cmpuint(games->len, ==, 4);
     RhGame *only = g_ptr_array_index(games, 0);
     g_assert_cmpstr(only->rom_format, ==, "zip");
     g_assert_false(only->is_arcade);
@@ -1875,6 +1914,47 @@ static void test_execute_resume(void)
     g_free(lib);
 }
 
+/* 显示名要从末尾逐层剥掉所有可识别后缀：.zip + 内层 ROM 后缀 + 复合后缀，
+ * 但名字里不是后缀的点（"Mr. Do" / 版本号）不能误剥。 */
+static void test_clean_game_name(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-clean-XXXXXX", NULL);
+
+    /* 单 ROM 文件：内层后缀剥掉 → Sonic，不能剩 Sonic.md */
+    touch(src, "Sonic.md");
+    /* 复合后缀 p8.png：两层都剥 → celeste */
+    touch(src, "celeste.p8.png");
+    /* 压缩包名带内层 ROM 后缀：Super Mario.sfc.zip → Super Mario */
+    const gchar *inside[] = { "dummy.bin", NULL };
+    gchar *zp = g_build_filename(src, "Super Mario.sfc.zip", NULL);
+    build_zip(zp, inside);
+    g_free(zp);
+    /* 名字里的点不是后缀时不能误剥：Mr. Do.zip → Mr. Do */
+    const gchar *dummy[] = { "x", NULL };
+    zp = g_build_filename(src, "Mr. Do.zip", NULL);
+    build_zip(zp, dummy);
+    g_free(zp);
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+
+    g_assert_nonnull(find(plan, "Sonic"));
+    g_assert_null(find(plan, "Sonic.md"));
+    g_assert_nonnull(find(plan, "celeste"));
+    g_assert_null(find(plan, "celeste.p8"));
+    g_assert_nonnull(find(plan, "Super Mario"));
+    g_assert_null(find(plan, "Super Mario.sfc"));
+    g_assert_nonnull(find(plan, "Mr. Do"));
+    g_assert_null(find(plan, "Mr. Do."));
+
+    rh_import_plan_free(plan);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    g_free(src);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -1906,5 +1986,6 @@ int main(int argc, char **argv)
     g_test_add_func("/import/patch-bundle", test_patch_bundle);
     g_test_add_func("/import/assign-platform", test_assign_platform);
     g_test_add_func("/import/execute-resume", test_execute_resume);
+    g_test_add_func("/import/clean-game-name", test_clean_game_name);
     return g_test_run();
 }

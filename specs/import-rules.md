@@ -34,7 +34,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R3 | 目录项按**原始字节**排序，保证计划稳定、可复现，不受编码解码影响。 | 已实现 |
 | R4 | **隐藏项一律跳过**：文件名或目录名以 `.` 开头（含 `.trash`、`.DS_Store`）。目录遍历阶段跳过，且不计入统计。用户**显式选中的单个文件**不受此限（用户已明确指定）。 | 已实现 |
 | R5 | 每个名字保留「显示名 + 原始字节」两份：显示名用于 UI 与入库（UTF-8 / GB18030 推测 / `%XX` 转义兜底），原始字节用于定位磁盘真实文件。**绝不因编码推测重命名来源文件**。 | 已实现 |
-| R6 | 单文件分类优先级：复合后缀 → 归档（.zip/.rar/.7z）→ 媒体 → ROM → 补丁 → 未知。 | 已实现 |
+| R6 | 单文件分类优先级：复合后缀 → 归档（.zip/.rar/.7z）→ **ROM → 媒体** → 补丁 → 未知。ROM 优先于媒体：`.md` 既是 Mega Drive 映像又在 `[media_suffix_rules]` 的 `intro` 里，按 ROM 处理才不会把 Sega ROM 当介绍文本。 | 已实现 |
 | R7 | 未知扩展名（`.txt`、`.xyz` 等）计入 `skipped_unknown`，不生成条目。 | 已实现 |
 | R8 | 媒体文件（covers/screenshots/videos/marquees/miximages/intro/patcher 目录内）归入当前游戏条目，计入 `files_scanned`。**单独出现在顶层**的媒体文件走 R9 判定。 | 已实现 |
 | R9 | **歧义文件交互**：单独出现的 `.pkg`、单独的补丁（`.ips/.bps/.xdelta` 等）、单独的媒体文件，必须让用户指定「这是个游戏」还是「这是补丁/媒体」。详见 §5。 | 已实现 |
@@ -56,7 +56,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R18 | ② 拖入的根目录名命中平台（如直接拖 `psp/`，`plan->root_platform`）→ 顶层文件按该平台，同样用扩展名复核。 | 已实现 |
 | R19 | ③ 扩展名候选唯一 → 用该平台。 | 已实现 |
 | R20 | ④ 压缩包：内容分类给出的 `ac->platform` 作为 fallback（此时清除 `ambiguous`，不再问用户）。 | 已实现 |
-| R21 | ⑤ 仍无法确定 → `ambiguous = TRUE`，GUI 弹「指定平台」框，候选列表来自该后缀所属平台；定完后 `rh_import_entry_assign_platform` 重建 `game_dir` 并重算 `target_exists`。 | 已实现 |
+| R21 | ⑤ 仍无法确定 → `ambiguous = TRUE`，GUI 弹「指定平台」框。候选顺序：**压缩包内容候选**（`ac->candidates`，即包内 ROM 命中过的平台）→ 该后缀所属平台（非压缩包）→ 全部平台（仅兜底）；定完后 `rh_import_entry_assign_platform` 重建 `game_dir` 并重算 `target_exists`。绝不能因为外层是 `.zip` 就直接列全部平台。 | 已实现 |
 | R22 | 目录名与文件扩展名不符（如 `psp/` 里放了 `.nes`）→ 不强行按目录名，置 `ambiguous` 交用户指定。 | 已实现 |
 | R23 | 指定平台框的显示内容：**条目名 + 换行 + 带扩展名的文件名**（多文件时先组名 + `[平台]`，再缩进列文件，最多 8 个，超出显示 `…`）。 | 已实现 |
 
@@ -72,8 +72,15 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | `PATCHES` | ROM=0 且 补丁>0 | `is_patch_bundle`：整包作为补丁包，**必须归属已有游戏**，执行时进该游戏 `patcher/` |
 | `ARCADE` | 街机成员 ≥ 2 | 一个包 = 一个游戏（`is_arcade`） |
 | `AMBIGUOUS` | 多平台 / 含二义后缀 | 记为待选条目（`ambiguous`），计入 `skipped_ambiguous_archives` |
-| `SINGLE_ROM` | 恰好 1 个 ROM，无补丁/媒体/未知 | 平台取内容平台，直接可用 |
-| `MIXED` | 其余（ROM+媒体+未知混合等） | 视为单文件条目并标记待定，计入 `skipped_mixed_archives` |
+| `SINGLE_ROM` | 恰好 1 个 ROM，无补丁/媒体（包内的未知杂项如 `.nfo/.sfv` 忽略） | 平台取内容平台，直接可用 |
+| `MIXED` | 其余（ROM+媒体，或多 ROM 但平台唯一且不含补丁等） | 视为单文件条目并标记待定，计入 `skipped_mixed_archives` |
+
+**压缩包分支的两条硬约束（实机验收得出）：**
+
+1. **不得因外层 `.zip` 后缀就弹平台框**：候选必须来自包内条目；只有包内条目
+   在 `platforms.conf` 里完全匹配不到平台时，才退回「全部平台」。
+2. **单 ROM 包不能被未知杂项拖成混装**：包内 `1 个 ROM + readme.nfo` 仍是
+   `SINGLE_ROM`；只有真出现补丁或媒体成员才算 `MIXED`。
 
 **R24**：压缩包 `rh_archive_list` 失败（损坏、不支持的容器）→ 按普通文件保留，
 不丢数据，格式按外层容器记录。
@@ -181,7 +188,9 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 
 - 单文件条目：`条目名` + 一行带后缀的文件名。
 - 多文件条目：先 `组名 [平台]`，再缩进逐行列文件名（最多 8 个，超出 `…`）。
-- 详情展开/收起时，按钮行位置固定不动，仅内容区高度变化。
+- 详情展开/收起时，**宽度保持不变**（宽度一变，长行重新换行，看起来像文字在跳）；
+  高度按文本内容计算，下限一行、上限 360px，超出部分用滚动条；按钮行位置固定不动，
+  收起后尺寸复原。
 - 重复项：「全部设为」的三个选项名与「处置」列保持一致（忽略 / 共存 / 覆盖）。
 
 ---

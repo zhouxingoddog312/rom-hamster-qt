@@ -1155,13 +1155,36 @@ void MainWindow::startImport(const QStringList &directories)
                 } else if (entry->attach_kind == RH_ATTACH_NONE
                            && entry->roms->len > 0
                            && entry->platform == nullptr) {
-                    GPtrArray *found = entry->roms->len > 0
-                        ? rh_platform_candidates_for_file(
-                              m_rules,
-                              static_cast<const gchar *>(g_ptr_array_index(entry->roms, 0)))
-                        : nullptr;
-                    const GPtrArray *platforms = found != nullptr && found->len > 0
-                        ? found : rh_platform_all(m_rules);
+                    /* 压缩包的平台候选来自包内条目（预扫描时已记录）；只有确实
+                     * 没有内容候选时才退回按外层后缀、再退回全部平台。 */
+                    GPtrArray *contentMatches = nullptr;
+                    if (entry->platform_candidates != nullptr
+                        && entry->platform_candidates->len > 0) {
+                        contentMatches = g_ptr_array_new();
+                        for (guint c = 0; c < entry->platform_candidates->len; c++) {
+                            RhPlatform *platform = rh_platform_by_id(
+                                m_rules,
+                                static_cast<const gchar *>(g_ptr_array_index(
+                                    entry->platform_candidates, c)));
+                            if (platform != nullptr)
+                                g_ptr_array_add(contentMatches, platform);
+                        }
+                        if (contentMatches->len == 0) {
+                            g_ptr_array_free(contentMatches, TRUE);
+                            contentMatches = nullptr;
+                        }
+                    }
+                    GPtrArray *found = nullptr;
+                    if (contentMatches == nullptr && entry->roms->len > 0) {
+                        found = rh_platform_candidates_for_file(
+                            m_rules,
+                            static_cast<const gchar *>(
+                                g_ptr_array_index(entry->roms, 0)));
+                    }
+                    const GPtrArray *platforms =
+                        contentMatches != nullptr ? contentMatches
+                        : (found != nullptr && found->len > 0
+                               ? found : rh_platform_all(m_rules));
 
                     if (platforms->len > 0) {
                         QStringList choices{tr("Unspecified (skipped during execution)")};
@@ -1207,6 +1230,8 @@ void MainWindow::startImport(const QStringList &directories)
                     }
                     if (found != nullptr)
                         g_ptr_array_free(found, TRUE);
+                    if (contentMatches != nullptr)
+                        g_ptr_array_free(contentMatches, TRUE);
                 }
 
                 mediaCount += static_cast<int>(entry->media->len);

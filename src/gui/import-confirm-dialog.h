@@ -37,13 +37,17 @@ public:
 private:
     void toggleDetails();
     void addCollisionGroup(const QStringList &collisions);
+    /* 布局完成后（0ms 定时器）按文档真实渲染高度贴合详情框。 */
+    void fitDetailHeight();
 
     QCheckBox *m_datNames = nullptr;
     QWidget *m_detailBox = nullptr;
+    QPlainTextEdit *m_detailView = nullptr;
     QPushButton *m_detailButton = nullptr;
     QRadioButton *m_collisionOverwrite = nullptr;
     QRadioButton *m_collisionCoexist = nullptr;
     QRadioButton *m_collisionSkip = nullptr;
     bool m_expanded = false;
     QSize m_collapsedSize;
+    int m_fixedWidth = 0;
 };

@@ -73,6 +73,9 @@ typedef struct {
     GPtrArray *patches;           /* gchar* */
     GPtrArray *patches_raw;       /* GBytes*，与 patches 一一对应 */
     gboolean   ambiguous;         /* 平台无法唯一确定 */
+    /* 压缩包内容给出的平台候选（平台 ID，可能为空）：平台未定时 GUI 优先用它，
+     * 而不是外层 .zip 后缀。 */
+    GPtrArray *platform_candidates;
     gboolean   target_exists;     /* 目标目录已存在（只读探测） */
     gboolean   is_arcade;         /* 街机 ZIP：一个包就是一个游戏 */
     gboolean   is_patch_bundle;   /* 纯补丁包：roms 保存外层包，patches 保存包内补丁 */
