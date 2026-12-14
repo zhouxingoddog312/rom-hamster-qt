@@ -601,6 +601,10 @@
         <translation>%1 将移入回收库并从库中移除。之后可在「管理游戏 ▸ 回收库」中还原。</translation>
     </message>
     <message>
+        <source>%1 is no longer on disk; this only removes its record from the library.</source>
+        <translation>%1 已不在磁盘上，本次只从库中移除该记录。</translation>
+    </message>
+    <message>
         <location line="-231"/>
         <source>Open with External Player</source>
         <translation>用外部播放器打开</translation>
@@ -999,6 +1003,10 @@
         <location line="+0"/>
         <source>Close</source>
         <translation>关闭</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>确定</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1580,25 +1588,21 @@ Select a platform; unspecified entries will be skipped during execution.</source
     <message>
         <location line="+120"/>
         <source>Files scanned: %1
-Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)
-Media files: %3, patch files: %4, attachments %20
-Skipped: unknown types %5, undetermined game/attachment %21
-Patch-only archives: %7 total, unassigned %17 (skipped during execution)
-Archives with undetermined platforms: mixed %8, ambiguous %9 (including unspecified %10, skipped during execution)
-Undetermined platform (skipped during execution): %11
-Encoding-guessed names: %13, escaped names: %14
-Skipped as duplicates: %18
-Duplicate attachments ignored: %22</source>
+Entries to import: %2 (new games %3, attachments %4, patch-only archives %5, empty-ROM entries %6)
+Media files: %7, patch files: %8, attachments %9
+Skipped: unknown types %10, undetermined game/attachment %11
+Patch-only archives: %12 total, unassigned %13 (skipped during execution)
+Encoding-guessed names: %14, escaped names: %15
+Skipped as duplicates: %16
+Duplicate attachments ignored: %17</source>
         <translation>扫描文件：%1
-待导入条目：%2（新建游戏 %15，纯补丁包 %16，空 ROM 条目 %19）
-媒体文件：%3，补丁文件：%4，附件 %20
-已跳过：未知类型 %5，未判定游戏或附件 %21
-纯补丁包：共 %7，未归属 %17（执行时跳过）
-平台不确定的压缩包：混装 %8，二义 %9（其中未指定 %10，执行时跳过）
-平台未确定（执行时跳过）：%11
-编码推测名：%13，转义名：%14
-按重复跳过：%18
-重复附件已忽略：%22</translation>
+待导入条目：%2（新建游戏 %3，随附附件 %4，纯补丁包 %5，空 ROM 条目 %6）
+媒体文件：%7，补丁文件：%8，附件 %9
+已跳过：未知类型 %10，未判定游戏或附件 %11
+纯补丁包：共 %12，未归属 %13（执行时跳过）
+编码推测名：%14，转义名：%15
+按重复跳过：%16
+重复附件已忽略：%17</translation>
     </message>
     <message>
         <location line="+38"/>
@@ -1648,8 +1652,16 @@ Duplicate attachments ignored: %22</source>
     </message>
     <message>
         <location line="-44"/>
-        <source>%1 import entries will be processed (new games %2, patch-only archives %3, empty-ROM entries %4). Continue?</source>
-        <translation>将导入 %1 个条目（新建游戏 %2，纯补丁包 %3，空 ROM 条目 %4）。继续？</translation>
+        <source>%1 import entries will be processed (new games %2, attachments %3, patch-only archives %4, empty-ROM entries %5). Continue?</source>
+        <translation>将导入 %1 个条目（新建游戏 %2，随附附件 %3，纯补丁包 %4，空 ROM 条目 %5）。继续？</translation>
+    </message>
+    <message>
+        <source>%1 [%2] — %3 (filename similarity %4%)</source>
+        <translation>%1 [%2] — %3（文件名相似度 %4%）</translation>
+    </message>
+    <message>
+        <source>%1 of them already exist in the library with identical content and are skipped as duplicates.</source>
+        <translation>其中 %1 个与库中已有附件内容完全相同，按重复跳过。</translation>
     </message>
     <message>
         <location line="+59"/>

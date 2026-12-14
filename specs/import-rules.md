@@ -73,7 +73,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | `ARCADE` | 街机成员 ≥ 2 | 一个包 = 一个游戏（`is_arcade`） |
 | `AMBIGUOUS` | 多平台 / 含二义后缀 | 记为待选条目（`ambiguous`），计入 `skipped_ambiguous_archives` |
 | `SINGLE_ROM` | 恰好 1 个 ROM，无补丁/媒体（包内的未知杂项如 `.nfo/.sfv` 忽略） | 平台取内容平台，直接可用 |
-| `MIXED` | 其余（ROM+媒体，或多 ROM 但平台唯一且不含补丁等） | 视为单文件条目并标记待定，计入 `skipped_mixed_archives` |
+| `MIXED` | 其余（ROM+媒体；成员后缀全部无法识别的包，如 MAME/Model 3 的 `.29`/`.ic1`） | 视为单文件条目并标记待定，计入 `skipped_mixed_archives`。**内容判不出时不得替用户假设成街机包**，交「指定平台」框由用户决定 |
 
 **压缩包分支的两条硬约束（实机验收得出）：**
 
@@ -145,7 +145,8 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 ### 5.3 空 ROM 新条目（N2）
 
 - 空 ROM 条目**计入**待导入数量，同时在确认框中单列：
-  「新建游戏 N」与「空 ROM 条目 M」。
+  「新建游戏 N」「随附附件 M」「纯补丁包 P」「空 ROM 条目 K」。
+  随附到已有游戏的补丁/媒体**不算**新建游戏（实机验收发现的计数错误）。
 - 执行阶段：只为该条目建目录、写媒体/补丁、写 `games` 记录，不写 `roms`。
 - 后续补 ROM 走详情页「Install / Replace」，等同一次单文件导入。
 
@@ -203,7 +204,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | `skipped_unknown` | 扩展名无法识别的文件数 |
 | `pending_attachments` | 待用户判定「游戏 or 补丁/媒体」的条目数（R9） |
 | `skipped_patch_archives` | 纯补丁包数 |
-| `skipped_mixed_archives` | 混装包数 |
+| `skipped_mixed_archives` | 混装包数（规划阶段的计数，含后缀全无法识别、等用户指定的包；确认框不再展示该数字，只展示仍未指定平台的条目） |
 | `skipped_ambiguous_archives` | 二义包数 |
 | `guessed_names` / `escaped_names` | GB18030 推测成功 / 只能转义的名字数 |
 

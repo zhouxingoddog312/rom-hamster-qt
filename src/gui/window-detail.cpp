@@ -374,16 +374,25 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         return QString();
     };
 
+    /* 补丁（.ips/.bps/.pkg…）不是图片，给预览区只会显示“非图片文件”，
+     * 白白占掉半页；这个分页只留列表与操作按钮。 */
+    const bool withPreview = kind != QStringLiteral("patcher");
+
     QSplitter *splitter = new QSplitter(Qt::Vertical, page);
     QListWidget *list = new QListWidget(splitter);
-    QLabel *preview = new QLabel(splitter);
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumHeight(220);
-    preview->setText(tr("Select a file to preview"));
-    preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    QLabel *preview = nullptr;
+    if (withPreview) {
+        preview = new QLabel(splitter);
+        preview->setAlignment(Qt::AlignCenter);
+        preview->setMinimumHeight(220);
+        preview->setText(tr("Select a file to preview"));
+        preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    }
     splitter->addWidget(list);
-    splitter->addWidget(preview);
-    splitter->setStretchFactor(1, 1);
+    if (preview != nullptr) {
+        splitter->addWidget(preview);
+        splitter->setStretchFactor(1, 1);
+    }
     layout->addWidget(splitter, 1);
 
     for (guint i = 0; i < m_detail->media->len; i++) {
@@ -435,7 +444,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                                                      QListWidgetItem *) {
                          const QString filename = itemName(current);
                          open->setEnabled(!filename.isEmpty());
-                         if (filename.isEmpty())
+                         if (filename.isEmpty() || preview == nullptr)
                              return;
                          const QString path = filePath(filename);
                          if (isVideoFile(filename) || !isImageFile(filename)) {
@@ -633,11 +642,18 @@ void DetailWindow::renameFile(const QString &kind, const QString &filename)
 
 void DetailWindow::removeFile(const QString &kind, const QString &filename)
 {
-    if (QMessageBox::question(
-            this, tr("Delete File"),
-            tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin.")
-                .arg(filename),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+    /* 文件已被手动删掉时，回收库里没有东西可还原，提示必须说清楚只是
+     * 移除记录，否则“移入回收库”会误导用户。 */
+    const QString fullPath =
+        QDir(m_root).filePath(QDir(m_dirPath).filePath(filename));
+    const QString question = QFileInfo::exists(fullPath)
+        ? tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin.")
+              .arg(filename)
+        : tr("%1 is no longer on disk; this only removes its record from the library.")
+              .arg(filename);
+    if (QMessageBox::question(this, tr("Delete File"), question,
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No)
         != QMessageBox::Yes)
         return;
 

@@ -133,6 +133,15 @@ static void test_archive_branches(void)
     g_assert_cmpint(r->branch, ==, RH_ARCHIVE_ARCADE);
     rh_archive_classify_free(r);
 
+    /* 成员后缀全部无法识别（MAME/Model 3 的 .29/.ic1 分片名）：内容判不出
+     * 平台，保持 MIXED 交用户指定；绝不能替用户假设成街机包。 */
+    const char *opaque[] = { "ep17658.29", "ep17659.30", "ep17660.31" };
+    r = classify_entries(rules, opaque, G_N_ELEMENTS(opaque));
+    g_assert_cmpint(r->branch, ==, RH_ARCHIVE_MIXED);
+    g_assert_cmpuint(r->rom_count, ==, 0);
+    g_assert_cmpuint(r->unknown_count, ==, 3);
+    rh_archive_classify_free(r);
+
     /* 二义性包：.bin 命中多个平台，候选要一并给出，供“指定平台”框列选项 */
     const char *ambiguous[] = { "game.bin" };
     r = classify_entries(rules, ambiguous, G_N_ELEMENTS(ambiguous));

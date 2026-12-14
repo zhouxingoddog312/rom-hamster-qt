@@ -215,6 +215,31 @@ static RhErr trash_single_file(RhStore *store, const char *root,
     gboolean last = snapshot && count <= 1;
 
     gchar *src = g_build_filename(root, dir_path, filename, NULL);
+
+    /* 文件已不在磁盘上（用户在文件管理器里手动删过）：没有东西可进回收库，
+     * 只删掉库里的这条记录，不制造一条指向空文件的回收库条目。 */
+    if (!g_file_test(src, G_FILE_TEST_EXISTS)) {
+        RhErr del = RH_ERR_NOT_FOUND;
+        if (snapshot && game != NULL) {
+            gboolean own_tx = !store_in_transaction(store);
+            if (own_tx && store_begin(store) != RH_OK) {
+                del = RH_ERR_DB;
+            } else {
+                del = store_delete_file_row(store, dir_path, filename,
+                                            media_kind);
+                if (own_tx) {
+                    if (del == RH_OK)
+                        del = store_commit(store);
+                    else
+                        store_rollback(store);
+                }
+            }
+        }
+        g_free(src);
+        rh_game_free(game);
+        return del;
+    }
+
     GStatBuf st;
     gint64 size = g_stat(src, &st) == 0 ? (gint64)st.st_size : 0;
 

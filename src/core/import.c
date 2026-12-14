@@ -1319,9 +1319,24 @@ static const RhImportDup *find_dup(const RhImportPlanEntry *entry,
  * 附件查重：只比对目标游戏下同 kind 的附件（补丁/媒体），
  * 大小 + SHA1 完全相同才算重复；新游戏没有已有附件，自然不会重复。
  */
+/* 附件在库里的落点是否真的还在磁盘上：记录还在、文件被手动删掉时，
+ * 不能把重新导入判成“已存在”。 */
+static gboolean attach_target_exists(const gchar *root,
+                                     const RhImportPlanEntry *entry)
+{
+    if (root == NULL || entry->game_dir == NULL || entry->attach_target == NULL)
+        return FALSE;
+    gchar *full = g_build_filename(root, entry->game_dir, entry->attach_target,
+                                   NULL);
+    gboolean exists = g_file_test(full, G_FILE_TEST_EXISTS);
+    g_free(full);
+    return exists;
+}
+
 static gboolean attachment_is_duplicate(RhStore *store,
                                         const RhImportPlanEntry *entry,
-                                        const gchar *source_dir)
+                                        const gchar *source_dir,
+                                        const gchar *root)
 {
     if (entry->attach_kind == RH_ATTACH_NONE || entry->roms->len != 1)
         return FALSE;
@@ -1362,7 +1377,7 @@ static gboolean attachment_is_duplicate(RhStore *store,
                 RhMediaFile *m = g_ptr_array_index(media, i);
                 if (m->has_size && m->size == (gint64)hash.size
                     && m->sha1 != NULL && g_strcmp0(m->sha1, hash.sha1) == 0) {
-                    duplicate = TRUE;
+                    duplicate = attach_target_exists(root, entry);
                     break;
                 }
             }
@@ -1424,7 +1439,7 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
         /* 附件：单独做内容查重，不进入 ROM 查重流程。 */
         if (entry->attach_kind != RH_ATTACH_NONE) {
             entry->attach_duplicate = attachment_is_duplicate(
-                store, entry, plan->source_dir);
+                store, entry, plan->source_dir, root);
             continue;
         }
 
@@ -2313,6 +2328,11 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
             g_ptr_array_set_size(entry->collisions, 0);
 
         if (entry->game_dir == NULL)
+            continue;
+
+        /* 内容重复的附件整条跳过，不再作为同名冲突二次询问：
+         * 否则确认框会一边说“重复已忽略”，一边又列它为目标目录冲突。 */
+        if (entry->attach_duplicate)
             continue;
         gchar *dir = g_build_filename(root, entry->game_dir, NULL);
 

@@ -48,6 +48,7 @@
 #include "config-paths.h"
 #include "dat-dialog.h"
 #include "dedup-dialog.h"
+#include "dialog-buttons.h"
 #include "export-dialog.h"
 #include "import-confirm-dialog.h"
 #include "import-dups-dialog.h"
@@ -841,6 +842,8 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
 
     QDialogButtonBox *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    /* 标准按钮文案来自 qtbase 自带翻译，只装运行库时是英文；统一用本应用的译名。 */
+    rh_ui::localizeStandardButtons(buttons);
     layout->addWidget(buttons);
 
     /* 已有游戏按文件名相似度排序，最像的排前面。 */
@@ -859,7 +862,8 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
             const int score = rh_str_similarity(
                 stemUtf8.constData(), game->name != nullptr ? game->name : "");
             items.append({score,
-                          QStringLiteral("%1 [%2] — %3 (%4%)")
+                          QCoreApplication::translate(
+                              "MainWindow", "%1 [%2] — %3 (filename similarity %4%)")
                               .arg(QString::fromUtf8(game->name),
                                    QString::fromUtf8(game->platform),
                                    QString::fromUtf8(game->dir_path))
@@ -1023,9 +1027,6 @@ void MainWindow::startImport(const QStringList &directories)
         guint pendingAttachments = 0;
         guint patchArchives = 0;
         guint unassignedPatchArchives = 0;
-        guint mixedArchives = 0;
-        guint ambiguousArchives = 0;
-        guint pendingArchives = 0;
         guint guessedNames = 0;
         guint escapedNames = 0;
         /* 每个条目的“名称 [平台]”清单，追加到确认框详情，让用户能看到
@@ -1047,8 +1048,6 @@ void MainWindow::startImport(const QStringList &directories)
             skippedUnknown += result.plan->skipped_unknown;
             pendingAttachments += result.plan->pending_attachments;
             patchArchives += result.plan->skipped_patch_archives;
-            mixedArchives += result.plan->skipped_mixed_archives;
-            ambiguousArchives += result.plan->skipped_ambiguous_archives;
             guessedNames += result.plan->guessed_names;
             escapedNames += result.plan->escaped_names;
         }
@@ -1243,11 +1242,6 @@ void MainWindow::startImport(const QStringList &directories)
                     ambiguousEntries++;
                 } else if (entry->platform == nullptr) {
                     ambiguousEntries++;
-                    if (entry->roms->len > 0
-                        && rh_platform_is_archive(
-                            m_rules,
-                            static_cast<const gchar *>(g_ptr_array_index(entry->roms, 0))))
-                        pendingArchives++;
                 }
                 const QString entryName = QString::fromUtf8(
                     entry->name != nullptr ? entry->name : "(null)");
@@ -1419,39 +1413,39 @@ void MainWindow::startImport(const QStringList &directories)
                              - dupIgnoredEntries - attachDuplicates;
         const int assignedPatchArchives = static_cast<int>(patchArchives)
                                         - static_cast<int>(unassignedPatchArchives);
-        const int newGames = importable - assignedPatchArchives;
+        /* 附件条目（补丁 / 媒体）随附到已有游戏的，本身不新建游戏：旧算法
+         * 把它们算进“新建游戏”，于是把 .pkg 补丁挂到已有游戏时，确认框仍
+         * 写着“新建游戏 1”。这里单独列一类。 */
+        const int attachedExisting =
+            qMax(0, attachmentFiles - emptyRomGames - attachDuplicates);
+        const int newGames = importable - assignedPatchArchives
+                             - attachedExisting - emptyRomGames;
 
         const QString detailText =
             tr("Files scanned: %1\n"
-               "Entries to import: %2 (new games %15, patch-only archives %16, empty-ROM entries %19)\n"
-               "Media files: %3, patch files: %4, attachments %20\n"
-               "Skipped: unknown types %5, undetermined game/attachment %21\n"
-               "Patch-only archives: %7 total, unassigned %17 (skipped during execution)\n"
-               "Archives with undetermined platforms: mixed %8, ambiguous %9"
-               " (including unspecified %10, skipped during execution)\n"
-               "Undetermined platform (skipped during execution): %11\n"
-               "Encoding-guessed names: %13, escaped names: %14\n"
-               "Skipped as duplicates: %18\n"
-               "Duplicate attachments ignored: %22")
+               "Entries to import: %2 (new games %3, attachments %4, patch-only archives %5, empty-ROM entries %6)\n"
+               "Media files: %7, patch files: %8, attachments %9\n"
+               "Skipped: unknown types %10, undetermined game/attachment %11\n"
+               "Patch-only archives: %12 total, unassigned %13 (skipped during execution)\n"
+               "Encoding-guessed names: %14, escaped names: %15\n"
+               "Skipped as duplicates: %16\n"
+               "Duplicate attachments ignored: %17")
                 .arg(filesScanned)
                 .arg(importable)
+                .arg(newGames)
+                .arg(attachedExisting)
+                .arg(assignedPatchArchives)
+                .arg(emptyRomGames)
                 .arg(mediaCount)
                 .arg(patchCount)
+                .arg(attachmentFiles)
                 .arg(skippedUnknown)
-                .arg(patchArchives)
-                .arg(mixedArchives)
-                .arg(ambiguousArchives)
-                .arg(pendingArchives)
                 .arg(ambiguousEntries)
+                .arg(patchArchives)
+                .arg(unassignedPatchArchives)
                 .arg(guessedNames)
                 .arg(escapedNames)
-                .arg(newGames)
-                .arg(assignedPatchArchives)
-                .arg(unassignedPatchArchives)
                 .arg(dupIgnoredEntries)
-                .arg(emptyRomGames)
-                .arg(attachmentFiles)
-                .arg(pendingAttachments)
                 .arg(attachDuplicates)
             + (entriesText.isEmpty()
                    ? QString()
@@ -1469,10 +1463,15 @@ void MainWindow::startImport(const QStringList &directories)
 
             ImportConfirmDialog box(
                 tr("Import"),
-                entries == 0
-                    ? tr("No entries can be imported.")
-                    : tr("All %1 entries fail the import requirements and will be skipped during execution.")
-                          .arg(entries),
+                (entries == 0
+                     ? tr("No entries can be imported.")
+                     : tr("All %1 entries fail the import requirements and will be skipped during execution.")
+                           .arg(entries))
+                    + (attachDuplicates > 0
+                           ? QStringLiteral("\n")
+                                 + tr("%1 of them already exist in the library with identical content and are skipped as duplicates.")
+                                       .arg(attachDuplicates)
+                           : QString()),
                 detailText
                     + (errors.isEmpty()
                            ? QString()
@@ -1485,9 +1484,9 @@ void MainWindow::startImport(const QStringList &directories)
 
         ImportConfirmDialog confirm(
             tr("Confirm Import"),
-            tr("%1 import entries will be processed (new games %2, patch-only archives %3, empty-ROM entries %4). Continue?")
-                .arg(importable).arg(newGames).arg(assignedPatchArchives)
-                .arg(emptyRomGames),
+            tr("%1 import entries will be processed (new games %2, attachments %3, patch-only archives %4, empty-ROM entries %5). Continue?")
+                .arg(importable).arg(newGames).arg(attachedExisting)
+                .arg(assignedPatchArchives).arg(emptyRomGames),
             errors.isEmpty()
                 ? detailText
                 : detailText + QStringLiteral("\n\n")
