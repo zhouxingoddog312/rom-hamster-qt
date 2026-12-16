@@ -127,9 +127,12 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
      - ROM 之后可在详情页「Install / Replace」补入。
 4. 落点（`entry->attach_target`，相对游戏目录）：
    - 补丁 → `patcher/<文件名>`；
-   - 媒体 → `<类型目录>/<文件名>`（目录名以 `platforms.yml/conf` 的
-     `[media_type_dirs]` 为准）。
-5. 交互框取消 = 放弃本次导入（不会静默跳过单个条目）。
+   - 媒体 → `<类型目录>/<主 ROM 主干><媒体扩展名>`（目录名以 `platforms.yml/conf`
+     的 `[media_type_dirs]` 为准）。**基准是游戏主 ROM 的文件名主干，不是
+     游戏名、也不是源文件名**：前端按 ROM 名找媒体，而 ROM 文件名与游戏名
+     常常不同。多碟取去碟号主名，空 ROM 条目才回落游戏名。
+5. 交互框取消 = 只跳过这一个文件（条目保持未判定，执行阶段记为跳过），
+   后续待判定文件继续询问。
 6. 附件条目不参与 ROM 查重对话框，但会做**附件内容查重**：
    对目标游戏下同 kind 的附件比较大小 + SHA1，完全相同的标记
    `attach_duplicate`，执行时整条跳过（避免同一附件导入两份）。
@@ -157,7 +160,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | `rh_import_entry_set_game` | 判定为游戏本体，清除待判定标记 |
 | `rh_import_entry_set_attachment` | 判定为补丁/媒体，计算 `attach_target` 并清空平台与归属 |
 | `rh_import_entry_assign_attachment_game` | 归属到已有游戏（`target_game_id` + 游戏目录） |
-| `rh_import_entry_assign_new_game` | 空 ROM 新条目：名字 + 平台 → 重建 `game_dir` |
+| `rh_import_entry_assign_new_game` | 空 ROM 新条目：名字 + 平台 → 重建 `game_dir`，并按该目录已有游戏（或名字）重算媒体落点 |
 
 ---
 
@@ -168,8 +171,8 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R26 | 查重键：`size` + `sha1` / `canon_sha1`（按容器头规则去掉头部的规范化 SHA1）。命中后记录：已有游戏名、已有相对路径、是否同名、相似度。 | 已实现 |
 | R27 | 相似度 = 对**归一化文件名主干**做编辑距离，按较长者归一为 0–100（两边都空为 100，一边空为 0）。用于展示排序与「全部设为」的参考，不直接决定动作。 | 已实现 |
 | R28 | 重复处置动作：**忽略**（默认）/ 共存（改名 `stem (2).ext`）/ 覆盖（旧文件先移入库内回收库）。可按条目单独设置，也可「全部设为」。 | 已实现 |
-| R29 | 目标位置已有同名 ROM / 媒体 / 补丁 → `collisions`，确认框统一选择：**跳过**（默认）/ 覆盖 / 共存。 | 已实现 |
-| R30 | 共存编号规则：`stem (2).ext`、`stem (3).ext` 递增；多碟 m3u 同样按 `(2).m3u` 分份，不覆盖已有 m3u。 | 已实现 |
+| R29 | 目标位置已有同名 ROM / 补丁 → `collisions`，确认框统一选择：**跳过**（默认）/ 覆盖 / 共存。**媒体不弹冲突框**（媒体没有 DAT 名）：同名不同内容一律自动改名共存为 `stem-1.ext`。 | 已实现 |
+| R30 | 共存编号规则：`stem (2).ext`、`stem (3).ext` 递增；多碟 m3u 同样按 `(2).m3u` 分份，不覆盖已有 m3u。附件里的**媒体**例外，用 `stem-1.ext`、`stem-2.ext`：媒体名要与 ROM 名对得上，括号编号会被前端当成另一个 ROM 名。 | 已实现 |
 
 ---
 

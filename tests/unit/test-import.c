@@ -789,8 +789,8 @@ static void test_attachment_flow(void)
     g_assert_cmpstr(patch_entry->game_dir, ==, "gb/Tetris");
     g_assert_cmpstr(patch_entry->platform, ==, "gb");
 
-    g_assert_true(rh_import_entry_assign_new_game(media_entry, "My Cover Game",
-                                                  "gb", lib));
+    g_assert_true(rh_import_entry_assign_new_game(media_entry, store,
+                                                  "My Cover Game", "gb", lib));
     g_assert_cmpstr(media_entry->game_dir, ==, "gb/My Cover Game");
     rh_import_plan_set_root(plan, lib);
 
@@ -812,8 +812,9 @@ static void test_attachment_flow(void)
     g_free(content);
     g_free(patch_path);
 
+    /* 媒体与主 ROM 同名；空 ROM 条目退回游戏名做主名。 */
     gchar *cover_path = g_build_filename(lib, "gb", "My Cover Game", "covers",
-                                         "cover.png", NULL);
+                                         "My Cover Game.png", NULL);
     g_assert_true(g_file_test(cover_path, G_FILE_TEST_IS_REGULAR));
     g_free(cover_path);
 
@@ -836,7 +837,7 @@ static void test_attachment_flow(void)
     g_assert_cmpuint(media->len, ==, 1);
     RhMediaFile *cover = g_ptr_array_index(media, 0);
     g_assert_cmpstr(cover->kind, ==, "covers");
-    g_assert_cmpstr(cover->filename, ==, "covers/cover.png");
+    g_assert_cmpstr(cover->filename, ==, "covers/My Cover Game.png");
     g_ptr_array_unref(media);
     g_ptr_array_unref(games);
 
@@ -853,8 +854,8 @@ static void test_attachment_flow(void)
     g_assert_nonnull(media_again);
     g_assert_true(rh_import_entry_set_attachment(media_again, rules,
                                                  RH_ATTACH_MEDIA, "covers"));
-    g_assert_true(rh_import_entry_assign_new_game(media_again, "My Cover Game",
-                                                  "gb", lib));
+    g_assert_true(rh_import_entry_assign_new_game(media_again, store,
+                                                  "My Cover Game", "gb", lib));
     rh_import_plan_set_root(again, lib);
     g_assert_cmpint(rh_import_plan_detect_duplicates(again, store, lib, rules,
                                                      &err),
@@ -868,6 +869,85 @@ static void test_attachment_flow(void)
     g_assert_cmpuint(stats2.imported, ==, 0);
     g_assert_cmpuint(stats2.skipped, ==, 2);
     rh_import_plan_free(again);
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+/* 媒体落盘名跟主 ROM 走（不是游戏名、不是源文件名）；同名冲突用 -1。 */
+static void test_attachment_media_rom_name(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "boxartA.png", "cover-a");
+    write_file(src, "boxartB.png", "cover-b");
+
+    RhStore *store = open_store_at(lib);
+
+    RhGame *target = rh_game_new();
+    target->id = g_strdup("bbbb0002");
+    target->platform = g_strdup("gb");
+    target->name = g_strdup("Tetris");
+    target->game_main_name = g_strdup("Tetris");
+    target->dir_path = g_strdup("gb/Tetris");
+    GPtrArray *roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
+    RhRomFile *rom = rh_rom_file_new();
+    rom->filename = g_strdup("Tetris (World).gb");
+    g_ptr_array_add(roms, rom);
+    GPtrArray *media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+    g_assert_cmpint(store_game_insert(store, target, roms, media, NULL),
+                    ==, RH_OK);
+    g_ptr_array_unref(roms);
+    g_ptr_array_unref(media);
+    rh_game_free(target);
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->pending_attachments, ==, 2);
+
+    RhImportPlanEntry *first = find(plan, "boxartA");
+    RhImportPlanEntry *second = find(plan, "boxartB");
+    g_assert_nonnull(first);
+    g_assert_nonnull(second);
+    g_assert_true(rh_import_entry_set_attachment(first, rules, RH_ATTACH_MEDIA,
+                                                 "covers"));
+    g_assert_true(rh_import_entry_set_attachment(second, rules, RH_ATTACH_MEDIA,
+                                                 "covers"));
+    g_assert_true(rh_import_entry_assign_attachment_game(first, store,
+                                                         "bbbb0002"));
+    g_assert_true(rh_import_entry_assign_attachment_game(second, store,
+                                                         "bbbb0002"));
+    g_assert_cmpstr(first->attach_target, ==, "covers/Tetris (World).png");
+    g_assert_cmpstr(second->attach_target, ==, "covers/Tetris (World).png");
+    rh_import_plan_set_root(plan, lib);
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 2);
+
+    gchar *named = g_build_filename(lib, "gb", "Tetris", "covers",
+                                    "Tetris (World).png", NULL);
+    gchar *renamed = g_build_filename(lib, "gb", "Tetris", "covers",
+                                      "Tetris (World)-1.png", NULL);
+    g_assert_true(g_file_test(named, G_FILE_TEST_IS_REGULAR));
+    g_assert_true(g_file_test(renamed, G_FILE_TEST_IS_REGULAR));
+    g_free(named);
+    g_free(renamed);
+
+    GPtrArray *stored = store_media_for_game(store, "bbbb0002", NULL, &err);
+    g_assert_cmpuint(stored->len, ==, 2);
+    g_ptr_array_unref(stored);
 
     rh_import_plan_free(plan);
     store_close(store);
@@ -1975,6 +2055,8 @@ int main(int argc, char **argv)
     g_test_add_func("/import/execute-conflict", test_execute_conflict);
     g_test_add_func("/import/collision-coexist", test_collision_coexist);
     g_test_add_func("/import/attachment-flow", test_attachment_flow);
+    g_test_add_func("/import/attachment-media-rom-name",
+                    test_attachment_media_rom_name);
     g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
     g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
     g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);

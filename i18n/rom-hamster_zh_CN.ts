@@ -616,8 +616,16 @@
     </message>
     <message>
         <location line="+36"/>
-        <source>Not an image file: %1</source>
-        <translation>非图片文件：%1</translation>
+        <source>Video: %1
+Size: %2
+Use “Open” below to play it with the system player.</source>
+        <translation>视频：%1
+大小：%2
+点击下方「打开」用系统播放器播放。</translation>
+    </message>
+    <message>
+        <source>No preview for this file type: %1</source>
+        <translation>该类型无法预览：%1</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -697,8 +705,12 @@
     </message>
     <message>
         <location line="-6"/>
-        <source>Expected file type (*.%1)</source>
-        <translation>需要的文件类型（*.%1）</translation>
+        <source>Expected file type</source>
+        <translation>需要的文件类型</translation>
+    </message>
+    <message>
+        <source>All Files</source>
+        <translation>所有文件</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -765,6 +777,46 @@
         <location line="+15"/>
         <source>Delete Failed</source>
         <translation>删除失败</translation>
+    </message>
+    <message>
+        <source>Move File to Recycle Bin</source>
+        <translation>文件移入回收库</translation>
+    </message>
+    <message>
+        <source>Delete This Record (and File)</source>
+        <translation>删除该条记录（及文件）</translation>
+    </message>
+    <message>
+        <source>Move the file to the recycle bin but keep its record; the row stays and the status becomes Missing. Restore from the recycle bin or use Import / Replace later.</source>
+        <translation>把文件移入回收库，但保留记录；该行仍在，状态变为缺失。之后可从回收库还原，或用补入 / 替换装入新文件。</translation>
+    </message>
+    <message>
+        <source>Move the file to the recycle bin and delete its record (the row disappears). Also works on a Missing entry — it just drops the record.</source>
+        <translation>把文件移入回收库并删除该记录（该行消失）。对状态为缺失的条目同样可用，效果为删除该记录。</translation>
+    </message>
+    <message>
+        <source>Park File</source>
+        <translation>移入回收库</translation>
+    </message>
+    <message>
+        <source>Park Failed</source>
+        <translation>移入回收库失败</translation>
+    </message>
+    <message>
+        <source>%1 is no longer on disk; there is nothing to move to the recycle bin.</source>
+        <translation>%1 已不在磁盘上，没有文件可移入回收库。</translation>
+    </message>
+    <message>
+        <source>%1 will be moved to the library's recycle bin, but its record stays in the library and the status becomes "Missing". Restore it from Manage Games ▸ Recycle Bin, or click Import / Replace to install a new file.</source>
+        <translation>%1 将移入库内回收库，但记录仍保留在库中，状态变为「缺失」。可在「管理游戏 ▸ 回收库」中还原，或点「补入 / 替换」装入新文件。</translation>
+    </message>
+    <message>
+        <source>%1 will be moved to the recycle bin and its record deleted from the library (the row disappears). Restore it from Manage Games ▸ Recycle Bin; otherwise you must re-import to recreate this entry.</source>
+        <translation>%1 将移入回收库，并从库中删除该记录（该行消失）。可在「管理游戏 ▸ 回收库」中还原；否则需重新导入才能重建该条目。</translation>
+    </message>
+    <message>
+        <source>%1 is no longer on disk; this deletes its record from the library (the row disappears). This cannot be undone.</source>
+        <translation>%1 已不在磁盘上，本次将从库中删除该记录（该行消失）。此操作不可撤销。</translation>
     </message>
 </context>
 <context>
@@ -1331,8 +1383,8 @@
     </message>
     <message>
         <location line="+63"/>
-        <source>Dropped items are scanned by their containing directories: %1 source directories</source>
-        <translation>拖入的条目按所在目录扫描，共 %1 个来源目录</translation>
+        <source>Importing %1 dropped item(s)…</source>
+        <translation>正在导入拖入的 %1 个条目…</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -1493,8 +1545,32 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Patch (patcher/)</source>
-        <translation>补丁（patcher/）</translation>
+        <source>Patch (patcher; patch; ips; bps; pkg)</source>
+        <translation>补丁（patcher；patch；ips；bps；pkg）</translation>
+    </message>
+    <message>
+        <source>Cover (covers; boxart; boxFront; box2D; image)</source>
+        <translation>封面（covers；boxart；boxFront；box2D；image）</translation>
+    </message>
+    <message>
+        <source>Screenshot (screenshots; thumbnail; snap)</source>
+        <translation>截图（screenshots；thumbnail；snap）</translation>
+    </message>
+    <message>
+        <source>Video (videos; movie)</source>
+        <translation>视频（videos；movie）</translation>
+    </message>
+    <message>
+        <source>Marquee (marquees; wheel; titlescreen; logo)</source>
+        <translation>横幅（marquees；wheel；titlescreen；logo）</translation>
+    </message>
+    <message>
+        <source>Composite image (miximages; mix)</source>
+        <translation>合成图（miximages；mix）</translation>
+    </message>
+    <message>
+        <source>Intro (intro; introduction; manual; readme)</source>
+        <translation>说明（intro；introduction；manual；readme）</translation>
     </message>
     <message>
         <location line="+19"/>
@@ -1587,22 +1663,22 @@ Select a platform; unspecified entries will be skipped during execution.</source
     </message>
     <message>
         <location line="+120"/>
-        <source>Files scanned: %1
-Entries to import: %2 (new games %3, attachments %4, patch-only archives %5, empty-ROM entries %6)
-Media files: %7, patch files: %8, attachments %9
-Skipped: unknown types %10, undetermined game/attachment %11
-Patch-only archives: %12 total, unassigned %13 (skipped during execution)
-Encoding-guessed names: %14, escaped names: %15
-Skipped as duplicates: %16
-Duplicate attachments ignored: %17</source>
-        <translation>扫描文件：%1
-待导入条目：%2（新建游戏 %3，随附附件 %4，纯补丁包 %5，空 ROM 条目 %6）
-媒体文件：%7，补丁文件：%8，附件 %9
-已跳过：未知类型 %10，未判定游戏或附件 %11
-纯补丁包：共 %12，未归属 %13（执行时跳过）
-编码推测名：%14，转义名：%15
-按重复跳过：%16
-重复附件已忽略：%17</translation>
+        <source>Entries to import: %1
+  New games: %2 (from %3 entries)
+  Added to existing games: %4 entries
+  Patch-only archives: %5
+Skipped: undetermined %6, unknown types %7, duplicate attachments %8, duplicate ROMs %9
+Files scanned: %10 (media files %11, patch files %12)</source>
+        <translation>待导入条目：%1
+  新增游戏：%2 个（来自 %3 个条目）
+  归入已有游戏：%4 个条目
+  纯补丁包：%5 个
+已跳过：未判定 %6，未知类型 %7，重复附件 %8，重复 ROM %9
+共扫描 %10 个文件（媒体文件 %11、补丁文件 %12）</translation>
+    </message>
+    <message>
+        <source>(duplicate, ignored)</source>
+        <translation>（重复，已忽略）</translation>
     </message>
     <message>
         <location line="+38"/>
@@ -1652,8 +1728,8 @@ Duplicate attachments ignored: %17</source>
     </message>
     <message>
         <location line="-44"/>
-        <source>%1 import entries will be processed (new games %2, attachments %3, patch-only archives %4, empty-ROM entries %5). Continue?</source>
-        <translation>将导入 %1 个条目（新建游戏 %2，随附附件 %3，纯补丁包 %4，空 ROM 条目 %5）。继续？</translation>
+        <source>%1 import entries will be processed (new games %2, added to existing games %3, patch-only archives %4). Continue?</source>
+        <translation>将处理 %1 个导入条目（新增游戏 %2 个，归入已有游戏 %3 个，纯补丁包 %4 个）。继续？</translation>
     </message>
     <message>
         <source>%1 [%2] — %3 (filename similarity %4%)</source>
@@ -1672,6 +1748,30 @@ Duplicate attachments ignored: %17</source>
         <location line="+4"/>
         <source>Canceling…</source>
         <translation>正在取消…</translation>
+    </message>
+    <message>
+        <source>imported</source>
+        <translation>已导入</translation>
+    </message>
+    <message>
+        <source>skipped</source>
+        <translation>已跳过</translation>
+    </message>
+    <message>
+        <source>failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Entry results:</source>
+        <translation>条目结果：</translation>
+    </message>
+    <message>
+        <source>Show Details</source>
+        <translation>显示详情</translation>
+    </message>
+    <message>
+        <source>Hide Details</source>
+        <translation>收起详情</translation>
     </message>
     <message>
         <location line="+17"/>

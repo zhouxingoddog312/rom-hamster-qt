@@ -262,11 +262,69 @@ static void test_template_errors(void)
     g_free(dir);
 }
 
+/* 媒体文件名取实际导出的 ROM 名（不是游戏名），前端才能按 ROM 找到媒体。 */
+static void test_media_follows_rom_name(void)
+{
+    gchar *dir = NULL, *db = NULL;
+    RhStore *store = open_temp_store(&dir, &db);
+
+    RhGame *game = rh_game_new();
+    game->id = g_strdup("d0000002");
+    game->platform = g_strdup("gb");
+    game->name = g_strdup("俄罗斯方块");
+    game->game_main_name = g_strdup("Tetris");
+    game->dir_path = g_strdup("gb/Tetris");
+
+    GPtrArray *roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
+    RhRomFile *rom = rh_rom_file_new();
+    rom->filename = g_strdup("Tetris (World).gb");
+    g_ptr_array_add(roms, rom);
+    GPtrArray *media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+    RhMediaFile *cover = rh_media_file_new();
+    cover->kind = g_strdup("covers");
+    cover->filename = g_strdup("covers/cover.png");
+    g_ptr_array_add(media, cover);
+    g_assert_cmpint(store_game_insert(store, game, roms, media, NULL), ==, RH_OK);
+    g_ptr_array_unref(roms);
+    g_ptr_array_unref(media);
+    rh_game_free(game);
+
+    gchar *root = make_library();
+    gchar *out = g_dir_make_tmp("romham-out-XXXXXX", NULL);
+    g_assert_nonnull(out);
+
+    RhExportOptions options = {
+        .library_root = root,
+        .output_dir = out,
+        .copy_roms = FALSE,
+        .copy_media = TRUE,
+    };
+    RhExportStats stats;
+    RhErr err = rh_export_run(store, NULL, RH_TEST_FRONTEND_DIR "/esde.conf",
+                              &options, NULL, NULL, &stats);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(stats.media, ==, 1);
+
+    gchar *named = g_build_filename(out, "gb", "media", "covers",
+                                    "Tetris (World).png", NULL);
+    gchar *by_game = g_build_filename(out, "gb", "media", "covers",
+                                      "俄罗斯方块.png", NULL);
+    g_assert_true(g_file_test(named, G_FILE_TEST_IS_REGULAR));
+    g_assert_false(g_file_test(by_game, G_FILE_TEST_EXISTS));
+    g_free(named);
+    g_free(by_game);
+
+    g_free(out);
+    g_free(root);
+    close_temp_store(store, dir, db);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
     g_test_add_func("/export/esde", test_esde_export);
     g_test_add_func("/export/pegasus", test_pegasus_export);
+    g_test_add_func("/export/media-rom-name", test_media_follows_rom_name);
     g_test_add_func("/export/dat-names", test_dat_names);
     g_test_add_func("/export/template-errors", test_template_errors);
     return g_test_run();

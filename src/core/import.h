@@ -83,7 +83,8 @@ typedef struct {
     gboolean   needs_attach_decision; /* 导入前必须询问“游戏本体 or 补丁/媒体” */
     RhAttachKind attach_kind;     /* 判定为附属物后的类型 */
     gchar     *attach_media_kind; /* attach_kind = MEDIA 时的媒体类型 */
-    gchar     *attach_target;     /* 附件落点（相对游戏目录，如 patcher/x.ips） */
+    gchar     *attach_target;     /* 附件落点（相对游戏目录，如 patcher/x.ips）；
+                                   * 媒体改成「主 ROM 主干 + 源扩展名」 */
     gboolean   attach_duplicate;  /* 附件内容与目标游戏已有附件重复 */
     gchar     *rom_format;        /* raw/zip/7z；归档条目按外层容器填写 */
     GPtrArray *dups;              /* RhImportDup*，导入前查重结果 */
@@ -153,9 +154,11 @@ gboolean rh_import_entry_assign_attachment_game(RhImportPlanEntry *entry,
                                                 const char *game_id);
 /*
  * 附件新建条目：以 name（为空时沿用文件名主名）与 platform 建 game_dir。
- * 目标目录已存在时执行阶段会并入该游戏，不再新建一行。
+ * 目标目录已存在时执行阶段会并入该游戏，不再新建一行；媒体落点也按该
+ * 游戏的主 ROM 名重算（store 为 NULL 时只能按 name 回落）。
  */
 gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
+                                         RhStore *store,
                                          const char *name,
                                          const char *platform,
                                          const char *root);

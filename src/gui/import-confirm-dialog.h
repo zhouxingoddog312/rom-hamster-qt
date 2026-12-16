@@ -24,6 +24,7 @@ class ImportConfirmDialog : public QDialog
 public:
     ImportConfirmDialog(const QString &title, const QString &text,
                         const QString &details, bool withDatOption,
+                        bool confirm,
                         const QStringList &collisions = QStringList(),
                         QWidget *parent = nullptr);
 

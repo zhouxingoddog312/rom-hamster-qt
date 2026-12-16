@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -18,10 +19,12 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRunnable>
+#include <QSettings>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -30,9 +33,39 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shobjidl.h>
+#endif
+
 #include "trash.h"
 
 namespace {
+
+#ifdef Q_OS_WIN
+/* 没有 Qt Multimedia 时，向 Windows 外壳要视频首帧缩略图，让视频在预览
+ * 框里也能看到画面（静止帧，不内嵌播放）。 */
+QImage shellThumbnail(const QString &path, int edge)
+{
+    QImage image;
+    IShellItemImageFactory *factory = nullptr;
+    if (FAILED(SHCreateItemFromParsingName(
+            reinterpret_cast<LPCWSTR>(path.utf16()), nullptr,
+            IID_PPV_ARGS(&factory))))
+        return image;
+    SIZE size;
+    size.cx = edge;
+    size.cy = edge;
+    HBITMAP bitmap = nullptr;
+    if (SUCCEEDED(factory->GetImage(size, SIIGBF_RESIZETOFIT, &bitmap))
+        && bitmap != nullptr) {
+        image = QImage::fromHBITMAP(bitmap);
+        DeleteObject(bitmap);
+    }
+    factory->Release();
+    return image;
+}
+#endif
 
 QString formatBytes(qint64 bytes)
 {
@@ -235,6 +268,10 @@ void DetailWindow::buildContent()
 
 void DetailWindow::rebuild()
 {
+    /* 删除/补入单个文件后重建整个页面，但用户所在的分页要保持不变：
+     * 在封面页删掉一张、还剩其它封面时，不该跳回第一个“ROM 文件”页。 */
+    const int currentTab = m_tabs != nullptr ? m_tabs->currentIndex() : 0;
+
     if (m_detail != nullptr) {
         rh_detail_free(m_detail);
         m_detail = nullptr;
@@ -253,6 +290,8 @@ void DetailWindow::rebuild()
     }
     m_tabs = nullptr;
     buildContent();
+    if (m_tabs != nullptr && currentTab >= 0 && currentTab < m_tabs->count())
+        m_tabs->setCurrentIndex(currentTab);
 }
 
 QString DetailWindow::filePath(const QString &filename) const
@@ -325,14 +364,21 @@ QWidget *DetailWindow::buildRomTab()
     QHBoxLayout *ops = new QHBoxLayout();
     QPushButton *install = new QPushButton(tr("Install / Replace"), page);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
-    QPushButton *remove = new QPushButton(tr("Delete File"), page);
+    QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
+    QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
     install->setToolTip(tr("Install a file for the selected entry when it is missing, "
                            "or replace the existing one; the old file goes to the recycle bin"));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
-    remove->setToolTip(tr("Move the file to the recycle bin and drop its record"));
+    park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
+                        "stays and the status becomes Missing. Restore from the recycle "
+                        "bin or use Import / Replace later."));
+    remove->setToolTip(tr("Move the file to the recycle bin and delete its record (the "
+                          "row disappears). Also works on a Missing entry — it just "
+                          "drops the record."));
     ops->addStretch(1);
     ops->addWidget(install);
     ops->addWidget(rename);
+    ops->addWidget(park);
     ops->addWidget(remove);
     layout->addLayout(ops);
 
@@ -346,11 +392,23 @@ QWidget *DetailWindow::buildRomTab()
         if (!name.isEmpty())
             renameFile(QString(), name);
     });
+    connect(park, &QPushButton::clicked, this, [this, currentName]() {
+        const QString name = currentName();
+        if (!name.isEmpty())
+            parkFile(QString(), name);
+    });
     connect(remove, &QPushButton::clicked, this, [this, currentName]() {
         const QString name = currentName();
         if (!name.isEmpty())
             removeFile(QString(), name);
     });
+    /* A 只在文件确实在磁盘上时有意义；缺失/未选中时禁用，B 始终可用。 */
+    auto updateParkEnabled = [this, park, currentName]() {
+        const QString name = currentName();
+        park->setEnabled(!name.isEmpty() && fileStatus(name, -1) != 1);
+    };
+    connect(table, &QTableWidget::itemSelectionChanged, this, updateParkEnabled);
+    updateParkEnabled();
     connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int column) {
         if (column != 6)
             return;
@@ -420,15 +478,22 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     QHBoxLayout *ops = new QHBoxLayout();
     QPushButton *install = new QPushButton(tr("Install / Replace"), page);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
-    QPushButton *remove = new QPushButton(tr("Delete File"), page);
+    QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
+    QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
     install->setToolTip(tr("Install a file for the selected entry when it is missing, "
                            "or replace the existing one; the old file goes to the recycle bin"));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
-    remove->setToolTip(tr("Move the file to the recycle bin and drop its record"));
+    park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
+                        "stays and the status becomes Missing. Restore from the recycle "
+                        "bin or use Import / Replace later."));
+    remove->setToolTip(tr("Move the file to the recycle bin and delete its record (the "
+                          "row disappears). Also works on a Missing entry — it just "
+                          "drops the record."));
     ops->addWidget(open);
     ops->addStretch(1);
     ops->addWidget(install);
     ops->addWidget(rename);
+    ops->addWidget(park);
     ops->addWidget(remove);
     layout->addLayout(ops);
 
@@ -440,16 +505,49 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     };
 
     QObject::connect(list, &QListWidget::currentItemChanged, this,
-                     [this, preview, open, itemName](QListWidgetItem *current,
-                                                     QListWidgetItem *) {
+                     [this, preview, open, park, itemName](QListWidgetItem *current,
+                                                           QListWidgetItem *) {
                          const QString filename = itemName(current);
                          open->setEnabled(!filename.isEmpty());
+                         /* A 只在文件确实在磁盘上时有意义；缺失/未选中时禁用，B 始终可用。 */
+                         park->setEnabled(!filename.isEmpty()
+                                          && fileStatus(filename, -1) != 1);
                          if (filename.isEmpty() || preview == nullptr)
                              return;
                          const QString path = filePath(filename);
-                         if (isVideoFile(filename) || !isImageFile(filename)) {
+                         const QFileInfo info(path);
+                         if (isVideoFile(filename)) {
+                             /* 优先显示系统缩略图（首帧），拿不到再给播放指引。 */
                              preview->setPixmap(QPixmap());
-                             preview->setText(tr("Not an image file: %1").arg(path));
+#ifdef Q_OS_WIN
+                             const QImage frame = shellThumbnail(path, 720);
+                             if (!frame.isNull()) {
+                                 preview->setPixmap(QPixmap::fromImage(frame));
+                                 return;
+                             }
+#endif
+                             preview->setText(
+                                 tr("Video: %1\nSize: %2\nUse “Open” below to play "
+                                    "it with the system player.")
+                                     .arg(filename)
+                                     .arg(QLocale().formattedDataSize(info.size())));
+                             return;
+                         }
+                         if (!isImageFile(filename)) {
+                             /* 说明等文本文件直接显示开头内容。 */
+                             QFile file(path);
+                             if (file.open(QIODevice::ReadOnly)) {
+                                 const QByteArray head = file.read(4000);
+                                 file.close();
+                                 if (!head.contains('\0')) {
+                                     preview->setPixmap(QPixmap());
+                                     preview->setText(QString::fromUtf8(head));
+                                     return;
+                                 }
+                             }
+                             preview->setPixmap(QPixmap());
+                             preview->setText(
+                                 tr("No preview for this file type: %1").arg(filename));
                              return;
                          }
                          preview->setText(tr("Loading…"));
@@ -492,11 +590,20 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         if (!filename.isEmpty())
             renameFile(kind, filename);
     });
+    QObject::connect(park, &QPushButton::clicked, this, [this, kind, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            parkFile(kind, filename);
+    });
     QObject::connect(remove, &QPushButton::clicked, this, [this, kind, currentName]() {
         const QString filename = currentName();
         if (!filename.isEmpty())
             removeFile(kind, filename);
     });
+    /* 打开这一页就先预览第一条，省去多点一次。 */
+    park->setEnabled(false);
+    if (list->count() > 0)
+        list->setCurrentRow(0);
 
     return page;
 }
@@ -540,11 +647,33 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
 {
     const QString target = filePath(filename);
     const QString suffix = QFileInfo(filename).suffix();
+    /* 通配符必须由代码用 ASCII 括号拼出来：Qt 只解析 ASCII '(' ')' 之间的
+     * 模式，一旦译文用了全角括号，通配符就丢了，目录里明明有文件也会被
+     * 过滤成空列表。末尾再补一条“所有文件”兜底。 */
+    const QString filters = suffix.isEmpty()
+        ? tr("All Files") + QStringLiteral(" (*)")
+        : tr("Expected file type") + QStringLiteral(" (*.%1);;").arg(suffix)
+              + tr("All Files") + QStringLiteral(" (*)");
+    /* 补入/替换的源文件在游戏目录之外，起始目录沿用主窗口的“上次导入来源”，
+     * 而不是游戏目录本身。 */
+    QString startDir;
+    QSettings settings;
+    const QString last =
+        settings.value(QStringLiteral("import/lastSource")).toString();
+    if (!last.isEmpty() && QFileInfo(last).isDir()) {
+        startDir = last;
+    } else {
+        const QString parent = QFileInfo(m_root).absolutePath();
+        if (!parent.isEmpty() && parent != m_root && QFileInfo(parent).isDir())
+            startDir = parent;
+    }
     const QString source = QFileDialog::getOpenFileName(
-        this, replace ? tr("Replace File") : tr("Import Missing File"), QString(),
-        tr("Expected file type (*.%1)").arg(suffix));
+        this, replace ? tr("Replace File") : tr("Import Missing File"),
+        startDir, filters);
     if (source.isEmpty())
         return;
+    settings.setValue(QStringLiteral("import/lastSource"),
+                      QFileInfo(source).absolutePath());
 
     if (replace && QFileInfo::exists(target)) {
         if (QMessageBox::question(
@@ -640,16 +769,59 @@ void DetailWindow::renameFile(const QString &kind, const QString &filename)
     rebuild();
 }
 
+void DetailWindow::parkFile(const QString &kind, const QString &filename)
+{
+    /* A：把文件移入库内回收库，但保留记录。磁盘上没了文件，fileStatus 会
+     * 自动显示“缺失”，行仍在，所以补入/替换与回收库还原都还有对象可用。 */
+    const QString fullPath =
+        QDir(m_root).filePath(QDir(m_dirPath).filePath(filename));
+    if (!QFileInfo::exists(fullPath)) {
+        QMessageBox::information(
+            this, tr("Park File"),
+            tr("%1 is no longer on disk; there is nothing to move to the recycle bin.")
+                .arg(filename));
+        return;
+    }
+    const QString question =
+        tr("%1 will be moved to the library's recycle bin, but its record stays "
+           "in the library and the status becomes \"Missing\". Restore it from "
+           "Manage Games ▸ Recycle Bin, or click Import / Replace to install a "
+           "new file.")
+            .arg(filename);
+    if (QMessageBox::question(this, tr("Park File"), question,
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    const QByteArray root = m_root.toUtf8();
+    const QByteArray dirPath = m_dirPath.toUtf8();
+    const QByteArray name = filename.toUtf8();
+    const QByteArray kindUtf8 = kind.toUtf8();
+    const RhErr err = rh_trash_discard_file(
+        m_store, root.constData(), dirPath.constData(), name.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData());
+    if (err != RH_OK) {
+        QMessageBox::warning(this, tr("Park Failed"),
+                             tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+    rebuild();
+}
+
 void DetailWindow::removeFile(const QString &kind, const QString &filename)
 {
-    /* 文件已被手动删掉时，回收库里没有东西可还原，提示必须说清楚只是
-     * 移除记录，否则“移入回收库”会误导用户。 */
+    /* B：删除该条记录（及文件）。文件在磁盘上 → 进回收库 + 删记录；文件已
+     * 不在（缺失）→ 只删记录，回收库里没有东西可还原，提示必须说清楚。 */
     const QString fullPath =
         QDir(m_root).filePath(QDir(m_dirPath).filePath(filename));
     const QString question = QFileInfo::exists(fullPath)
-        ? tr("%1 will be moved to the library's recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin.")
+        ? tr("%1 will be moved to the recycle bin and its record deleted from "
+             "the library (the row disappears). Restore it from Manage Games ▸ "
+             "Recycle Bin; otherwise you must re-import to recreate this entry.")
               .arg(filename)
-        : tr("%1 is no longer on disk; this only removes its record from the library.")
+        : tr("%1 is no longer on disk; this deletes its record from the library "
+             "(the row disappears). This cannot be undone.")
               .arg(filename);
     if (QMessageBox::question(this, tr("Delete File"), question,
                               QMessageBox::Yes | QMessageBox::No,

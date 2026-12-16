@@ -828,9 +828,9 @@ field.rom     = ./path
 
 ```ini
 [export.media]
-covers      = %media_dir%/covers/%game_name%
-screenshots = %media_dir%/screenshots/%game_name%
-videos      = %media_dir%/videos/%game_name%
+covers      = %media_dir%/covers/%rom_name%
+screenshots = %media_dir%/screenshots/%rom_name%
+videos      = %media_dir%/videos/%rom_name%
 ```
 
 Pegasus 那份用 `format = lines` + `record = game:` + `field.name = name`（前缀式），字段集相同、语法不同；资产键取自 Pegasus 源码 `Assets.h`，注意是 `assets.titlescreen`（全小写），不是 `titleScreen`。
@@ -847,7 +847,7 @@ Pegasus 那份用 `format = lines` + `record = game:` + `field.name = name`（�
 可用变量（由代码计算好后注入，模板只排版）：
 
 - 游戏：`id name game_main_name platform platform_export_name description description_line developer publisher year genre players rating rating_norm releasedate_es region tags disc_no is_multi_disc is_arcade rom_status rom_format dat_source patch_type`
-- 路径：`rom_file rom_rel rom_size cover_rel screenshot_rel marquee_rel video_rel miximage_rel intro_rel patcher_rel`
+- 路径：`rom_file rom_name rom_rel rom_size cover_rel screenshot_rel marquee_rel video_rel miximage_rel intro_rel patcher_rel`（`rom_name` 是 `rom_file` 的主干，媒体按它命名才能被前端按 ROM 名找到）
 - 上下文：`export_dir platform_dir platform_name media_dir game_name platform_extensions emulator_launch`（`emulator_launch` 仅用于前端规格 `launch` 字段；本项目不启动模拟器）
 
 `rating_norm`（10 分制 → 0.0–1.0）、`releasedate_es`（→ `YYYYMMDDT000000`）、`description_line`（压掉换行）都是**代码算好的派生变量**：模板语法里没有算术与字符串函数，这类换算只能在代码里做。

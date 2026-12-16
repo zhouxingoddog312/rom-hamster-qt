@@ -15,6 +15,7 @@ ImportConfirmDialog::ImportConfirmDialog(const QString &title,
                                          const QString &text,
                                          const QString &details,
                                          bool withDatOption,
+                                         bool confirm,
                                          const QStringList &collisions,
                                          QWidget *parent)
     : QDialog(parent)
@@ -41,10 +42,9 @@ ImportConfirmDialog::ImportConfirmDialog(const QString &title,
 
     /* 按钮行固定在详情区之上：展开详情时向下生长，按钮位置不变。 */
     auto *buttonRow = new QHBoxLayout;
-    /* 没有导入选项时这个框只是通知（不会执行任何操作），按钮用「确定」：
-     * 「确认」意味着批准一个动作，这里并没有可批准的东西。 */
-    auto *accept = new QPushButton(withDatOption ? tr("Continue") : tr("OK"),
-                                   this);
+    /* 纯通知框（confirm=false）没有可批准的动作，按钮用「确定」并隐藏
+     * 「取消」；确认框即使用不上 DAT 选项，按钮仍是「继续」「取消」。 */
+    auto *accept = new QPushButton(confirm ? tr("Continue") : tr("OK"), this);
     accept->setDefault(true);
     auto *cancel = new QPushButton(tr("Cancel"), this);
     cancel->setAutoDefault(false);
@@ -73,9 +73,8 @@ ImportConfirmDialog::ImportConfirmDialog(const QString &title,
     connect(m_detailButton, &QPushButton::toggled, this,
             &ImportConfirmDialog::toggleDetails);
 
-    /* 纯信息框（没有 DAT 选项、也没有冲突要选）只有“关闭”一个动作，
-     * 再摆一个“取消”就是两个按钮做同一件事。 */
-    if (!withDatOption && collisions.isEmpty())
+    /* 纯信息框只有“关闭”一个动作，再摆一个“取消”就是两个按钮做同一件事。 */
+    if (!confirm)
         cancel->hide();
 
     /* 宽度在构造时就锁死：按摘要单行的理想宽度夹在 [620, 900]。

@@ -614,15 +614,16 @@ void MainWindow::activateFromSecondInstance(const QStringList &arguments)
     raise();
     activateWindow();
 
-    QStringList dirs;
+    QStringList paths;
     for (const QString &argument : arguments) {
         const QFileInfo info(argument);
-        if (info.isDir())
-            dirs.append(info.absoluteFilePath());
+        /* 用本程序打开文件时只导入该文件，打开目录才整目录扫描。 */
+        if (info.isDir() || info.isFile())
+            paths.append(info.absoluteFilePath());
     }
-    dirs.removeDuplicates();
-    if (!dirs.isEmpty())
-        startImport(dirs);
+    paths.removeDuplicates();
+    if (!paths.isEmpty())
+        startImport(paths);
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
@@ -642,23 +643,20 @@ void MainWindow::dropEvent(QDropEvent *event)
     if (m_store == nullptr || m_readOnly || event->mimeData() == nullptr)
         return;
 
-    QStringList dirs;
+    QStringList paths;
     for (const QUrl &url : event->mimeData()->urls()) {
         if (!url.isLocalFile())
             continue;
         const QFileInfo info(url.toLocalFile());
-        if (info.isDir())
-            dirs.append(info.absoluteFilePath());
-        else if (info.isFile())
-            dirs.append(info.absolutePath());
+        /* 拖入的是文件就只导入这个文件；只有拖入目录才按目录扫描。 */
+        if (info.isDir() || info.isFile())
+            paths.append(info.absoluteFilePath());
     }
-    dirs.removeDuplicates();
-    if (!dirs.isEmpty()) {
+    paths.removeDuplicates();
+    if (!paths.isEmpty()) {
         statusBar()->showMessage(
-            tr("Dropped items are scanned by their containing directories: %1 source directories")
-                .arg(dirs.size()),
-            5000);
-        startImport(dirs);
+            tr("Importing %1 dropped item(s)…").arg(paths.size()), 5000);
+        startImport(paths);
     }
     event->acceptProposedAction();
 }
@@ -744,16 +742,162 @@ struct AttachmentDecision {
 };
 
 /*
+ * 各复古前端对同一类媒体的叫法并不统一（ES-DE 用 covers，Pegasus 用
+ * boxFront/box2D，ES 用 image…）。类型下拉把同义标签用分号并列显示，
+ * 用户不必记住某个前端的具体叫法。只差大小写或单复数的写法合并，
+ * 避免列表冗长。
+ */
+struct MediaKindAliases {
+    const char *kind;
+    const char *label; /* QT_TRANSLATE_NOOP("MainWindow", ...) */
+};
+
+static const MediaKindAliases kMediaKindAliases[] = {
+    {"covers",
+     QT_TRANSLATE_NOOP("MainWindow",
+                       "Cover (covers; boxart; boxFront; box2D; image)")},
+    {"screenshots",
+     QT_TRANSLATE_NOOP("MainWindow",
+                       "Screenshot (screenshots; thumbnail; snap)")},
+    {"videos",
+     QT_TRANSLATE_NOOP("MainWindow", "Video (videos; movie)")},
+    {"marquees",
+     QT_TRANSLATE_NOOP("MainWindow",
+                       "Marquee (marquees; wheel; titlescreen; logo)")},
+    {"miximages",
+     QT_TRANSLATE_NOOP("MainWindow", "Composite image (miximages; mix)")},
+    {"intro",
+     QT_TRANSLATE_NOOP("MainWindow",
+                       "Intro (intro; introduction; manual; readme)")},
+    {"patcher",
+     QT_TRANSLATE_NOOP("MainWindow", "Patch (patcher; patch; ips; bps; pkg)")},
+};
+
+static QString mediaKindLabel(const gchar *kind)
+{
+    for (size_t i = 0; i < G_N_ELEMENTS(kMediaKindAliases); i++) {
+        if (g_strcmp0(kMediaKindAliases[i].kind, kind) == 0)
+            return QCoreApplication::translate("MainWindow",
+                                               kMediaKindAliases[i].label);
+    }
+    return QString::fromUtf8(kind != nullptr ? kind : "");
+}
+
+/*
  * 先问这个文件是游戏本体还是补丁/媒体；选附属物时再定归属：
  * 归入已有游戏，或空 ROM 新建条目（名字默认取文件名主名）。
  */
+/*
+ * 按扩展名/文件名先猜媒体类型，猜不出才沿用上次的选择：导入一个目录时
+ * boxFront.png / logo.png / video.mp4 各自落到封面、横幅、视频，而不是
+ * 全部套用上一个文件的类型。
+ */
+static QString guessMediaKind(const QString &fileName)
+{
+    const QFileInfo info(fileName);
+    const QString ext = info.suffix().toLower();
+    const QString stem = info.completeBaseName().toLower();
+
+    static const QString videoExts = QStringLiteral(" mp4 mkv avi webm mov m4v wmv flv mpg mpeg ");
+    static const QString textExts = QStringLiteral(" txt md pdf htm html rtf doc docx nfo ");
+    static const QString patchExts = QStringLiteral(" ips bps ups pkg xdelta ppf pat ");
+    static const QString imageExts = QStringLiteral(" png jpg jpeg bmp gif webp tga ");
+    const QString padded = QStringLiteral(" ") + ext + QStringLiteral(" ");
+
+    if (videoExts.contains(padded))
+        return QStringLiteral("videos");
+    if (textExts.contains(padded))
+        return QStringLiteral("intro");
+    if (patchExts.contains(padded))
+        return QStringLiteral("patch");
+    if (imageExts.contains(padded)) {
+        /* 图片再按文件名细分：logo/wheel → 横幅，mix → 合成图，
+         * screenshot/snap → 截图，其余按封面处理。 */
+        if (stem.contains(QLatin1String("logo")) || stem.contains(QLatin1String("wheel"))
+            || stem.contains(QLatin1String("marquee")) || stem.contains(QLatin1String("title")))
+            return QStringLiteral("marquees");
+        if (stem.contains(QLatin1String("mix")) || stem.contains(QLatin1String("composite"))
+            || stem.contains(QLatin1String("grid")) || stem.contains(QLatin1String("montage")))
+            return QStringLiteral("miximages");
+        if (stem.contains(QLatin1String("shot")) || stem.contains(QLatin1String("snap"))
+            || stem.contains(QLatin1String("screenshot")) || stem.contains(QLatin1String("screen")))
+            return QStringLiteral("screenshots");
+        return QStringLiteral("covers");
+    }
+    /* 与媒体无关的后缀（ROM、压缩包等）不猜，保持“游戏本体”的默认判定。 */
+    return QString();
+}
+
+/*
+ * 导入结果：概要 + 可展开的逐条结果。不用 QMessageBox::setDetailedText，
+ * 因为它自带的“Show/Hide Details...”按钮来自 qtbase 译文，本项目没有随包
+ * 分发这些译文，按钮会一直是英文。
+ */
+static void showImportResult(QWidget *parent, const QString &summary,
+                             const QString &detail)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QCoreApplication::translate("MainWindow", "Import"));
+    auto *layout = new QVBoxLayout(&dialog);
+
+    auto *text = new QLabel(summary, &dialog);
+    text->setWordWrap(true);
+    layout->addWidget(text);
+
+    QPlainTextEdit *view = nullptr;
+    if (!detail.isEmpty()) {
+        view = new QPlainTextEdit(detail, &dialog);
+        view->setReadOnly(true);
+        view->setFixedHeight(240);
+        view->setVisible(false);
+        layout->addWidget(view);
+    }
+
+    /* 按钮统一排在一行：左侧「显示详情/收起详情」，右侧「确定」；
+     * 展开/收起后按布局重新贴合高度，收起时不留空白。 */
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+    rh_ui::localizeStandardButtons(buttons);
+    auto *buttonRow = new QHBoxLayout;
+    /* 与确认框一致：操作按钮靠左，详情开关靠右。 */
+    buttonRow->addWidget(buttons);
+    buttonRow->addStretch(1);
+    if (view != nullptr) {
+        auto *toggle = new QPushButton(
+            QCoreApplication::translate("MainWindow", "Show Details"), &dialog);
+        toggle->setCheckable(true);
+        toggle->setAutoDefault(false);
+        buttonRow->addWidget(toggle);
+        QObject::connect(toggle, &QPushButton::toggled, &dialog,
+                         [&dialog, view, toggle](bool show) {
+                             view->setVisible(show);
+                             toggle->setText(
+                                 show
+                                     ? QCoreApplication::translate("MainWindow",
+                                                                   "Hide Details")
+                                     : QCoreApplication::translate("MainWindow",
+                                                                   "Show Details"));
+                             dialog.layout()->activate();
+                             dialog.resize(dialog.width(),
+                                           dialog.sizeHint().height());
+                         });
+    }
+    layout->addLayout(buttonRow);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
+                     &QDialog::accept);
+
+    const int width = qMax(560, dialog.sizeHint().width());
+    dialog.resize(width, dialog.sizeHint().height());
+    dialog.exec();
+}
+
 static AttachmentDecision askAttachmentDecision(QWidget *parent,
                                                 const QString &fileName,
                                                 const QString &source,
                                                 const GPtrArray *games,
                                                 const RhPlatformRules *rules,
                                                 RhAttachKind suggested,
-                                                const QString &suggestedMediaKind)
+                                                const QString &suggestedMediaKind,
+                                                const AttachmentDecision *previous = nullptr)
 {
     AttachmentDecision decision;
 
@@ -783,21 +927,23 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
     kindRow->addWidget(new QLabel(
         QCoreApplication::translate("MainWindow", "Type:"), &dialog));
     QComboBox *kindBox = new QComboBox(&dialog);
-    kindBox->addItem(QCoreApplication::translate("MainWindow", "Patch (patcher/)"),
-                     QStringLiteral("patch"));
+    kindBox->addItem(mediaKindLabel("patcher"), QStringLiteral("patch"));
     for (gsize i = 0; i < G_N_ELEMENTS(rh_media_kind_names); i++) {
         const gchar *kind = rh_media_kind_names[i];
         if (g_strcmp0(kind, "patcher") == 0)
             continue;
-        const gchar *dir = rh_platform_media_dir(rules, kind);
-        kindBox->addItem(QString::fromUtf8(dir != nullptr ? dir : kind),
-                         QString::fromUtf8(kind));
+        kindBox->addItem(mediaKindLabel(kind), QString::fromUtf8(kind));
     }
-    if (!suggestedMediaKind.isEmpty()) {
-        const int index = kindBox->findData(suggestedMediaKind);
-        if (index > 0)
-            kindBox->setCurrentIndex(index);
-    }
+    /* 分号并列后的标签较长，悬停时显示完整文本。 */
+    const auto syncKindTip = [kindBox]() {
+        kindBox->setToolTip(kindBox->currentText());
+    };
+    QObject::connect(kindBox, &QComboBox::currentTextChanged, &dialog, syncKindTip);
+    syncKindTip();
+    /* 优先级：按文件名/扩展名推断 > 上次的选择 > 不指定。猜到的类型在
+     * 下面统一应用，确保它压过“沿用上次”的默认值。 */
+    const QString guessed = guessMediaKind(fileName);
+    const QString kindDefault = guessed.isEmpty() ? suggestedMediaKind : guessed;
     kindRow->addWidget(kindBox, 1);
     layout->addLayout(kindRow);
 
@@ -829,13 +975,17 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
     nameRow->addWidget(new QLabel(
         QCoreApplication::translate("MainWindow", "Platform:"), targetBox));
     QComboBox *platformBox = new QComboBox(targetBox);
+    /* 平台按字母序排列，长列表里才好找。 */
+    QStringList platformIds;
     const GPtrArray *all = rh_platform_all(rules);
     for (guint i = 0; i < all->len; i++) {
         const RhPlatform *platform =
             static_cast<const RhPlatform *>(g_ptr_array_index(all, i));
-        platformBox->addItem(QString::fromUtf8(platform->id),
-                             QString::fromUtf8(platform->id));
+        platformIds.append(QString::fromUtf8(platform->id));
     }
+    platformIds.sort(Qt::CaseInsensitive);
+    for (const QString &id : platformIds)
+        platformBox->addItem(id, id);
     nameRow->addWidget(platformBox, 1);
     targetLayout->addLayout(nameRow);
     layout->addWidget(targetBox);
@@ -872,7 +1022,10 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
         }
         std::sort(items.begin(), items.end(),
                   [](const GameItem &a, const GameItem &b) {
-                      return a.score > b.score;
+                      if (a.score != b.score)
+                          return a.score > b.score;
+                      /* 相似度相同时按名称排，避免乱序难找。 */
+                      return a.label.compare(b.label, Qt::CaseInsensitive) < 0;
                   });
     }
 
@@ -911,7 +1064,44 @@ static AttachmentDecision askAttachmentDecision(QWidget *parent,
     QObject::connect(toExisting, &QRadioButton::toggled, &dialog, sync);
     QObject::connect(toNew, &QRadioButton::toggled, &dialog, sync);
     QObject::connect(nameEdit, &QLineEdit::textChanged, &dialog, sync);
-    (items.isEmpty() ? toNew : toExisting)->setChecked(true);
+    /* A 方案：同批次里把上一次的判定（游戏/附件、类型、归属、新条目的
+     * 名字与平台）作为本次默认值，多个媒体文件只需逐项确认或微调；
+     * 计划仍只在执行阶段落库，同目录的多个附件会并入同一个游戏条目。 */
+    if (previous != nullptr) {
+        if (previous->kind == RH_ATTACH_NONE) {
+            asGame->setChecked(true);
+        } else {
+            asAttach->setChecked(true);
+            const QString prevKind = previous->kind == RH_ATTACH_PATCH
+                ? QStringLiteral("patch") : previous->mediaKind;
+            const int kindIndex = kindBox->findData(prevKind);
+            if (kindIndex >= 0)
+                kindBox->setCurrentIndex(kindIndex);
+            if (!previous->gameId.isEmpty()) {
+                toExisting->setChecked(true);
+                const int gameIndex = gameBox->findData(previous->gameId);
+                if (gameIndex >= 0)
+                    gameBox->setCurrentIndex(gameIndex);
+            } else {
+                toNew->setChecked(true);
+                if (!previous->newName.isEmpty())
+                    nameEdit->setText(previous->newName);
+                const int platIndex = platformBox->findData(previous->platform);
+                if (platIndex >= 0)
+                    platformBox->setCurrentIndex(platIndex);
+            }
+        }
+    } else {
+        (items.isEmpty() ? toNew : toExisting)->setChecked(true);
+    }
+    /* 文件名能看出是媒体/补丁时，类型与“补丁或媒体”的判定以推断为准。 */
+    if (!kindDefault.isEmpty()) {
+        const int index = kindBox->findData(kindDefault);
+        if (index >= 0)
+            kindBox->setCurrentIndex(index);
+        if (!guessed.isEmpty())
+            asAttach->setChecked(true);
+    }
     sync();
 
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -962,20 +1152,30 @@ void MainWindow::startImport(const QStringList &directories)
 
     QStringList dirs;
     QHash<QString, QStringList> files;
+    QStringList explicitDirs;
     for (const QString &path : directories) {
         QFileInfo info(path);
         if (info.isDir()) {
             const QString dir = info.absoluteFilePath();
             if (QFileInfo(dir).isDir() && !dirs.contains(dir))
                 dirs.append(dir);
-        } else {
-            const QString dir = info.absolutePath();
-            if (!QFileInfo(dir).isDir())
-                continue;
-            if (!dirs.contains(dir))
-                dirs.append(dir);
-            files[dir].append(info.fileName());
+            if (!explicitDirs.contains(dir))
+                explicitDirs.append(dir);
         }
+    }
+    for (const QString &path : directories) {
+        QFileInfo info(path);
+        if (info.isDir())
+            continue;
+        const QString dir = info.absolutePath();
+        if (!QFileInfo(dir).isDir())
+            continue;
+        /* 目录本身也被拖入时按整目录扫描，不再用文件清单把它限成单文件。 */
+        if (explicitDirs.contains(dir))
+            continue;
+        if (!dirs.contains(dir))
+            dirs.append(dir);
+        files[dir].append(info.fileName());
     }
     if (dirs.isEmpty())
         return;
@@ -1019,9 +1219,14 @@ void MainWindow::startImport(const QStringList &directories)
         int entries = 0;
         int mediaCount = 0;
         int patchCount = 0;
+        /* 只有真正导入 ROM 时 DAT 标准名选项才有意义；纯媒体/补丁导入
+         * 不该出现“命中 DAT 时使用标准文件名”。 */
+        bool hasRomEntries = false;
         int ambiguousEntries = 0;
         int attachmentFiles = 0;
         int emptyRomGames = 0;
+        /* 多个附件条目可能指向同一个新游戏目录，合并后才算“新增游戏”。 */
+        QSet<QString> emptyRomDirs;
         guint filesScanned = 0;
         guint skippedUnknown = 0;
         guint pendingAttachments = 0;
@@ -1070,6 +1275,9 @@ void MainWindow::startImport(const QStringList &directories)
 
         /* 所有平台和归属询问都集中在主线程；执行线程保持零交互。 */
         const QByteArray rootUtf8 = m_root.toUtf8();
+        /* A 方案：本批次内最近一次判定作为下一个待判定条目的默认值。 */
+        AttachmentDecision lastDecision;
+        bool haveLastDecision = false;
         for (const ImportSourcePlan &result : results) {
             if (result.plan == nullptr)
                 continue;
@@ -1078,6 +1286,8 @@ void MainWindow::startImport(const QStringList &directories)
                 RhImportPlanEntry *entry = static_cast<RhImportPlanEntry *>(
                     g_ptr_array_index(result.plan->entries, i));
 
+                /* 用户取消只跳过这一个文件；后面的计数仍要照常进行。 */
+                bool aborted = false;
                 if (entry->needs_attach_decision) {
                     const QString fileName = QString::fromUtf8(
                         entry->roms->len > 0
@@ -1102,18 +1312,21 @@ void MainWindow::startImport(const QStringList &directories)
                         suggested,
                         entry->attach_media_kind != nullptr
                             ? QString::fromUtf8(entry->attach_media_kind)
-                            : QString());
-                    if (decision.aborted) {
-                        if (patchTargets != nullptr)
-                            g_ptr_array_unref(patchTargets);
-                        rh_import_plans_free(plans);
-                        m_importing = false;
-                        return;
+                            : QString(),
+                        haveLastDecision ? &lastDecision : nullptr);
+                    /* 取消只针对这一个文件：条目保持“未判定”，执行阶段跳过
+                     * 它，后续文件继续询问。这里不能 continue，否则会跳过
+                     * 下面的计数，取消的条目既不算“未判定”又仍计入待导入，
+                     * 统计就多出一个不存在的条目。 */
+                    aborted = decision.aborted;
+                    if (!aborted) {
+                        lastDecision = decision;
+                        haveLastDecision = true;
                     }
 
-                    if (decision.kind == RH_ATTACH_NONE) {
+                    if (!aborted && decision.kind == RH_ATTACH_NONE) {
                         rh_import_entry_set_game(entry);
-                    } else {
+                    } else if (!aborted) {
                         const QByteArray mediaUtf8 = decision.mediaKind.toUtf8();
                         const gboolean converted = rh_import_entry_set_attachment(
                             entry, m_rules, decision.kind,
@@ -1130,10 +1343,13 @@ void MainWindow::startImport(const QStringList &directories)
                                 const QByteArray platUtf8 =
                                     decision.platform.toUtf8();
                                 rh_import_entry_assign_new_game(
-                                    entry, nameUtf8.constData(),
+                                    entry, m_store, nameUtf8.constData(),
                                     platUtf8.constData(),
                                     rootUtf8.constData());
                                 emptyRomGames++;
+                                if (entry->game_dir != nullptr)
+                                    emptyRomDirs.insert(
+                                        QString::fromUtf8(entry->game_dir));
                             }
                             attachmentFiles++;
                         } else {
@@ -1143,7 +1359,7 @@ void MainWindow::startImport(const QStringList &directories)
                     }
                 }
 
-                if (entry->is_patch_bundle) {
+                if (!aborted && entry->is_patch_bundle) {
                     const QString gameId = choosePatchTarget(
                         this, patchTargets, QString::fromUtf8(entry->name), result.source);
                     if (!gameId.isEmpty()) {
@@ -1151,7 +1367,8 @@ void MainWindow::startImport(const QStringList &directories)
                         rh_import_entry_assign_patch_target(entry, m_store,
                                                             idUtf8.constData());
                     }
-                } else if (entry->attach_kind == RH_ATTACH_NONE
+                } else if (!aborted
+                           && entry->attach_kind == RH_ATTACH_NONE
                            && entry->roms->len > 0
                            && entry->platform == nullptr) {
                     /* 压缩包的平台候选来自包内条目（预扫描时已记录）；只有确实
@@ -1186,12 +1403,23 @@ void MainWindow::startImport(const QStringList &directories)
                                ? found : rh_platform_all(m_rules));
 
                     if (platforms->len > 0) {
-                        QStringList choices{tr("Unspecified (skipped during execution)")};
+                        /* 候选平台可能来自配置顺序或包内条目顺序，展示前统一
+                         * 按字母排，长列表里才好找。 */
+                        QVector<const RhPlatform *> sorted;
+                        sorted.reserve(static_cast<int>(platforms->len));
                         for (guint p = 0; p < platforms->len; p++) {
-                            const RhPlatform *platform = static_cast<const RhPlatform *>(
-                                g_ptr_array_index(platforms, p));
-                            choices.append(QString::fromUtf8(platform->id));
+                            sorted.append(static_cast<const RhPlatform *>(
+                                g_ptr_array_index(platforms, p)));
                         }
+                        std::sort(sorted.begin(), sorted.end(),
+                                  [](const RhPlatform *a, const RhPlatform *b) {
+                                      return QString::fromUtf8(a->id)
+                                          .compare(QString::fromUtf8(b->id),
+                                                   Qt::CaseInsensitive) < 0;
+                                  });
+                        QStringList choices{tr("Unspecified (skipped during execution)")};
+                        for (const RhPlatform *platform : sorted)
+                            choices.append(QString::fromUtf8(platform->id));
 
                         bool ok = false;
                         /* 单文件条目显示带后缀的文件名；多碟/多文件条目先给组名，
@@ -1221,8 +1449,7 @@ void MainWindow::startImport(const QStringList &directories)
                             choices, 0, false, &ok);
                         const int choice = choices.indexOf(picked);
                         if (ok && choice > 0) {
-                            const RhPlatform *platform = static_cast<const RhPlatform *>(
-                                g_ptr_array_index(platforms, choice - 1));
+                            const RhPlatform *platform = sorted.at(choice - 1);
                             rh_import_entry_assign_platform(entry, platform->id,
                                                             rootUtf8.constData());
                         }
@@ -1235,6 +1462,17 @@ void MainWindow::startImport(const QStringList &directories)
 
                 mediaCount += static_cast<int>(entry->media->len);
                 patchCount += static_cast<int>(entry->patches->len);
+                /* 单独判定的媒体/补丁文件不在 media/patches 里，按最终判定
+                 * 计入，否则明细会写成“扫描 1 个文件，媒体文件 0”。 */
+                if (entry->attach_kind == RH_ATTACH_MEDIA)
+                    mediaCount++;
+                else if (entry->attach_kind == RH_ATTACH_PATCH)
+                    patchCount++;
+                if (entry->attach_kind == RH_ATTACH_NONE
+                    && !entry->is_patch_bundle
+                    && !entry->needs_attach_decision
+                    && entry->platform != nullptr && entry->roms->len > 0)
+                    hasRomEntries = true;
                 if (entry->is_patch_bundle) {
                     if (entry->target_game_id == nullptr)
                         unassignedPatchArchives++;
@@ -1250,7 +1488,7 @@ void MainWindow::startImport(const QStringList &directories)
                     ? QString::fromUtf8(entry->platform)
                     : tr("unspecified");
                 if (entry->attach_kind != RH_ATTACH_NONE && entry->roms->len > 0) {
-                    /* 附件：文件名 → 类型 → 目标游戏目录 */
+                    /* 附件：文件名 → 类型 → 目标游戏目录（重复的明确标注） */
                     const QString fileName = QString::fromUtf8(
                         static_cast<const gchar *>(
                             g_ptr_array_index(entry->roms, 0)));
@@ -1259,12 +1497,16 @@ void MainWindow::startImport(const QStringList &directories)
                         : QString::fromUtf8(entry->attach_media_kind != nullptr
                                                 ? entry->attach_media_kind
                                                 : "");
-                    entriesText += QStringLiteral("  %1  → %2 → %3\n")
+                    entriesText += QStringLiteral("  %1  → %2 → %3%4\n")
                                        .arg(fileName, kind,
                                             QString::fromUtf8(
                                                 entry->game_dir != nullptr
                                                     ? entry->game_dir
-                                                    : ""));
+                                                    : ""),
+                                            entry->attach_duplicate
+                                                ? QStringLiteral("  ")
+                                                      + tr("(duplicate, ignored)")
+                                                : QString());
                 } else if (entry->roms->len == 1) {
                     entriesText += QStringLiteral("  %1  [%2]\n")
                                        .arg(QString::fromUtf8(
@@ -1420,33 +1662,29 @@ void MainWindow::startImport(const QStringList &directories)
             qMax(0, attachmentFiles - emptyRomGames - attachDuplicates);
         const int newGames = importable - assignedPatchArchives
                              - attachedExisting - emptyRomGames;
+        /* 空 ROM 附件条目按目标目录合并：3 个附件 → 1 个新游戏，不要报成 3。 */
+        const int emptyRomMerged = emptyRomDirs.size();
+        const int gamesToCreate = newGames + emptyRomMerged;
 
         const QString detailText =
-            tr("Files scanned: %1\n"
-               "Entries to import: %2 (new games %3, attachments %4, patch-only archives %5, empty-ROM entries %6)\n"
-               "Media files: %7, patch files: %8, attachments %9\n"
-               "Skipped: unknown types %10, undetermined game/attachment %11\n"
-               "Patch-only archives: %12 total, unassigned %13 (skipped during execution)\n"
-               "Encoding-guessed names: %14, escaped names: %15\n"
-               "Skipped as duplicates: %16\n"
-               "Duplicate attachments ignored: %17")
-                .arg(filesScanned)
+            tr("Entries to import: %1\n"
+               "  New games: %2 (from %3 entries)\n"
+               "  Added to existing games: %4 entries\n"
+               "  Patch-only archives: %5\n"
+               "Skipped: undetermined %6, unknown types %7, duplicate attachments %8, duplicate ROMs %9\n"
+               "Files scanned: %10 (media files %11, patch files %12)")
                 .arg(importable)
-                .arg(newGames)
+                .arg(gamesToCreate)
+                .arg(newGames + emptyRomGames)
                 .arg(attachedExisting)
                 .arg(assignedPatchArchives)
-                .arg(emptyRomGames)
+                .arg(ambiguousEntries)
+                .arg(skippedUnknown)
+                .arg(attachDuplicates)
+                .arg(dupIgnoredEntries)
+                .arg(filesScanned)
                 .arg(mediaCount)
                 .arg(patchCount)
-                .arg(attachmentFiles)
-                .arg(skippedUnknown)
-                .arg(ambiguousEntries)
-                .arg(patchArchives)
-                .arg(unassignedPatchArchives)
-                .arg(guessedNames)
-                .arg(escapedNames)
-                .arg(dupIgnoredEntries)
-                .arg(attachDuplicates)
             + (entriesText.isEmpty()
                    ? QString()
                    : QStringLiteral("\n\n") + tr("Entries:") + QStringLiteral("\n")
@@ -1477,22 +1715,22 @@ void MainWindow::startImport(const QStringList &directories)
                            ? QString()
                            : QStringLiteral("\n\n") + tr("Errors:") + QStringLiteral("\n")
                                  + errors.join('\n')),
-                false, QStringList(), this);
+                false, false, QStringList(), this);
             box.exec();
             return;
         }
 
         ImportConfirmDialog confirm(
             tr("Confirm Import"),
-            tr("%1 import entries will be processed (new games %2, attachments %3, patch-only archives %4, empty-ROM entries %5). Continue?")
-                .arg(importable).arg(newGames).arg(attachedExisting)
-                .arg(assignedPatchArchives).arg(emptyRomGames),
+            tr("%1 import entries will be processed (new games %2, added to existing games %3, patch-only archives %4). Continue?")
+                .arg(importable).arg(gamesToCreate).arg(attachedExisting)
+                .arg(assignedPatchArchives),
             errors.isEmpty()
                 ? detailText
                 : detailText + QStringLiteral("\n\n")
                       + tr("%1 source directories failed to scan; see details.")
                             .arg(errors.size()),
-            true, collisionPaths, this);
+            hasRomEntries, true, collisionPaths, this);
 
         if (confirm.exec() != QDialog::Accepted) {
             rh_import_plans_free(plans);
@@ -1583,7 +1821,44 @@ void MainWindow::startImport(const QStringList &directories)
                 text = tr("Import canceled.") + text;
             else if (failed)
                 text += tr("\nError: %1").arg(error);
-            QMessageBox::information(this, tr("Import"), text);
+
+            /* 逐条结果：成功/跳过/失败及原因，避免只看到聚合数字。 */
+            QString detail;
+            if (jobId > 0) {
+                RhErr listErr = RH_OK;
+                GPtrArray *items = store_job_items_list(m_store, jobId, &listErr);
+                for (guint i = 0; i < items->len; i++) {
+                    const RhJobItem *item =
+                        static_cast<const RhJobItem *>(g_ptr_array_index(items, i));
+                    const QString state = QString::fromUtf8(
+                        item->state != nullptr ? item->state : "");
+                    const QString srcName = QString::fromUtf8(
+                        item->src != nullptr ? item->src : "");
+                    const QString message = QString::fromUtf8(
+                        item->message != nullptr ? item->message : "");
+                    QString line;
+                    if (state == QLatin1String("imported")) {
+                        /* 成功条目显示导入后的文件名：源 → 目标。 */
+                        line = message.isEmpty()
+                            ? QStringLiteral("  %1  %2").arg(srcName, tr("imported"))
+                            : QStringLiteral("  %1 → %2  %3").arg(
+                                  srcName, message, tr("imported"));
+                    } else {
+                        line = QStringLiteral("  %1  %2").arg(
+                            srcName,
+                            state == QLatin1String("skipped") ? tr("skipped")
+                                                              : tr("failed"));
+                        if (!message.isEmpty())
+                            line += QStringLiteral("：") + message;
+                    }
+                    detail += line + QLatin1Char('\n');
+                }
+                if (items->len > 0)
+                    detail = tr("Entry results:") + QStringLiteral("\n") + detail;
+                g_ptr_array_unref(items);
+            }
+
+            showImportResult(this, text, detail);
         });
 
         exec->start();

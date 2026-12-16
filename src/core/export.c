@@ -1041,6 +1041,20 @@ RhErr rh_export_run(RhStore *store, const RhPlatformRules *rules,
             set_var(vars, "rom_size", "");
         }
 
+        /* %rom_name%：媒体文件名基准。前端按 ROM 名找媒体，导出的媒体必须
+         * 与实际写出的 ROM/m3u 同名，所以取它的主干而不是游戏名。空 ROM
+         * 条目才回落游戏名。 */
+        gchar *rom_stem = first_rom[0] != '\0' ? rh_str_stem(first_rom) : NULL;
+        if (rom_stem == NULL || rom_stem[0] == '\0') {
+            g_free(rom_stem);
+            const gchar *base =
+                (game->game_main_name != NULL && game->game_main_name[0] != '\0')
+                    ? game->game_main_name : game->name;
+            rom_stem = base != NULL ? rh_str_sanitize_component(base) : NULL;
+        }
+        set_var(vars, "rom_name", rom_stem != NULL ? rom_stem : "");
+        g_free(rom_stem);
+
         /* ROM 复制 */
         if (options->copy_roms) {
             for (guint r = 0; r < roms->len; r++) {
@@ -1101,8 +1115,12 @@ RhErr rh_export_run(RhStore *store, const RhPlatformRules *rules,
                 if (pattern != NULL) {
                     base = expand_tokens(pattern, vars);
                 } else {
-                    base = g_build_filename(media_dir, file->kind,
-                                            game->name, NULL);
+                    const char *fallback = g_hash_table_lookup(vars, "rom_name");
+                    base = g_build_filename(
+                        media_dir, file->kind,
+                        fallback != NULL && fallback[0] != '\0'
+                            ? fallback : game->name,
+                        NULL);
                 }
                 gchar *ext = rh_str_extension(file->filename);
                 gchar *target = ext != NULL

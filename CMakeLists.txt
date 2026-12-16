@@ -249,6 +249,11 @@ if(RH_GUI)
     if(RH_MULTIMEDIA)
         target_link_libraries(rom-hamster-gui PRIVATE Qt6::Multimedia)
         target_compile_definitions(rom-hamster-gui PRIVATE RH_MULTIMEDIA=1)
+    else()
+        # 没有 Qt Multimedia 时，Windows 端用系统缩略图在预览框里显示视频首帧。
+        if(WIN32)
+            target_link_libraries(rom-hamster-gui PRIVATE shell32 ole32 uuid)
+        endif()
     endif()
 
     set_target_properties(rom-hamster-gui PROPERTIES

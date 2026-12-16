@@ -2428,6 +2428,79 @@ RhErr store_job_item_state(RhStore *store, gint64 job_id, const char *src,
     return RH_OK;
 }
 
+RhErr store_job_item_state_seq(RhStore *store, gint64 job_id, int seq,
+                               const char *src, gchar **out_state)
+{
+    if (out_state != NULL)
+        *out_state = NULL;
+    if (store == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "SELECT state FROM job_items"
+                        " WHERE job_id = ? AND seq = ?"
+                        "   AND COALESCE(src, '') = COALESCE(?, '')"
+                        " ORDER BY rowid DESC LIMIT 1;",
+                        &stmt);
+    if (err != RH_OK)
+        return err;
+
+    sqlite3_bind_int64(stmt, 1, job_id);
+    sqlite3_bind_int(stmt, 2, seq);
+    bind_text(stmt, 3, src);
+    if (sqlite3_step(stmt) == SQLITE_ROW && out_state != NULL)
+        *out_state = column_str(stmt, 0);
+    sqlite3_finalize(stmt);
+    return RH_OK;
+}
+
+void rh_job_item_free(RhJobItem *item)
+{
+    if (item == NULL)
+        return;
+    g_free(item->src);
+    g_free(item->state);
+    g_free(item->message);
+    g_free(item);
+}
+
+GPtrArray *store_job_items_list(RhStore *store, gint64 job_id, RhErr *out_err)
+{
+    if (out_err != NULL)
+        *out_err = RH_OK;
+    GPtrArray *items = g_ptr_array_new_with_free_func(
+        (GDestroyNotify)rh_job_item_free);
+    if (store == NULL) {
+        if (out_err != NULL)
+            *out_err = RH_ERR_INVALID;
+        return items;
+    }
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "SELECT seq, src, state, message FROM job_items"
+                        " WHERE job_id = ? ORDER BY seq ASC;",
+                        &stmt);
+    if (err != RH_OK) {
+        if (out_err != NULL)
+            *out_err = err;
+        return items;
+    }
+
+    sqlite3_bind_int64(stmt, 1, job_id);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        RhJobItem *item = g_new0(RhJobItem, 1);
+        item->seq = sqlite3_column_int(stmt, 0);
+        item->src = column_str(stmt, 1);
+        item->state = column_str(stmt, 2);
+        item->message = column_str(stmt, 3);
+        g_ptr_array_add(items, item);
+    }
+    sqlite3_finalize(stmt);
+    return items;
+}
+
 RhErr store_job_set_state(RhStore *store, gint64 job_id, const char *state)
 {
     RhErr err = ensure_writable(store);

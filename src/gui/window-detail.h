@@ -35,6 +35,9 @@ private:
     int      fileStatus(const QString &filename, qint64 expectedSize) const;
     void     installFile(const QString &kind, const QString &filename, bool replace);
     void     renameFile(const QString &kind, const QString &filename);
+    /* A：文件移入回收库，保留记录（状态变缺失，可还原/补入） */
+    void     parkFile(const QString &kind, const QString &filename);
+    /* B：删除该条记录（及文件），行消失；缺失条目也可用 */
     void     removeFile(const QString &kind, const QString &filename);
 
     RhStore      *m_store = nullptr;

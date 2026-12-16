@@ -255,6 +255,22 @@ RhErr store_job_item_set(RhStore *store, gint64 job_id, int seq,
 /* 按来源标签查最近一条条目状态；未找到 *out_state = NULL。 */
 RhErr store_job_item_state(RhStore *store, gint64 job_id, const char *src,
                            const char *platform, gchar **out_state);
+/* 按 (seq, 来源标签) 查条目状态（续做用）。标签可能重复（同一新游戏的多个
+ * 附件都叫游戏名），seq 也可能因计划变化对不上同一个文件，两者都相同才算
+ * 是同一条目。 */
+RhErr store_job_item_state_seq(RhStore *store, gint64 job_id, int seq,
+                               const char *src, gchar **out_state);
+
+typedef struct {
+    int    seq;
+    gchar *src;
+    gchar *state;   /* imported / skipped / failed */
+    gchar *message; /* 跳过或失败原因，可能为 NULL */
+} RhJobItem;
+void rh_job_item_free(RhJobItem *item);
+/* 列出某个作业的全部条目结果，按 seq 升序；调用方 g_ptr_array_unref。
+ * 导入结束时用它在结果框里逐条说明“成功/跳过/失败及原因”。 */
+GPtrArray *store_job_items_list(RhStore *store, gint64 job_id, RhErr *out_err);
 
 /* ---------------------------------------------------------------------------
  * DAT：XML 解析归 dat.c，这里只落库与按哈希查（§5.1 边界表）。

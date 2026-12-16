@@ -1226,6 +1226,74 @@ gboolean rh_import_entry_set_attachment(RhImportPlanEntry *entry,
     return TRUE;
 }
 
+/* 媒体在库内的名字必须与主 ROM 同名（前端按 ROM 文件名找媒体），而 ROM
+ * 文件名和游戏名常常不同，所以基准取主 ROM 主干：多碟用去碟号主名（与导出
+ * 的 m3u 对齐），其次第一条 ROM，空 ROM 条目才退回游戏名。 */
+static gchar *main_rom_stem(RhStore *store, const RhGame *game)
+{
+    if (game->is_multi_disc && game->game_main_name != NULL &&
+        game->game_main_name[0] != '\0') {
+        gchar *stem = rh_str_sanitize_component(game->game_main_name);
+        if (stem != NULL && stem[0] != '\0')
+            return stem;
+        g_free(stem);
+    }
+
+    RhErr err = RH_OK;
+    GPtrArray *roms = store_roms_for_game(store, game->id, &err);
+    gchar *stem = NULL;
+    if (roms != NULL) {
+        if (err == RH_OK && roms->len > 0) {
+            const RhRomFile *rom = g_ptr_array_index(roms, 0);
+            stem = rh_str_stem(rh_str_basename(rom->filename));
+        }
+        g_ptr_array_unref(roms);
+    }
+    if (stem != NULL && stem[0] != '\0')
+        return stem;
+    g_free(stem);
+
+    const gchar *name = game->name != NULL && game->name[0] != '\0'
+        ? game->name : "media";
+    stem = rh_str_sanitize_component(name);
+    return stem != NULL && stem[0] != '\0' ? stem : g_strdup("media");
+}
+
+/* 媒体落点改名为「主 ROM 主干 + 源扩展名」，落在原类型目录下；补丁与
+ * 普通文件保留源文件名。game 为 NULL 时按 fallback_name/game_dir 回落。 */
+static void retarget_media_attachment(RhStore *store, RhImportPlanEntry *entry,
+                                      const RhGame *game,
+                                      const gchar *fallback_name)
+{
+    if (entry->attach_kind != RH_ATTACH_MEDIA || entry->attach_target == NULL ||
+        entry->roms->len != 1)
+        return;
+
+    gchar *stem = game != NULL ? main_rom_stem(store, game) : NULL;
+    if (stem == NULL) {
+        const gchar *name = fallback_name;
+        if ((name == NULL || name[0] == '\0') && game != NULL)
+            name = game->name;
+        stem = name != NULL && name[0] != '\0'
+            ? rh_str_sanitize_component(name) : g_strdup("media");
+    }
+
+    const gchar *src = rh_str_basename(g_ptr_array_index(entry->roms, 0));
+    gchar *ext = rh_str_extension(src);
+    gchar *base = g_strconcat(stem, ext != NULL ? ext : "", NULL);
+    gchar *subdir = g_path_get_dirname(entry->attach_target);
+    gchar *target = g_strcmp0(subdir, ".") == 0
+        ? g_strdup(base)
+        : g_strconcat(subdir, "/", base, NULL);
+
+    g_free(subdir);
+    g_free(base);
+    g_free(ext);
+    g_free(stem);
+    g_free(entry->attach_target);
+    entry->attach_target = target;
+}
+
 gboolean rh_import_entry_assign_attachment_game(RhImportPlanEntry *entry,
                                                 RhStore *store,
                                                 const char *game_id)
@@ -1249,11 +1317,13 @@ gboolean rh_import_entry_assign_attachment_game(RhImportPlanEntry *entry,
     entry->game_dir = g_strdup(game->dir_path);
     entry->target_exists = TRUE;
     entry->ambiguous = FALSE;
+    retarget_media_attachment(store, entry, game, NULL);
     rh_game_free(game);
     return TRUE;
 }
 
 gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
+                                         RhStore *store,
                                          const char *name,
                                          const char *platform,
                                          const char *root)
@@ -1274,6 +1344,15 @@ gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
     entry->game_dir = NULL;
     entry->target_exists = FALSE;
     fill_game_dir(entry, root);
+
+    /* 目标目录可能已有游戏（执行时并入它），此时媒体名要跟它的主 ROM 走。 */
+    RhErr err = RH_OK;
+    RhGame *existing = store != NULL && entry->game_dir != NULL
+        ? store_game_get_by_dir(store, entry->game_dir, &err) : NULL;
+    if (err != RH_OK)
+        existing = NULL;
+    retarget_media_attachment(store, entry, existing, entry->name);
+    rh_game_free(existing);
     return TRUE;
 }
 
@@ -1868,6 +1947,48 @@ static void remember_file(EntryWrites *writes, const gchar *path)
     g_ptr_array_add(writes->files, g_strdup(path));
 }
 
+/* 本次条目实际落盘的文件名（相对游戏目录，统一用 '/'），写进 job_items
+ * 的 message 供导入结果逐条显示“导入后的文件名”。 */
+static gchar *import_written_names(const RhImportExecOptions *options,
+                                   const gchar *game_dir,
+                                   const EntryWrites *writes)
+{
+    if (writes == NULL || writes->files == NULL || writes->files->len == 0)
+        return NULL;
+
+    gchar *prefix = game_dir != NULL && game_dir[0] != '\0'
+        ? g_build_filename(options->root, game_dir, NULL)
+        : g_strdup(options->root);
+    const gsize plen = strlen(prefix);
+
+    GString *out = g_string_new(NULL);
+    guint shown = 0;
+    for (guint i = 0; i < writes->files->len; i++) {
+        const gchar *full = g_ptr_array_index(writes->files, i);
+        const gchar *rel = full;
+        if (g_str_has_prefix(full, prefix)) {
+            const gchar *rest = full + plen;
+            if (*rest == G_DIR_SEPARATOR || *rest == '/')
+                rel = rest + 1;
+        }
+        if (shown >= 6) {
+            g_string_append(out, "…");
+            break;
+        }
+        if (out->len > 0)
+            g_string_append(out, ", ");
+        for (const gchar *p = rel; *p != '\0'; p++)
+            g_string_append_c(out, (*p == '\\' || *p == '/') ? '/' : *p);
+        shown++;
+    }
+    g_free(prefix);
+    if (out->len == 0) {
+        g_string_free(out, TRUE);
+        return NULL;
+    }
+    return g_string_free(out, FALSE);
+}
+
 static void remove_tree(const gchar *path)
 {
     GDir *dir = g_dir_open(path, 0, NULL);
@@ -1889,6 +2010,14 @@ static void remove_tree(const gchar *path)
 /* 作业条目在库里的稳定标识：目录条目用子目录名，顶层文件用文件名。 */
 static const gchar *entry_label(const RhImportPlanEntry *entry)
 {
+    /* 附件用来源文件名做标签：挂到新游戏时 entry->name 已被改成游戏名，
+     * 同批多个附件的标签会撞在一起，结果列表也就分不清是哪个文件。 */
+    if (entry->attach_kind != RH_ATTACH_NONE && entry->roms->len == 1) {
+        const gchar *base =
+            rh_str_basename(g_ptr_array_index(entry->roms, 0));
+        if (base != NULL && *base != '\0')
+            return base;
+    }
     if (entry->source_subdir != NULL && *entry->source_subdir != '\0')
         return entry->source_subdir;
     return entry->name != NULL ? entry->name : "";
@@ -2022,10 +2151,15 @@ static EntryOutcome execute_patch_bundle(RhStore *store,
         err = store_begin(store);
         if (err == RH_OK)
             err = store_game_append_media(store, game, media);
-        if (err == RH_OK && options->job_id > 0)
+        if (err == RH_OK && options->job_id > 0) {
+            gchar *outputs =
+                import_written_names(options, game->dir_path, &writes);
             err = store_job_item_set(store, options->job_id, (int)seq,
                                      entry_label(entry), "import",
-                                     entry->platform, game->id, "imported", NULL);
+                                     entry->platform, game->id, "imported",
+                                     outputs);
+            g_free(outputs);
+        }
         if (err == RH_OK)
             err = store_commit(store);
         else
@@ -2139,6 +2273,47 @@ static gchar *attachment_coexist(const gchar *game_dir_abs,
     return result;
 }
 
+/* 媒体共存名用 "-1"、"-2" 而不是 "(2)"：媒体文件名要与 ROM 名对得上，
+ * 括号编号会被前端当成另一个 ROM 名，媒体就找不到了。 */
+static gchar *attachment_coexist_media(const gchar *game_dir_abs,
+                                       const gchar *relative)
+{
+    gchar *subdir = g_path_get_dirname(relative);
+    gchar *base = g_path_get_basename(relative);
+    gchar *sub_abs = g_build_filename(game_dir_abs, subdir, NULL);
+    gchar *stem = rh_str_stem(base);
+    gchar *ext = rh_str_extension(base);
+    gchar *new_base = NULL;
+
+    if (stem != NULL) {
+        for (guint n = 1; n < 1000; n++) {
+            gchar *candidate = g_strdup_printf("%s-%u%s", stem, n,
+                                                ext != NULL ? ext : "");
+            gchar *full = g_build_filename(sub_abs, candidate, NULL);
+            gboolean exists = g_file_test(full, G_FILE_TEST_EXISTS);
+            g_free(full);
+            if (!exists) {
+                new_base = candidate;
+                break;
+            }
+            g_free(candidate);
+        }
+    }
+    if (new_base == NULL)
+        new_base = g_strdup(base);
+
+    gchar *result = g_strcmp0(subdir, ".") == 0
+        ? g_strdup(new_base)
+        : g_strconcat(subdir, "/", new_base, NULL);
+    g_free(subdir);
+    g_free(base);
+    g_free(sub_abs);
+    g_free(stem);
+    g_free(ext);
+    g_free(new_base);
+    return result;
+}
+
 /*
  * 单独出现的补丁/媒体：落进已有游戏目录，或为空 ROM 的新条目建目录。
  * 目标目录已有同名文件时按 entry->collision_action 处理。
@@ -2206,25 +2381,32 @@ static EntryOutcome execute_attachment(RhStore *store,
     gchar *dst = g_build_filename(game_dir_abs, stored, NULL);
 
     if (g_file_test(dst, G_FILE_TEST_EXISTS)) {
-        if (entry->collision_action == RH_COLLISION_SKIP) {
+        /* 媒体一律自动改名共存（stem-1.ext），不走跳过/覆盖询问。 */
+        if (entry->attach_kind == RH_ATTACH_MEDIA) {
+            gchar *renamed = attachment_coexist_media(game_dir_abs, stored);
+            g_free(stored);
+            stored = renamed;
+            g_free(dst);
+            dst = g_build_filename(game_dir_abs, stored, NULL);
+        } else if (entry->collision_action == RH_COLLISION_SKIP) {
             g_free(dst);
             g_free(stored);
             g_free(game_dir_abs);
             rh_game_free(game);
             *out_message = g_strdup("目标文件已存在");
             return ENTRY_SKIPPED;
-        }
-        if (entry->collision_action == RH_COLLISION_COEXIST) {
+        } else if (entry->collision_action == RH_COLLISION_COEXIST) {
+            gchar *renamed = attachment_coexist(game_dir_abs, stored);
             g_free(stored);
-            stored = attachment_coexist(game_dir_abs, entry->attach_target);
+            stored = renamed;
             g_free(dst);
             dst = g_build_filename(game_dir_abs, stored, NULL);
         } else {
             rh_trash_discard_file(store, options->root, game->dir_path,
-                                  entry->attach_target, kind);
+                                  stored, kind);
             if (!create_game)
                 store_delete_file_row_keep_game(store, game->id,
-                                                entry->attach_target, kind);
+                                                stored, kind);
         }
     }
 
@@ -2285,10 +2467,15 @@ static EntryOutcome execute_attachment(RhStore *store,
                 err = store_game_append_media(store, game, media);
             }
         }
-        if (err == RH_OK && options->job_id > 0)
+        if (err == RH_OK && options->job_id > 0) {
+            gchar *outputs =
+                import_written_names(options, game->dir_path, &writes);
             err = store_job_item_set(store, options->job_id, (int)seq,
                                      entry_label(entry), "import",
-                                     entry->platform, game->id, "imported", NULL);
+                                     entry->platform, game->id, "imported",
+                                     outputs);
+            g_free(outputs);
+        }
         if (err == RH_OK)
             err = store_commit(store);
         else
@@ -2341,9 +2528,16 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
             if (entry->attach_target != NULL) {
                 gchar *full =
                     g_build_filename(dir, entry->attach_target, NULL);
-                if (g_file_test(full, G_FILE_TEST_EXISTS))
-                    g_ptr_array_add(entry->collisions,
-                                    g_strdup(entry->attach_target));
+                if (g_file_test(full, G_FILE_TEST_EXISTS)) {
+                    if (entry->attach_kind == RH_ATTACH_MEDIA) {
+                        /* 媒体没有 DAT 名，同名不同内容一律自动改名共存
+                         * （stem-1.ext），不要弹冲突框打断用户。 */
+                        entry->collision_action = RH_COLLISION_COEXIST;
+                    } else {
+                        g_ptr_array_add(entry->collisions,
+                                        g_strdup(entry->attach_target));
+                    }
+                }
                 g_free(full);
             }
             g_free(dir);
@@ -2363,13 +2557,8 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
                 g_ptr_array_add(entry->collisions, g_strdup(name));
             g_free(full);
         }
-        for (guint i = 0; i < entry->media->len; i++) {
-            RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
-            gchar *full = g_build_filename(dir, m->filename, NULL);
-            if (g_file_test(full, G_FILE_TEST_EXISTS))
-                g_ptr_array_add(entry->collisions, g_strdup(m->filename));
-            g_free(full);
-        }
+        /* 目录内媒体同样自动改名共存，不列入冲突询问：媒体名由 ROM 名
+         * 推导，换封面重导时不该每次都弹框。 */
         for (guint i = 0; i < entry->patches->len; i++) {
             gchar *relative =
                 patch_relative_path(g_ptr_array_index(entry->patches, i));
@@ -2469,17 +2658,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 return ENTRY_SKIPPED;
             }
         }
-        for (guint i = 0; i < entry->media->len; i++) {
-            RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
-            gchar *dst = target_path(options, entry, m->filename);
-            gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
-            g_free(dst);
-            if (exists) {
-                g_free(m3u_name);
-                *out_message = g_strdup("目标媒体文件已存在");
-                return ENTRY_SKIPPED;
-            }
-        }
+        /* 媒体不参与冲突询问：同名不同内容会在写入时自动改名共存。 */
         for (guint i = 0; i < entry->patches->len; i++) {
             gchar *relative =
                 patch_relative_path(g_ptr_array_index(entry->patches, i));
@@ -2739,15 +2918,10 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         gchar *stored = g_strdup(m->filename);
         gchar *probe = target_path(options, entry, m->filename);
         gboolean exists = g_file_test(probe, G_FILE_TEST_EXISTS);
-        if (exists && entry->collision_action == RH_COLLISION_COEXIST) {
+        if (exists) {
+            /* 媒体同名时自动改名共存（stem-1.ext），不覆盖、不跳过。 */
             g_free(stored);
-            stored = coexist_relative(game_dir_abs, m->filename);
-        } else if (exists && entry->collision_action == RH_COLLISION_OVERWRITE) {
-            rh_trash_discard_file(store, options->root, entry->game_dir,
-                                  m->filename, m->kind);
-            if (existing != NULL)
-                store_delete_file_row_keep_game(store, existing->id,
-                                                m->filename, m->kind);
+            stored = attachment_coexist_media(game_dir_abs, m->filename);
         }
         g_free(probe);
         g_free(game_dir_abs);
@@ -2896,10 +3070,13 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             if (roms->len == 0 && overwrites->len > 0)
                 job_target = ((OverwriteItem *)g_ptr_array_index(
                     overwrites, 0))->game_id;
+            gchar *outputs =
+                import_written_names(options, game->dir_path, &writes);
             err = store_job_item_set(store, options->job_id, (int)seq,
                                      entry_label(entry),
                                      "import", entry->platform, job_target,
-                                     "imported", NULL);
+                                     "imported", outputs);
+            g_free(outputs);
         }
         if (err == RH_OK)
             err = store_commit(store);
@@ -2962,12 +3139,13 @@ RhErr rh_import_execute(RhStore *store, const RhPlatformRules *rules,
 
         RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, i);
 
-        /* 续做：同一作业里已完成的条目不再碰磁盘。标签用来源子目录/文件名，
-         * 不依赖扫描顺序。 */
+        /* 续做：同一作业里已完成的条目不再碰磁盘。seq 单独不够——计划顺序
+         * 可能因平台修正或多来源合并而变化，标签也可能重复（同一新游戏的
+         * 多个附件都叫游戏名），seq 与来源标签都相同才认作同一条目。 */
         if (options->job_id > 0) {
             gchar *state = NULL;
-            store_job_item_state(store, options->job_id, entry_label(entry),
-                                 entry->platform, &state);
+            store_job_item_state_seq(store, options->job_id, (int)i,
+                                     entry_label(entry), &state);
             gboolean finished = state != NULL &&
                 (g_strcmp0(state, "imported") == 0 ||
                  g_strcmp0(state, "skipped") == 0);
