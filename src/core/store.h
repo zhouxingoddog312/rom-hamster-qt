@@ -150,6 +150,10 @@ RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
                                const char *game_id,
                                const char *rom_name_override,
                                const char *media_name_override);
+/* 孤立文件条目还原前，若游戏记录已不存在则补一条最小记录。 */
+RhErr store_trash_ensure_game(RhStore *store, const char *game_id,
+                              const char *platform, const char *name,
+                              const char *dir_path);
 RhErr store_trash_delete_rows(RhStore *store, const char *id);
 
 RhGame    *store_game_get(RhStore *store, const char *id, RhErr *out_err);

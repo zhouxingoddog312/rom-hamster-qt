@@ -2126,7 +2126,7 @@ RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
 
     const char *statements[] = {
         /* 1. 游戏行（仅在快照存在时；不存在时是空操作） */
-        "INSERT INTO games (id, platform, name, game_main_name, dir_path,"
+        "INSERT OR IGNORE INTO games (id, platform, name, game_main_name, dir_path,"
         " dir_path_raw, developer, publisher, year, genre, players, rating,"
         " region, description, is_multi_disc, is_arcade, rom_format, rom_status,"
         " dat_source, patch_type, created_at, updated_at)"
@@ -2137,14 +2137,14 @@ RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
         " FROM trash_games WHERE trash_id = ?1;",
 
         /* 2. ROM 行；?2 非空时用新文件名（同名冲突下的还原） */
-        "INSERT INTO roms (game_id, filename, filename_raw, disc_no, size,"
+        "INSERT OR IGNORE INTO roms (game_id, filename, filename_raw, disc_no, size,"
         " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort)"
         " SELECT ?3, COALESCE(?2, filename), filename_raw, disc_no, size,"
         " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort"
         " FROM trash_roms WHERE trash_id = ?1;",
 
         /* 3. 媒体行 */
-        "INSERT INTO media (game_id, kind, filename, filename_raw, size, crc32,"
+        "INSERT OR IGNORE INTO media (game_id, kind, filename, filename_raw, size, crc32,"
         " sha1, sort) SELECT ?3, kind, COALESCE(?2, filename), filename_raw,"
         " size, crc32, sha1, sort FROM trash_media WHERE trash_id = ?1;",
 
@@ -2171,6 +2171,35 @@ RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
             return err;
     }
     return RH_OK;
+}
+
+/* 还原孤立文件条目（游戏记录已被删掉）时补一条最小游戏记录，避免外键失败。 */
+RhErr store_trash_ensure_game(RhStore *store, const char *game_id,
+                              const char *platform, const char *name,
+                              const char *dir_path)
+{
+    RhErr err = ensure_writable(store);
+    if (err != RH_OK)
+        return err;
+    if (game_id == NULL || dir_path == NULL)
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    err = prepare(store->db,
+                  "INSERT OR IGNORE INTO games (id, platform, name, dir_path,"
+                  " rom_format, rom_status, patch_type, created_at, updated_at)"
+                  " VALUES (?1, ?2, ?3, ?4, 'raw', 'unknown', '',"
+                  " strftime('%Y-%m-%dT%H:%M:%SZ','now'),"
+                  " strftime('%Y-%m-%dT%H:%M:%SZ','now'));", &stmt);
+    if (err != RH_OK)
+        return err;
+    bind_text(stmt, 1, game_id);
+    bind_text(stmt, 2, platform != NULL ? platform : "");
+    bind_text(stmt, 3, name != NULL && *name != '\0' ? name : dir_path);
+    bind_text(stmt, 4, dir_path);
+    err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
+    sqlite3_finalize(stmt);
+    return err;
 }
 
 RhErr store_trash_delete_rows(RhStore *store, const char *id)

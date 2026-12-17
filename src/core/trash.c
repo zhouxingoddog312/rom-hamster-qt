@@ -201,15 +201,13 @@ RhErr rh_trash_game(RhStore *store, const char *root, const char *game_id,
 static RhErr trash_single_file(RhStore *store, const char *root,
                                const char *dir_path, const char *filename,
                                const char *media_kind, gboolean snapshot,
-                               gchar **out_trash_id)
+                               gboolean delete_row, gchar **out_trash_id)
 {
     RhErr err = RH_OK;
     RhGame *game = store_game_get_by_dir(store, dir_path, &err);
-    if (game == NULL) {
-        /* 替换文件时目录里可能还没有对应记录；只搬文件，不快照。 */
-        if (err != RH_OK || snapshot)
-            return err != RH_OK ? err : RH_ERR_NOT_FOUND;
-    }
+    if (game == NULL && err != RH_OK)
+        return err;
+    /* 导入覆盖时目录里可能还没有对应记录：只搬文件进回收库，不写行快照。 */
 
     int count = game != NULL ? store_game_file_count(store, game->id) : 0;
     gboolean last = snapshot && count <= 1;
@@ -220,7 +218,7 @@ static RhErr trash_single_file(RhStore *store, const char *root,
      * 只删掉库里的这条记录，不制造一条指向空文件的回收库条目。 */
     if (!g_file_test(src, G_FILE_TEST_EXISTS)) {
         RhErr del = RH_ERR_NOT_FOUND;
-        if (snapshot && game != NULL) {
+        if (delete_row && game != NULL) {
             gboolean own_tx = !store_in_transaction(store);
             if (own_tx && store_begin(store) != RH_OK) {
                 del = RH_ERR_DB;
@@ -304,7 +302,7 @@ static RhErr trash_single_file(RhStore *store, const char *root,
         else
             err = store_trash_snapshot_rom(store, id, game->id, filename);
     }
-    if (err == RH_OK && snapshot && game != NULL) {
+    if (err == RH_OK && snapshot && delete_row && game != NULL) {
         /* 最后一行会被 store_delete_file_row 连带清理空游戏。 */
         err = store_delete_file_row(store, dir_path, filename, media_kind);
     }
@@ -341,7 +339,7 @@ RhErr rh_trash_file(RhStore *store, const char *root, const char *dir_path,
     if (store == NULL || root == NULL || dir_path == NULL || filename == NULL)
         return RH_ERR_INVALID;
     return trash_single_file(store, root, dir_path, filename, media_kind,
-                             TRUE, out_trash_id);
+                             TRUE, TRUE, out_trash_id);
 }
 
 RhErr rh_trash_discard_file(RhStore *store, const char *root,
@@ -350,8 +348,10 @@ RhErr rh_trash_discard_file(RhStore *store, const char *root,
 {
     if (store == NULL || root == NULL || dir_path == NULL || filename == NULL)
         return RH_ERR_INVALID;
+    /* 保留记录（移入回收库/替换旧文件），但同样快照该行：以后若记录被删，
+     * 回收库仍能把它完整还原回来。 */
     return trash_single_file(store, root, dir_path, filename, media_kind,
-                             FALSE, NULL);
+                             TRUE, FALSE, NULL);
 }
 
 RhErr rh_trash_restore(RhStore *store, const char *root, const char *trash_id,
@@ -438,10 +438,18 @@ RhErr rh_trash_restore(RhStore *store, const char *root, const char *trash_id,
         }
     }
 
-    if (item->has_game_snapshot
-        && store_game_id_exists(store, item->game_id, &err)) {
-        err = RH_ERR_EXISTS;
-    } else if (err == RH_OK) {
+    if (err == RH_OK && !is_game && item->game_id != NULL
+        && item->game_id[0] != '\0') {
+        /* 文件条目可能是在游戏已被整体删掉之后还原的：补一条最小游戏
+         * 记录，否则写 roms/media 会触发外键失败。 */
+        gboolean exists = store_game_id_exists(store, item->game_id, &err);
+        if (err == RH_OK && !exists) {
+            err = store_trash_ensure_game(store, item->game_id,
+                                          item->platform, item->game_name,
+                                          item->dir_path);
+        }
+    }
+    if (err == RH_OK) {
         const gchar *rom_override = (item->media_kind == NULL) ? override : NULL;
         const gchar *media_override = (item->media_kind != NULL) ? override : NULL;
         err = store_trash_restore_rows(store, trash_id, item->game_id,
@@ -459,6 +467,13 @@ RhErr rh_trash_restore(RhStore *store, const char *root, const char *trash_id,
 
     if (err != RH_OK && moved)
         undo_move(target, src);
+
+    if (err == RH_OK) {
+        /* 条目目录搬空后一并清理，避免 .trash 里留下空 UUID 目录。 */
+        gchar *id_dir = g_build_filename(root, ".trash", trash_id, NULL);
+        g_rmdir(id_dir);
+        g_free(id_dir);
+    }
 
     if (err == RH_OK && out_message != NULL && override != NULL) {
         *out_message = g_strdup_printf(
@@ -485,15 +500,14 @@ RhErr rh_trash_purge(RhStore *store, const char *root, const char *trash_id)
     if (item == NULL)
         return RH_ERR_NOT_FOUND;
 
-    if (item->trash_rel != NULL && item->trash_rel[0] != '\0') {
-        gchar *path = g_build_filename(root, item->trash_rel, NULL);
-        if (!remove_path_recursive(path)) {
-            g_free(path);
-            rh_trash_item_free(item);
-            return RH_ERR_IO;
-        }
-        g_free(path);
+    /* 整个条目目录一起删掉（含目录型条目），不留空 UUID 目录。 */
+    gchar *id_dir = g_build_filename(root, ".trash", trash_id, NULL);
+    if (!remove_path_recursive(id_dir)) {
+        g_free(id_dir);
+        rh_trash_item_free(item);
+        return RH_ERR_IO;
     }
+    g_free(id_dir);
 
     err = store_trash_delete_rows(store, trash_id);
     rh_trash_item_free(item);
@@ -520,6 +534,10 @@ RhErr rh_trash_clear(RhStore *store, const char *root)
             first_error = err;
     }
     g_ptr_array_unref(items);
+    /* 全部清空后再尝试移除空的 .trash 目录（非空则忽略）。 */
+    gchar *trash_root = g_build_filename(root, ".trash", NULL);
+    g_rmdir(trash_root);
+    g_free(trash_root);
     return first_error;
 }
 

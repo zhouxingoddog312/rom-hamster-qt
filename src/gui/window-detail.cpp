@@ -24,6 +24,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRunnable>
 #include <QSettings>
@@ -84,6 +85,55 @@ QString formatBytes(qint64 bytes)
     }
     return QStringLiteral("%1 %2").arg(value, 0, 'f', unit == 0 ? 0 : 1)
         .arg(QString::fromLatin1(units[unit]));
+}
+
+/* 表格列宽：首次按内容自适应（前几列至少 60px），最后一列拉伸填满；
+ * 用户手动拖过之后记住宽度，重建页面/执行文件操作时不再被重置。 */
+void setupTableColumns(QTableWidget *table, const QString &settingsKey)
+{
+    const int columns = table->columnCount();
+    if (columns <= 0)
+        return;
+    QHeaderView *header = table->horizontalHeader();
+    header->setStretchLastSection(true);
+
+    QSettings settings;
+    const QString stored = settings.value(settingsKey).toString();
+    QList<int> widths;
+    if (!stored.isEmpty()) {
+        const QStringList parts = stored.split(QLatin1Char(','));
+        for (const QString &part : parts)
+            widths.append(part.toInt());
+    }
+    bool valid = widths.size() == columns - 1;
+    if (valid) {
+        for (int width : widths) {
+            if (width <= 0) {
+                valid = false;
+                break;
+            }
+        }
+    }
+    if (valid) {
+        for (int c = 0; c < columns - 1; c++)
+            table->setColumnWidth(c, widths.at(c));
+    } else {
+        table->resizeColumnsToContents();
+        for (int c = 0; c < columns - 1; c++) {
+            if (table->columnWidth(c) < 60)
+                table->setColumnWidth(c, 60);
+        }
+    }
+    QObject::connect(header, &QHeaderView::sectionResized, table,
+                     [settingsKey, table, columns](int logical, int, int) {
+                         if (logical >= columns - 1)
+                             return;
+                         QStringList parts;
+                         for (int c = 0; c < columns - 1; c++)
+                             parts << QString::number(table->columnWidth(c));
+                         QSettings s;
+                         s.setValue(settingsKey, parts.join(QLatin1Char(',')));
+                     });
 }
 
 bool isVideoFile(const QString &filename)
@@ -429,7 +479,7 @@ QWidget *DetailWindow::buildRomTab()
         table->setItem(row, 6, new QTableWidgetItem(
             statusText(fileStatus(filename, rom->has_size ? rom->size : -1))));
     }
-    table->resizeColumnsToContents();
+    setupTableColumns(table, QStringLiteral("tableColumns/detail/rom"));
     layout->addWidget(table, 1);
 
     auto currentName = [table]() -> QString {
@@ -559,7 +609,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         table->setItem(row, 2, new QTableWidgetItem(statusText(status)));
         row++;
     }
-    table->resizeColumnsToContents();
+    setupTableColumns(table, QStringLiteral("tableColumns/detail/media/") + kind);
     layout->addWidget(splitter, 1);
 
     QPushButton *open = new QPushButton(
@@ -642,19 +692,22 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                              return;
                          }
                          preview->setText(tr("Loading…"));
+                         /* rebuild() 会销毁旧分页的预览控件，而解码任务仍在
+                          * 线程池里跑；回写前必须确认控件还活着，否则崩溃。 */
+                         QPointer<QLabel> guard(preview);
                          ThumbnailTask *task =
                              new ThumbnailTask(path, QSize(720, 480));
                          QObject::connect(task, &ThumbnailTask::ready, this,
-                                          [this, preview, path](const QString &loaded,
-                                                                const QImage &image) {
-                                              if (loaded != path)
+                                          [this, guard, path](const QString &loaded,
+                                                              const QImage &image) {
+                                              if (guard.isNull() || loaded != path)
                                                   return;
                                               if (image.isNull()) {
-                                                  preview->setText(
+                                                  guard->setText(
                                                       tr("Unable to decode: %1").arg(path));
                                                   return;
                                               }
-                                              preview->setPixmap(QPixmap::fromImage(image));
+                                              guard->setPixmap(QPixmap::fromImage(image));
                                           });
                          QThreadPool::globalInstance()->start(task);
                      });
@@ -712,46 +765,35 @@ QWidget *DetailWindow::buildDescriptionTab()
         if (g_strcmp0(media->kind, "intro") == 0 && media->filename != nullptr)
             intro.append(media);
     }
-    if (!intro.isEmpty()) {
-        const int introCount = intro.size();
-        QTableWidget *table = new QTableWidget(introCount, 3, page);
-        table->setHorizontalHeaderLabels(
-            {tr("Filename"), tr("Size"), tr("File Status")});
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setSelectionBehavior(QAbstractItemView::SelectRows);
-        table->setSelectionMode(QAbstractItemView::SingleSelection);
-        table->verticalHeader()->setVisible(false);
-        table->horizontalHeader()->setStretchLastSection(true);
-        for (int r = 0; r < introCount; r++) {
-            const RhMediaFile *media = intro[r];
-            const QString filename = QString::fromUtf8(media->filename);
-            const int status = fileStatus(filename, media->has_size ? media->size : -1);
-            table->setItem(r, 0, new QTableWidgetItem(filename));
-            table->setItem(r, 1, new QTableWidgetItem(
-                media->has_size ? formatBytes(media->size) : QString()));
-            table->setItem(r, 2, new QTableWidgetItem(
-                status == 1 ? tr("Missing")
-                            : status == 2 ? tr("Size mismatch") : tr("OK")));
-        }
-        table->resizeColumnsToContents();
-        QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
-                         [this, table](int row, int) {
-                             QTableWidgetItem *item = table->item(row, 0);
-                             if (item == nullptr)
-                                 return;
-                             const QString filename = item->text();
-                             if (fileStatus(filename, -1) == 1)
-                                 installFile(QStringLiteral("intro"), filename, false);
-                             else
-                                 QDesktopServices::openUrl(
-                                     QUrl::fromLocalFile(filePath(filename)));
-                         });
-        layout->addWidget(table);
+    /* 与其他媒体分页一致：文件列表在上、内容预览在下；列表即使为空也
+     * 保留表头（文件名 / 大小 / 文件状态）和底部操作按钮。 */
+    QSplitter *splitter = new QSplitter(Qt::Vertical, page);
+    const int introCount = intro.size();
+    QTableWidget *table = new QTableWidget(introCount, 3, splitter);
+    splitter->addWidget(table);
+    table->setHorizontalHeaderLabels(
+        {tr("Filename"), tr("Size"), tr("File Status")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->setMinimumHeight(110);
+    for (int r = 0; r < introCount; r++) {
+        const RhMediaFile *media = intro[r];
+        const QString filename = QString::fromUtf8(media->filename);
+        const int status = fileStatus(filename, media->has_size ? media->size : -1);
+        table->setItem(r, 0, new QTableWidgetItem(filename));
+        table->setItem(r, 1, new QTableWidgetItem(
+            media->has_size ? formatBytes(media->size) : QString()));
+        table->setItem(r, 2, new QTableWidgetItem(
+            status == 1 ? tr("Missing")
+                        : status == 2 ? tr("Size mismatch") : tr("OK")));
     }
+    setupTableColumns(table, QStringLiteral("tableColumns/detail/intro"));
 
-    /* 与其他媒体分页一致：文件列表在上，内容预览在下。数据库里没有
-     * description 时，用已导入的说明文件内容填充（跳过缺失/空文件）。 */
-    QPlainTextEdit *text = new QPlainTextEdit(page);
+    QPlainTextEdit *text = new QPlainTextEdit(splitter);
+    splitter->addWidget(text);
     text->setReadOnly(true);
     QString body;
     const gchar *description = m_detail->game->description;
@@ -774,7 +816,75 @@ QWidget *DetailWindow::buildDescriptionTab()
         }
     }
     text->setPlainText(body.isEmpty() ? tr("(No description)") : body);
-    layout->addWidget(text, 1);
+    layout->addWidget(splitter, 1);
+
+    QPushButton *open = new QPushButton(tr("Open with System Application"), page);
+    open->setEnabled(false);
+    QHBoxLayout *ops = new QHBoxLayout();
+    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
+    QPushButton *rename = new QPushButton(tr("Rename"), page);
+    QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
+    QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
+    ops->addWidget(open);
+    ops->addStretch(1);
+    ops->addWidget(install);
+    ops->addWidget(rename);
+    ops->addWidget(park);
+    ops->addWidget(remove);
+    layout->addLayout(ops);
+
+    auto currentName = [table]() -> QString {
+        const int currentRow = table->currentRow();
+        QTableWidgetItem *item =
+            currentRow >= 0 ? table->item(currentRow, 0) : nullptr;
+        return item != nullptr ? item->text() : QString();
+    };
+    QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
+                     [this, open, park, currentName]() {
+                         const QString filename = currentName();
+                         open->setEnabled(!filename.isEmpty());
+                         park->setEnabled(!filename.isEmpty()
+                                          && fileStatus(filename, -1) != 1);
+                     });
+    park->setEnabled(false);
+    QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
+                     [this, table](int row, int) {
+                         QTableWidgetItem *item = table->item(row, 0);
+                         if (item == nullptr)
+                             return;
+                         const QString filename = item->text();
+                         if (fileStatus(filename, -1) == 1)
+                             installFile(QStringLiteral("intro"), filename, false);
+                         else
+                             QDesktopServices::openUrl(
+                                 QUrl::fromLocalFile(filePath(filename)));
+                     });
+    QObject::connect(open, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(filePath(filename)));
+    });
+    QObject::connect(install, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            installFile(QStringLiteral("intro"), filename,
+                        QFileInfo::exists(filePath(filename)));
+    });
+    QObject::connect(rename, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            renameFile(QStringLiteral("intro"), filename);
+    });
+    QObject::connect(park, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            parkFile(QStringLiteral("intro"), filename);
+    });
+    QObject::connect(remove, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            removeFile(QStringLiteral("intro"), filename);
+    });
 
     return page;
 }

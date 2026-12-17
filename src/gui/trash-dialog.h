@@ -31,6 +31,9 @@ private:
     RhStore     *m_store = nullptr;
     QString      m_root;
     QTableWidget *m_table = nullptr;
+    /* 列宽只在首次有数据时按内容确定；之后还原/删除导致行变化时不再
+     * 自动收缩，用户手动调过的宽度也保持不变。 */
+    bool          m_columnsSized = false;
     QPushButton *m_restore = nullptr;
     QPushButton *m_purge = nullptr;
     QPushButton *m_clear = nullptr;

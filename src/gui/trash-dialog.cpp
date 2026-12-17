@@ -146,8 +146,11 @@ void TrashDialog::reload()
     }
     g_ptr_array_unref(items);
 
-    m_table->resizeColumnsToContents();
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    if (!m_columnsSized && m_table->rowCount() > 0) {
+        m_table->resizeColumnsToContents();
+        m_table->horizontalHeader()->setStretchLastSection(true);
+        m_columnsSized = true;
+    }
     updateButtons();
 }
 

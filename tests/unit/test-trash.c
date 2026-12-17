@@ -400,6 +400,73 @@ static void test_trash_media_park_restore(void)
     fixture_teardown(&fx);
 }
 
+/* 删到最后一个文件时游戏记录被带走；先还原较早的媒体条目（快照里没有
+ * 游戏行）应补回游戏并成功，之后再还原带游戏快照的条目也不应报冲突。 */
+static void test_trash_orphan_media_restore(void)
+{
+    Fixture fx;
+    fixture_setup(&fx);
+
+    gchar *game_dir = g_build_filename(fx.root, "nes", "Game", NULL);
+    g_assert_cmpint(g_mkdir_with_parents(game_dir, 0755), ==, 0);
+    g_free(game_dir);
+
+    RhGame *game = rh_game_new();
+    game->id = g_strdup("game0001");
+    game->platform = g_strdup("nes");
+    game->name = g_strdup("Game");
+    game->dir_path = g_strdup("nes/Game");
+    g_assert_cmpint(store_game_insert(fx.store, game, NULL, NULL, NULL), ==, RH_OK);
+    rh_game_free(game);
+
+    add_media(&fx, "game0001", "nes/Game", "covers", "covers/a.png", "one");
+    add_media(&fx, "game0001", "nes/Game", "covers", "covers/b.png", "two");
+
+    gchar *id_a = NULL;
+    gchar *id_b = NULL;
+    g_assert_cmpint(rh_trash_file(fx.store, fx.root, "nes/Game",
+                                  "covers/a.png", "covers", &id_a),
+                    ==, RH_OK);
+    g_assert_cmpint(rh_trash_file(fx.store, fx.root, "nes/Game",
+                                  "covers/b.png", "covers", &id_b),
+                    ==, RH_OK);
+    g_assert_null(store_game_get(fx.store, "game0001", NULL));
+
+    g_assert_cmpint(rh_trash_restore(fx.store, fx.root, id_a, NULL), ==, RH_OK);
+
+    RhErr err = RH_OK;
+    RhGame *recreated = store_game_get(fx.store, "game0001", &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_nonnull(recreated);
+    rh_game_free(recreated);
+
+    g_assert_cmpint(rh_trash_restore(fx.store, fx.root, id_b, NULL), ==, RH_OK);
+
+    GPtrArray *media = store_media_for_game(fx.store, "game0001", "covers", &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(media->len, ==, 2);
+    g_ptr_array_unref(media);
+
+    gchar *a_path = g_build_filename(fx.root, "nes", "Game", "covers", "a.png", NULL);
+    gchar *b_path = g_build_filename(fx.root, "nes", "Game", "covers", "b.png", NULL);
+    g_assert_true(g_file_test(a_path, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(b_path, G_FILE_TEST_EXISTS));
+    g_free(a_path);
+    g_free(b_path);
+
+    /* 条目目录还原后清理干净。 */
+    gchar *item_a = g_build_filename(fx.root, ".trash", id_a, NULL);
+    gchar *item_b = g_build_filename(fx.root, ".trash", id_b, NULL);
+    g_assert_false(g_file_test(item_a, G_FILE_TEST_EXISTS));
+    g_assert_false(g_file_test(item_b, G_FILE_TEST_EXISTS));
+    g_free(item_a);
+    g_free(item_b);
+
+    g_free(id_a);
+    g_free(id_b);
+    fixture_teardown(&fx);
+}
+
 static void test_trash_purge_and_clear(void)
 {
     Fixture fx;
@@ -438,6 +505,7 @@ int main(int argc, char **argv)
     g_test_add_func("/trash/media-restore-conflict",
                     test_trash_media_restore_conflict);
     g_test_add_func("/trash/media-park-restore", test_trash_media_park_restore);
+    g_test_add_func("/trash/orphan-media-restore", test_trash_orphan_media_restore);
     g_test_add_func("/trash/purge", test_trash_purge_and_clear);
     return g_test_run();
 }
