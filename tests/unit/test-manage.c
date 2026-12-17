@@ -301,7 +301,8 @@ static void test_install_file(void)
     write_source(root, "source.gb", "NEWDATA");
     write_source(root, "source.nes", "NEWDATA");
     write_source(root, "v2.gb", "V2");
-    write_source(root, "cover.png", "PNG");
+    /* 中文源文件名：验证 Windows 下 UTF-8 路径复制内容不丢字节。 */
+    write_source(root, "封面 龙.png", "PNGDATA");
 
     gchar *source = g_build_filename(root, "source.gb", NULL);
     gchar *target = g_build_filename(game_dir, "lost.gb", NULL);
@@ -357,13 +358,19 @@ static void test_install_file(void)
     rh_manage_file_result_clear(&result);
 
     /* 媒体补入：自动创建 covers 子目录。 */
-    gchar *cover_src = g_build_filename(root, "cover.png", NULL);
+    gchar *cover_src = g_build_filename(root, "封面 龙.png", NULL);
     gchar *cover_dst = g_build_filename(game_dir, "covers", "Tetris.png", NULL);
     g_assert_cmpint(rh_manage_install_file(store, root, "f0000001", "covers",
                                            "covers/Tetris.png", cover_src,
                                            FALSE, &result),
                     ==, RH_OK);
     g_assert_true(g_file_test(cover_dst, G_FILE_TEST_IS_REGULAR));
+    gchar *cover_data = NULL;
+    gsize cover_len = 0;
+    g_assert_true(g_file_get_contents(cover_dst, &cover_data, &cover_len, NULL));
+    g_assert_cmpuint(cover_len, ==, 7);
+    g_assert_cmpmem(cover_data, cover_len, "PNGDATA", 7);
+    g_free(cover_data);
     rh_manage_file_result_clear(&result);
 
     /* 未登记的槽位不能补入。 */

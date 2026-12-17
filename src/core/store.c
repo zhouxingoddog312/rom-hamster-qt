@@ -103,6 +103,14 @@ static RhErr apply_migrations(sqlite3 *db, int from)
         version = 7;
     }
 
+    if (version < 8) {
+        for (int i = 0; i < rh_schema_v8_sql_count; i++) {
+            if (exec_sql(db, rh_schema_v8_sql[i]) != RH_OK)
+                return RH_ERR_MIGRATE;
+        }
+        version = 8;
+    }
+
     return set_user_version(db, version);
 }
 

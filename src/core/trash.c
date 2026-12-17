@@ -391,8 +391,19 @@ RhErr rh_trash_restore(RhStore *store, const char *root, const char *trash_id,
         gchar *name = g_strdup(item->filename);
         target = g_build_filename(game_dir, name, NULL);
         if (g_file_test(target, G_FILE_TEST_EXISTS)) {
+            /* 媒体记录带子目录前缀（covers/x.png）：共存名必须落在同一
+             * 子目录里，记录里的 filename 也要保留前缀。 */
+            gchar *subdir = g_path_get_dirname(item->filename);
+            gboolean flat = g_strcmp0(subdir, ".") == 0;
+            gchar *sub_abs = flat ? g_strdup(game_dir)
+                                  : g_build_filename(game_dir, subdir, NULL);
+            gchar *new_base = coexist_name(sub_abs, item->filename);
             g_free(name);
-            name = coexist_name(game_dir, item->filename);
+            name = flat ? g_strdup(new_base)
+                        : g_strconcat(subdir, "/", new_base, NULL);
+            g_free(sub_abs);
+            g_free(new_base);
+            g_free(subdir);
             g_free(target);
             target = g_build_filename(game_dir, name, NULL);
             override = g_strdup(name);

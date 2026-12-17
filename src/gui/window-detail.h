@@ -24,9 +24,15 @@ public:
                  QWidget *parent = nullptr);
     ~DetailWindow() override;
 
+protected:
+    bool event(QEvent *event) override;
+
 private:
     void     buildContent();
     void     rebuild();
+    /* 当前页面展示内容 + 磁盘文件状态的指纹：重新激活窗口时发现外部
+     * 变化（回收库还原、CLI、其他程序改文件）才重建，否则保持现状。 */
+    QString  stateSignature() const;
     QWidget *buildRomTab();
     QWidget *buildMediaTab(const QString &kind, bool externalPlayer);
     QWidget *buildDescriptionTab();
@@ -48,6 +54,7 @@ private:
     QString       m_loadError;
     QVBoxLayout  *m_layout = nullptr;
     QTabWidget   *m_tabs = nullptr;
+    QString       m_signature;
 };
 
 #endif /* RH_GUI_WINDOW_DETAIL_H */

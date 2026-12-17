@@ -323,6 +323,18 @@ const char *const rh_schema_v7_sql[] = {
 const int rh_schema_v7_sql_count =
     (int)(sizeof(rh_schema_v7_sql) / sizeof(rh_schema_v7_sql[0]));
 
+/* v8：n3ds 与 3ds 不再分成两个平台，历史记录统一归到 3ds。 */
+const char *const rh_schema_v8_sql[] = {
+    "UPDATE games SET platform = '3ds' WHERE platform = 'n3ds'",
+    "UPDATE dats SET platform = '3ds' WHERE platform = 'n3ds'",
+    "UPDATE trash SET platform = '3ds' WHERE platform = 'n3ds'",
+    "UPDATE trash_games SET platform = '3ds' WHERE platform = 'n3ds'",
+    "UPDATE job_items SET platform = '3ds' WHERE platform = 'n3ds'"
+};
+
+const int rh_schema_v8_sql_count =
+    (int)(sizeof(rh_schema_v8_sql) / sizeof(rh_schema_v8_sql[0]));
+
 const char *const rh_schema_fts_sql[] = {
     "CREATE VIRTUAL TABLE games_fts USING fts5("
     "  name, game_main_name, description,"

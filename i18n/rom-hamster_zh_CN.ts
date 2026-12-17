@@ -464,6 +464,10 @@
         <translation>ROM 格式</translation>
     </message>
     <message>
+        <source>Unknown</source>
+        <translation>未知</translation>
+    </message>
+    <message>
         <location line="+4"/>
         <source>Verified against DAT</source>
         <translation>已与 DAT 校验一致</translation>
@@ -518,6 +522,11 @@
         <location line="+1"/>
         <source>Media Size</source>
         <translation>媒体大小</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Directory Size</source>
+        <translation>目录总大小</translation>
     </message>
     <message>
         <location line="+4"/>

@@ -5,6 +5,8 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -69,8 +71,10 @@ QImage shellThumbnail(const QString &path, int edge)
 
 QString formatBytes(qint64 bytes)
 {
-    if (bytes <= 0)
+    if (bytes < 0)
         return QString();
+    if (bytes == 0)
+        return QStringLiteral("0 B");
     const char *units[] = {"B", "KB", "MB", "GB", "TB"};
     double value = static_cast<double>(bytes);
     int unit = 0;
@@ -173,6 +177,58 @@ DetailWindow::DetailWindow(RhStore *store, const QString &root, const QString &g
     if (m_detail == nullptr)
         m_loadError = QString::fromUtf8(rh_err_str(err));
     buildContent();
+    m_signature = stateSignature();
+}
+
+/* 页面可能因外部操作变化（例如回收库还原了文件/记录）：窗口重新激活时
+ * 比对指纹，有变化才重建，避免盖掉用户的选择与预览。 */
+bool DetailWindow::event(QEvent *event)
+{
+    const bool handled = QDialog::event(event);
+    if (event->type() == QEvent::WindowActivate && m_store != nullptr
+        && m_detail != nullptr) {
+        const QString signature = stateSignature();
+        if (signature != m_signature)
+            rebuild();
+    }
+    return handled;
+}
+
+QString DetailWindow::stateSignature() const
+{
+    if (m_detail == nullptr)
+        return QString();
+    QStringList parts;
+    parts << QString::number(m_detail->roms != nullptr ? m_detail->roms->len : 0)
+          << QString::number(m_detail->media != nullptr ? m_detail->media->len : 0);
+    if (m_detail->roms != nullptr) {
+        for (guint i = 0; i < m_detail->roms->len; i++) {
+            const RhRomFile *rom =
+                static_cast<const RhRomFile *>(g_ptr_array_index(m_detail->roms, i));
+            const QString filename =
+                QString::fromUtf8(rom->filename != nullptr ? rom->filename : "");
+            const QFileInfo info(filePath(filename));
+            parts << QStringLiteral("r|%1|%2|%3")
+                         .arg(filename)
+                         .arg(info.exists() ? 1 : 0)
+                         .arg(info.exists() ? info.size() : -1);
+        }
+    }
+    if (m_detail->media != nullptr) {
+        for (guint i = 0; i < m_detail->media->len; i++) {
+            const RhMediaFile *media =
+                static_cast<const RhMediaFile *>(g_ptr_array_index(m_detail->media, i));
+            const QString filename =
+                QString::fromUtf8(media->filename != nullptr ? media->filename : "");
+            const QFileInfo info(filePath(filename));
+            parts << QStringLiteral("m|%1|%2|%3|%4")
+                         .arg(QString::fromUtf8(media->kind != nullptr ? media->kind : ""),
+                              filename)
+                         .arg(info.exists() ? 1 : 0)
+                         .arg(info.exists() ? info.size() : -1);
+        }
+    }
+    return parts.join(QLatin1Char('\n'));
 }
 
 DetailWindow::~DetailWindow()
@@ -216,24 +272,33 @@ void DetailWindow::buildContent()
     addRow(tr("Players"), game->players > 0 ? QString::number(game->players) : QString());
     addRow(tr("Region"), QString::fromUtf8(game->region != nullptr ? game->region : ""));
     addRow(tr("Rating"), game->rating > 0.0 ? QString::number(game->rating, 'f', 2) : QString());
-    /* 旧记录可能没写入容器格式：按 ROM 文件名后缀补显示，避免一律 raw */
-    QString romFormat = QString::fromUtf8(
-        game->rom_format != nullptr ? game->rom_format : "");
-    if ((romFormat.isEmpty() || romFormat == QLatin1String("raw"))
-        && m_detail != nullptr && m_detail->roms != nullptr
+    /* 没有任何 ROM 行时 rom_format 的默认值 raw 没有意义，显示“未知”；
+     * 有 ROM 后按容器后缀/真实格式显示。 */
+    QString romFormat;
+    if (m_detail != nullptr && m_detail->roms != nullptr
         && m_detail->roms->len > 0) {
-        const RhRomFile *first =
-            static_cast<const RhRomFile *>(g_ptr_array_index(m_detail->roms, 0));
-        const QString suffix =
-            first->filename != nullptr
-                ? QFileInfo(QString::fromUtf8(first->filename)).suffix().toLower()
-                : QString();
-        if (suffix == QLatin1String("zip") || suffix == QLatin1String("7z")
-            || suffix == QLatin1String("chd") || suffix == QLatin1String("cso")
-            || suffix == QLatin1String("wbfs") || suffix == QLatin1String("iso")
-            || suffix == QLatin1String("rvz") || suffix == QLatin1String("gcz")
-            || suffix == QLatin1String("ciso"))
-            romFormat = suffix;
+        romFormat = QString::fromUtf8(
+            game->rom_format != nullptr ? game->rom_format : "");
+        if (romFormat.isEmpty() || romFormat == QLatin1String("raw")) {
+            const RhRomFile *first = static_cast<const RhRomFile *>(
+                g_ptr_array_index(m_detail->roms, 0));
+            const QString suffix =
+                first->filename != nullptr
+                    ? QFileInfo(QString::fromUtf8(first->filename)).suffix().toLower()
+                    : QString();
+            if (suffix == QLatin1String("zip") || suffix == QLatin1String("7z")
+                || suffix == QLatin1String("chd") || suffix == QLatin1String("cso")
+                || suffix == QLatin1String("wbfs") || suffix == QLatin1String("iso")
+                || suffix == QLatin1String("rvz") || suffix == QLatin1String("gcz")
+                || suffix == QLatin1String("ciso") || suffix == QLatin1String("3ds")
+                || suffix == QLatin1String("3dz") || suffix == QLatin1String("cci")
+                || suffix == QLatin1String("cxi"))
+                romFormat = suffix;
+            else if (romFormat.isEmpty())
+                romFormat = QStringLiteral("raw");
+        }
+    } else {
+        romFormat = tr("Unknown");
     }
     addRow(tr("ROM Format"), romFormat);
     /* rom_status 是 DAT 校验结论，直接显示 good/baddump/unknown 用户看不懂 */
@@ -251,7 +316,18 @@ void DetailWindow::buildContent()
     addRow(tr("Arcade"), game->is_arcade ? tr("Yes") : QString());
     addRow(tr("Directory"), m_dirPath);
     addRow(tr("ROM Size"), formatBytes(m_detail->rom_bytes));
-    addRow(tr("Media Size"), formatBytes(m_detail->media_bytes));
+    /* 整个游戏目录（含 ROM 与所有媒体/散落文件）的实际占用。 */
+    qint64 dirBytes = 0;
+    {
+        const QString gameDir = QDir(m_root).filePath(m_dirPath);
+        QDirIterator it(gameDir, QDir::Files | QDir::Hidden,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            it.next();
+            dirBytes += it.fileInfo().size();
+        }
+    }
+    addRow(tr("Directory Size"), formatBytes(dirBytes));
     m_layout->addWidget(meta);
 
     m_tabs = new QTabWidget(this);
@@ -292,6 +368,7 @@ void DetailWindow::rebuild()
     buildContent();
     if (m_tabs != nullptr && currentTab >= 0 && currentTab < m_tabs->count())
         m_tabs->setCurrentIndex(currentTab);
+    m_signature = stateSignature();
 }
 
 QString DetailWindow::filePath(const QString &filename) const
@@ -429,7 +506,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             return tr("Missing");
         if (status == 2)
             return tr("Size mismatch");
-        return QString();
+        return tr("OK");
     };
 
     /* 补丁（.ips/.bps/.pkg…）不是图片，给预览区只会显示“非图片文件”，
@@ -437,7 +514,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     const bool withPreview = kind != QStringLiteral("patcher");
 
     QSplitter *splitter = new QSplitter(Qt::Vertical, page);
-    QListWidget *list = new QListWidget(splitter);
+    QTableWidget *table = new QTableWidget(splitter);
+    splitter->addWidget(table);
     QLabel *preview = nullptr;
     if (withPreview) {
         preview = new QLabel(splitter);
@@ -445,14 +523,28 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         preview->setMinimumHeight(220);
         preview->setText(tr("Select a file to preview"));
         preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    }
-    splitter->addWidget(list);
-    if (preview != nullptr) {
         splitter->addWidget(preview);
         splitter->setStretchFactor(1, 1);
     }
-    layout->addWidget(splitter, 1);
 
+    /* 每个媒体分页与 ROM 页一样显示 文件名 / 大小 / 文件状态。 */
+    int rowCount = 0;
+    for (guint i = 0; i < m_detail->media->len; i++) {
+        const RhMediaFile *media =
+            static_cast<const RhMediaFile *>(g_ptr_array_index(m_detail->media, i));
+        if (g_strcmp0(media->kind, kind.toUtf8().constData()) == 0)
+            rowCount++;
+    }
+    table->setColumnCount(3);
+    table->setRowCount(rowCount);
+    table->setHorizontalHeaderLabels({tr("Filename"), tr("Size"), tr("File Status")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+
+    int row = 0;
     for (guint i = 0; i < m_detail->media->len; i++) {
         const RhMediaFile *media =
             static_cast<const RhMediaFile *>(g_ptr_array_index(m_detail->media, i));
@@ -461,14 +553,14 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         const QString filename =
             QString::fromUtf8(media->filename != nullptr ? media->filename : "");
         const int status = fileStatus(filename, media->has_size ? media->size : -1);
-        const QString statusLabel = statusText(status);
-        QListWidgetItem *item = new QListWidgetItem(
-            statusLabel.isEmpty() ? filename
-                                  : QStringLiteral("%1 [%2]").arg(filename, statusLabel),
-            list);
-        item->setData(Qt::UserRole, filename);
-        item->setToolTip(filename);
+        table->setItem(row, 0, new QTableWidgetItem(filename));
+        table->setItem(row, 1, new QTableWidgetItem(
+            media->has_size ? formatBytes(media->size) : QString()));
+        table->setItem(row, 2, new QTableWidgetItem(statusText(status)));
+        row++;
     }
+    table->resizeColumnsToContents();
+    layout->addWidget(splitter, 1);
 
     QPushButton *open = new QPushButton(
         externalPlayer ? tr("Open with External Player") : tr("Open with System Application"),
@@ -497,17 +589,16 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     ops->addWidget(remove);
     layout->addLayout(ops);
 
-    auto itemName = [](QListWidgetItem *item) -> QString {
-        return item != nullptr ? item->data(Qt::UserRole).toString() : QString();
-    };
-    auto currentName = [list, itemName]() -> QString {
-        return itemName(list->currentItem());
+    auto currentName = [table]() -> QString {
+        const int currentRow = table->currentRow();
+        QTableWidgetItem *item =
+            currentRow >= 0 ? table->item(currentRow, 0) : nullptr;
+        return item != nullptr ? item->text() : QString();
     };
 
-    QObject::connect(list, &QListWidget::currentItemChanged, this,
-                     [this, preview, open, park, itemName](QListWidgetItem *current,
-                                                           QListWidgetItem *) {
-                         const QString filename = itemName(current);
+    QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
+                     [this, preview, open, park, currentName]() {
+                         const QString filename = currentName();
                          open->setEnabled(!filename.isEmpty());
                          /* A 只在文件确实在磁盘上时有意义；缺失/未选中时禁用，B 始终可用。 */
                          park->setEnabled(!filename.isEmpty()
@@ -568,9 +659,10 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                          QThreadPool::globalInstance()->start(task);
                      });
 
-    QObject::connect(list, &QListWidget::itemDoubleClicked, this,
-                     [this, kind, itemName](QListWidgetItem *item) {
-                         const QString filename = itemName(item);
+    QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
+                     [this, kind, table](int row, int) {
+                         QTableWidgetItem *item = table->item(row, 0);
+                         const QString filename = item != nullptr ? item->text() : QString();
                          if (!filename.isEmpty() && fileStatus(filename, -1) == 1)
                              installFile(kind, filename, false);
                      });
@@ -602,8 +694,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     });
     /* 打开这一页就先预览第一条，省去多点一次。 */
     park->setEnabled(false);
-    if (list->count() > 0)
-        list->setCurrentRow(0);
+    if (table->rowCount() > 0)
+        table->selectRow(0);
 
     return page;
 }
@@ -613,32 +705,76 @@ QWidget *DetailWindow::buildDescriptionTab()
     QWidget *page = new QWidget(this);
     QVBoxLayout *layout = new QVBoxLayout(page);
 
-    QPlainTextEdit *text = new QPlainTextEdit(page);
-    text->setReadOnly(true);
-    const gchar *description = m_detail->game->description;
-    text->setPlainText(description != nullptr && *description != '\0'
-                           ? QString::fromUtf8(description)
-                           : tr("(No description)"));
-    layout->addWidget(text, 1);
-
-    QStringList introFiles;
+    QList<const RhMediaFile *> intro;
     for (guint i = 0; i < m_detail->media->len; i++) {
         const RhMediaFile *media =
             static_cast<const RhMediaFile *>(g_ptr_array_index(m_detail->media, i));
         if (g_strcmp0(media->kind, "intro") == 0 && media->filename != nullptr)
-            introFiles.append(QString::fromUtf8(media->filename));
+            intro.append(media);
     }
-    if (!introFiles.isEmpty()) {
-        QListWidget *list = new QListWidget(page);
-        list->addItems(introFiles);
-        QObject::connect(list, &QListWidget::itemDoubleClicked, this,
-                         [this](QListWidgetItem *item) {
-                             if (item != nullptr)
+    if (!intro.isEmpty()) {
+        const int introCount = intro.size();
+        QTableWidget *table = new QTableWidget(introCount, 3, page);
+        table->setHorizontalHeaderLabels(
+            {tr("Filename"), tr("Size"), tr("File Status")});
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->setSelectionMode(QAbstractItemView::SingleSelection);
+        table->verticalHeader()->setVisible(false);
+        table->horizontalHeader()->setStretchLastSection(true);
+        for (int r = 0; r < introCount; r++) {
+            const RhMediaFile *media = intro[r];
+            const QString filename = QString::fromUtf8(media->filename);
+            const int status = fileStatus(filename, media->has_size ? media->size : -1);
+            table->setItem(r, 0, new QTableWidgetItem(filename));
+            table->setItem(r, 1, new QTableWidgetItem(
+                media->has_size ? formatBytes(media->size) : QString()));
+            table->setItem(r, 2, new QTableWidgetItem(
+                status == 1 ? tr("Missing")
+                            : status == 2 ? tr("Size mismatch") : tr("OK")));
+        }
+        table->resizeColumnsToContents();
+        QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
+                         [this, table](int row, int) {
+                             QTableWidgetItem *item = table->item(row, 0);
+                             if (item == nullptr)
+                                 return;
+                             const QString filename = item->text();
+                             if (fileStatus(filename, -1) == 1)
+                                 installFile(QStringLiteral("intro"), filename, false);
+                             else
                                  QDesktopServices::openUrl(
-                                     QUrl::fromLocalFile(filePath(item->text())));
+                                     QUrl::fromLocalFile(filePath(filename)));
                          });
-        layout->addWidget(list);
+        layout->addWidget(table);
     }
+
+    /* 与其他媒体分页一致：文件列表在上，内容预览在下。数据库里没有
+     * description 时，用已导入的说明文件内容填充（跳过缺失/空文件）。 */
+    QPlainTextEdit *text = new QPlainTextEdit(page);
+    text->setReadOnly(true);
+    QString body;
+    const gchar *description = m_detail->game->description;
+    if (description != nullptr && *description != '\0') {
+        body = QString::fromUtf8(description);
+    } else {
+        for (const RhMediaFile *media : intro) {
+            const QString path = filePath(QString::fromUtf8(media->filename));
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
+                continue;
+            QByteArray bytes = file.readAll();
+            if (bytes.startsWith("\xEF\xBB\xBF"))
+                bytes.remove(0, 3);
+            const QString content = QString::fromUtf8(bytes);
+            if (!content.trimmed().isEmpty()) {
+                body = content;
+                break;
+            }
+        }
+    }
+    text->setPlainText(body.isEmpty() ? tr("(No description)") : body);
+    layout->addWidget(text, 1);
 
     return page;
 }
