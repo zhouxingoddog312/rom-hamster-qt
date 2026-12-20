@@ -168,11 +168,12 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 
 | 编号 | 规则 | 状态 |
 | --- | --- | --- |
-| R26 | 查重键：`size` + `sha1` / `canon_sha1`（按容器头规则去掉头部的规范化 SHA1）。命中后记录：已有游戏名、已有相对路径、是否同名、相似度。 | 已实现 |
-| R27 | 相似度 = 对**归一化文件名主干**做编辑距离，按较长者归一为 0–100（两边都空为 100，一边空为 0）。用于展示排序与「全部设为」的参考，不直接决定动作。 | 已实现 |
-| R28 | 重复处置动作：**忽略**（默认）/ 共存（改名 `stem (2).ext`）/ 覆盖（旧文件先移入库内回收库）。可按条目单独设置，也可「全部设为」。 | 已实现 |
-| R29 | 目标位置已有同名 ROM / 补丁 → `collisions`，确认框统一选择：**跳过**（默认）/ 覆盖 / 共存。**媒体不弹冲突框**（媒体没有 DAT 名）：同名不同内容一律自动改名共存为 `stem-1.ext`。 | 已实现 |
-| R30 | 共存编号规则：`stem (2).ext`、`stem (3).ext` 递增；多碟 m3u 同样按 `(2).m3u` 分份，不覆盖已有 m3u。附件里的**媒体**例外，用 `stem-1.ext`、`stem-2.ext`：媒体名要与 ROM 名对得上，括号编号会被前端当成另一个 ROM 名。 | 已实现 |
+| R26 | 查重范围**仅限同一平台**：查重键为 `(platform, size, sha1 / canon_sha1)`（`canon_sha1` 为按容器头规则去掉头部的规范化 SHA1，整文件 `sha1` 兜底）。命中后记录：已有游戏名、已有游戏目录、已有相对路径、是否同名、相似度。 | 已实现 |
+| R27 | 除库内已有文件外，同一次导入的多个来源计划/条目之间也做**同批次内部查重**（同平台、同哈希）。库内命中优先于同批次命中；同批次重复标记 `from_batch`，不写 `existing_game_id`，不可选「覆盖」。相似度 = 对**归一化文件名主干**做编辑距离，按较长者归一为 0–100（两边都空为 100，一边空为 0），仅作展示参考，不直接决定动作。 | 已实现 |
+| R28 | 内容重复 ≠ 同一游戏。重复处置动作（按 ROM 一行）：**跳过**（默认）/ **作为独立游戏**（进自己的游戏目录，保持源文件名；原目录已被占用时新建 `<平台>/<名> (2)` 目录，不合并）/ **归入已有游戏**（由已有游戏记录或本批次前一份来源决定 `existing_game_dir`，保持源文件名，仅目标目录确有同名文件时用 ` (2)` 共存）/ **覆盖已有文件**（仅库内重复可用，归入已有游戏的一种，旧文件先移入库内回收库并更新已有 ROM 摘要）。可按条目单独设置，也可「全部设为 / 应用到全部」。 | 已实现 |
+| R29 | 目标位置已有同名 ROM / 补丁（非内容重复）→ `collisions`，确认框统一选择：**跳过**（默认）/ 覆盖 / 共存。**媒体不弹冲突框**（媒体没有 DAT 名）：同名不同内容一律自动改名共存为 `stem-1.ext`。 | 已实现 |
+| R30 | 共存编号规则：ROM/补丁/m3u 用 `stem (2).ext`、`stem (3).ext` 递增（只在目标目录确有同名文件时启用，不同目录或不同文件名不改名）；独立新游戏的多碟 m3u 目标已存在时按 `(2).m3u` 分份，不覆盖已有 m3u。附件里的**媒体**例外，用 `stem-1.ext`、`stem-2.ext`：媒体名要与 ROM 名对得上，括号编号会被前端当成另一个 ROM 名。 | 已实现 |
+| R31 | 多碟条目按**整套**处置（方案 A）：不允许把一套碟拆到不同游戏。整套查重分类：全部碟命中同一已有游戏（跳过/独立/归入/覆盖，覆盖仅库内目标）、部分碟命中同一已有游戏（跳过/独立/补全到已有游戏：只补未命中的碟，已命中的碟不重复加入）、命中多个不同已有游戏（只能跳过/独立）。归入、补全、覆盖已有游戏时重写该游戏原有 m3u（保留原文件名，不生成 `(2).m3u`），内容合并该游戏原有碟与新碟。 | 已实现 |
 
 ---
 
@@ -195,7 +196,12 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 - 详情展开/收起时，**宽度保持不变**（宽度一变，长行重新换行，看起来像文字在跳）；
   高度按文本内容计算，下限一行、上限 360px，超出部分用滚动条；按钮行位置固定不动，
   收起后尺寸复原。
-- 重复项：「全部设为」的三个选项名与「处置」列保持一致（忽略 / 共存 / 覆盖）。
+- 重复项：「全部设为」的选项名与「处置」列保持一致（跳过 / 作为独立游戏 / 归入已有游戏 / 覆盖已有文件 / 补全到已有游戏）；某行不支持该动作时保持不变。
+- 多碟条目：查重结果按**整套一行**展示（显示碟数、目标游戏与 `重复碟数/总碟数`），整套处置不允许拆到不同游戏：
+  - 全部碟命中同一已有游戏：跳过 / 作为独立游戏 / 归入已有游戏 / 覆盖已有文件（仅库内目标）；
+  - 部分碟命中同一已有游戏：跳过 / 作为独立游戏 / 补全到已有游戏（只把未命中的碟加入该已有游戏，已命中的碟不重复添加）；
+  - 命中多个不同已有游戏：跳过 / 作为独立游戏。
+  - 归入/补全/覆盖已有游戏时，重写该游戏原有 m3u（保留原文件名，不生成 `(2).m3u`），内容合并该游戏原有碟与新加入的碟。
 
 ---
 
@@ -212,7 +218,7 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | `guessed_names` / `escaped_names` | GB18030 推测成功 / 只能转义的名字数 |
 
 执行统计：`imported` / `skipped` / `failed` / `renamed` / `dup_ignored` /
-`dup_coexisted` / `dup_overwritten` / `cancelled`。
+`dup_coexisted` / `dup_overwritten` / `dup_merged` / `cancelled`。
 
 ---
 
@@ -227,6 +233,6 @@ rh_import_plan_scan*           resolve_platform   detect_dups   detect_collision
 | R15 | `disc_base_name` / `merge_disc_entries` |
 | R17–R21 | `resolve_platform` / `add_single_entry` / `rh_import_entry_assign_platform` |
 | R24–R25 | `plan_add_file` + `rh_classify_archive` |
-| R26–R28 | `rh_import_plan_detect_duplicates_full` / `rh_import_dup_set_action` |
-| R29–R30 | `rh_import_plan_detect_collisions` / `coexist_name` / m3u 分份 |
+| R26–R28 | `rh_import_plans_detect_duplicates_full` / `rh_import_dup_set_action` / `execute_entry`（DestGroup） |
+| R29–R31 | `rh_import_plan_detect_collisions` / `rh_import_entry_dup_set` / `rh_import_entry_set_dup_action` / `coexist_name` / `unique_independent_dir` / m3u 合并重写 |
 | R5 落盘定位 | `native_from_raw` / `source_path` / `rh_fname_*` |

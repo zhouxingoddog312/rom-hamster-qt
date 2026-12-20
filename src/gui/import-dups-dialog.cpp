@@ -49,15 +49,22 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     resize(900, 520);
 
     auto *hint = new QLabel(
-        tr("These source files look identical to files already in the library. "
-           "Choose what to do with each one."),
+        tr("These source files have the same content as files in the library "
+           "or elsewhere in this import batch. Identical content does not "
+           "necessarily mean the same game: choose where each ROM should go."),
         this);
     hint->setWordWrap(true);
 
     auto *bulk = new QComboBox(this);
-    bulk->addItem(tr("Ignore"), static_cast<int>(RH_DUP_IGNORE));
-    bulk->addItem(tr("Keep both"), static_cast<int>(RH_DUP_COEXIST));
-    bulk->addItem(tr("Overwrite"), static_cast<int>(RH_DUP_OVERWRITE));
+    bulk->addItem(tr("Skip"), static_cast<int>(RH_DUP_IGNORE));
+    bulk->addItem(tr("Import as separate game"),
+                  static_cast<int>(RH_DUP_SEPARATE));
+    bulk->addItem(tr("Merge into existing game"),
+                  static_cast<int>(RH_DUP_MERGE));
+    bulk->addItem(tr("Overwrite existing file"),
+                  static_cast<int>(RH_DUP_OVERWRITE));
+    bulk->addItem(tr("Fill in existing game"),
+                  static_cast<int>(RH_DUP_FILL));
     auto *applyAll = new QPushButton(tr("Apply to all"), this);
 
     auto *bulkRow = new QHBoxLayout();
@@ -83,8 +90,70 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
         for (guint i = 0; i < plan->entries->len; i++) {
             RhImportPlanEntry *entry = static_cast<RhImportPlanEntry *>(
                 g_ptr_array_index(plan->entries, i));
-            if (entry->dups == nullptr)
+            if (entry->dups == nullptr || entry->dups->len == 0)
                 continue;
+
+            /* 多碟条目：整套一行，按整套分类限制可选动作。 */
+            RhImportDupSet set;
+            if (rh_import_entry_dup_set(entry, &set)) {
+                const int row = m_table->rowCount();
+                m_table->insertRow(row);
+
+                const QString entryName = entry->name != nullptr
+                    ? QString::fromUtf8(entry->name) : QString();
+                QString source = tr("%1 (%2 discs)")
+                                     .arg(entryName)
+                                     .arg(set.rom_total);
+                QString existing;
+                if (set.kind == RH_DUP_SET_PARTIAL_MULTI_GAME) {
+                    existing = tr("Multiple existing games");
+                } else {
+                    existing = QString::fromUtf8(set.game_dir);
+                    if (set.game_name != nullptr)
+                        existing += QStringLiteral(" / ") +
+                                    QString::fromUtf8(set.game_name);
+                    if (set.game_id == nullptr)
+                        existing = tr("This import batch: %1").arg(existing);
+                }
+                gint64 dupSize = 0;
+                for (guint j = 0; j < entry->dups->len; j++) {
+                    RhImportDup *dup = static_cast<RhImportDup *>(
+                        g_ptr_array_index(entry->dups, j));
+                    dupSize += dup->size;
+                }
+                m_table->setItem(row, 0, new QTableWidgetItem(source));
+                m_table->setItem(row, 1, new QTableWidgetItem(existing));
+                m_table->setItem(row, 2, new QTableWidgetItem(
+                    QString::number(dupSize)));
+                m_table->setItem(row, 3, new QTableWidgetItem(
+                    tr("%1/%2 discs duplicated")
+                        .arg(set.dup_count).arg(set.rom_total)));
+
+                auto *action = new QComboBox(m_table);
+                action->addItem(tr("Skip"), static_cast<int>(RH_DUP_IGNORE));
+                action->addItem(tr("Import as separate game"),
+                                static_cast<int>(RH_DUP_SEPARATE));
+                if (set.kind == RH_DUP_SET_ALL_SAME_GAME) {
+                    action->addItem(tr("Merge into existing game"),
+                                    static_cast<int>(RH_DUP_MERGE));
+                    if (set.has_library_target) {
+                        action->addItem(tr("Overwrite existing file"),
+                                        static_cast<int>(RH_DUP_OVERWRITE));
+                    }
+                } else if (set.kind == RH_DUP_SET_PARTIAL_SAME_GAME) {
+                    action->addItem(tr("Fill in existing game"),
+                                    static_cast<int>(RH_DUP_FILL));
+                }
+                const int current = action->findData(
+                    static_cast<int>(entry->dup_set_action));
+                action->setCurrentIndex(current >= 0 ? current : 0);
+                m_table->setCellWidget(row, 4, action);
+
+                m_rows.append(Row{entry, 0, true, action});
+                rh_import_dup_set_clear(&set);
+                continue;
+            }
+
             for (guint j = 0; j < entry->dups->len; j++) {
                 RhImportDup *dup = static_cast<RhImportDup *>(
                     g_ptr_array_index(entry->dups, j));
@@ -99,9 +168,11 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                     source += QStringLiteral(" / ") + QString::fromUtf8(file);
                 }
 
+                QString existing = QString::fromUtf8(dup->existing_rel_path);
+                if (dup->from_batch)
+                    existing = tr("This import batch: %1").arg(existing);
                 m_table->setItem(row, 0, new QTableWidgetItem(source));
-                m_table->setItem(row, 1, new QTableWidgetItem(
-                    QString::fromUtf8(dup->existing_rel_path)));
+                m_table->setItem(row, 1, new QTableWidgetItem(existing));
                 m_table->setItem(row, 2, new QTableWidgetItem(
                     QString::number(dup->size)));
                 m_table->setItem(row, 3, new QTableWidgetItem(
@@ -110,13 +181,21 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                         : QStringLiteral("%1%").arg(dup->similarity)));
 
                 auto *action = new QComboBox(m_table);
-                action->addItem(tr("Ignore"), static_cast<int>(RH_DUP_IGNORE));
-                action->addItem(tr("Keep both"), static_cast<int>(RH_DUP_COEXIST));
-                action->addItem(tr("Overwrite"), static_cast<int>(RH_DUP_OVERWRITE));
-                action->setCurrentIndex(static_cast<int>(dup->action));
+                action->addItem(tr("Skip"), static_cast<int>(RH_DUP_IGNORE));
+                action->addItem(tr("Import as separate game"),
+                                static_cast<int>(RH_DUP_SEPARATE));
+                action->addItem(tr("Merge into existing game"),
+                                static_cast<int>(RH_DUP_MERGE));
+                if (!dup->from_batch) {
+                    action->addItem(tr("Overwrite existing file"),
+                                    static_cast<int>(RH_DUP_OVERWRITE));
+                }
+                const int current = action->findData(
+                    static_cast<int>(dup->action));
+                action->setCurrentIndex(current >= 0 ? current : 0);
                 m_table->setCellWidget(row, 4, action);
 
-                m_rows.append(Row{entry, dup->rom_index, action});
+                m_rows.append(Row{entry, dup->rom_index, false, action});
             }
         }
     }
@@ -124,8 +203,11 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 
     connect(applyAll, &QPushButton::clicked, this, [this, bulk]() {
         const int value = bulk->currentData().toInt();
-        for (const Row &row : m_rows)
-            row.action->setCurrentIndex(value);
+        for (const Row &row : m_rows) {
+            const int index = row.action->findData(value);
+            if (index >= 0)
+                row.action->setCurrentIndex(index);
+        }
     });
 
     auto *buttons = new QDialogButtonBox(
@@ -144,8 +226,11 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 void ImportDupsDialog::applyDecisions()
 {
     for (const Row &row : m_rows) {
-        const int value = row.action->currentData().toInt();
-        rh_import_dup_set_action(row.entry, row.romIndex,
-                                 static_cast<RhDupAction>(value));
+        const RhDupAction action =
+            static_cast<RhDupAction>(row.action->currentData().toInt());
+        if (row.multiSet)
+            rh_import_entry_set_dup_action(row.entry, action);
+        else
+            rh_import_dup_set_action(row.entry, row.romIndex, action);
     }
 }

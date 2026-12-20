@@ -53,6 +53,9 @@ void rh_import_entry_free(RhImportPlanEntry *entry)
         g_ptr_array_free(entry->dups, TRUE);
     if (entry->collisions != NULL)
         g_ptr_array_free(entry->collisions, TRUE);
+    g_free(entry->dup_set_target_game_id);
+    g_free(entry->dup_set_target_game_dir);
+    g_free(entry->dup_set_target_game_name);
     g_free(entry);
 }
 
@@ -1373,6 +1376,7 @@ static void import_dup_free(RhImportDup *dup)
     g_free(dup->existing_rel_path);
     g_free(dup->existing_filename);
     g_free(dup->existing_name);
+    g_free(dup->existing_game_dir);
     g_free(dup);
 }
 
@@ -1392,6 +1396,92 @@ static const RhImportDup *find_dup(const RhImportPlanEntry *entry,
             return dup;
     }
     return NULL;
+}
+
+/* 条目内至少出现两个不同碟号才算多碟（与执行阶段的判定一致）。 */
+static gboolean entry_is_multi_disc(const RhImportPlanEntry *entry)
+{
+    if (entry == NULL || entry->roms == NULL)
+        return FALSE;
+    gboolean seen[100] = {FALSE};
+    int count = 0;
+    for (guint i = 0; i < entry->roms->len; i++) {
+        int disc = 0;
+        if (rh_str_parse_disc(g_ptr_array_index(entry->roms, i), &disc) &&
+            disc > 0 && disc < 100) {
+            if (!seen[disc]) {
+                seen[disc] = TRUE;
+                count++;
+            }
+        }
+    }
+    return count >= 2;
+}
+
+void rh_import_dup_set_clear(RhImportDupSet *set)
+{
+    if (set == NULL)
+        return;
+    g_free(set->game_id);
+    g_free(set->game_dir);
+    g_free(set->game_name);
+    memset(set, 0, sizeof *set);
+}
+
+gboolean rh_import_entry_dup_set(const RhImportPlanEntry *entry,
+                                 RhImportDupSet *out)
+{
+    if (out == NULL)
+        return FALSE;
+    memset(out, 0, sizeof *out);
+    if (entry == NULL || entry->dups == NULL || entry->dups->len == 0 ||
+        entry->roms == NULL || !entry_is_multi_disc(entry))
+        return FALSE;
+
+    out->rom_total = entry->roms->len;
+    out->dup_count = entry->dups->len;
+    gchar *first_key = NULL;
+    gboolean same_target = TRUE;
+    gboolean all_library = TRUE;
+
+    for (guint i = 0; i < entry->dups->len; i++) {
+        const RhImportDup *dup = g_ptr_array_index(entry->dups, i);
+        gchar *key = dup->existing_game_id != NULL
+            ? g_strdup_printf("id:%s", dup->existing_game_id)
+            : g_strdup_printf("dir:%s",
+                              dup->existing_game_dir != NULL
+                                  ? dup->existing_game_dir : "");
+        if (first_key == NULL) {
+            first_key = g_strdup(key);
+            out->game_id = g_strdup(dup->existing_game_id);
+            out->game_dir = g_strdup(dup->existing_game_dir);
+            out->game_name = g_strdup(dup->existing_name);
+            if (dup->existing_game_id == NULL || dup->from_batch)
+                all_library = FALSE;
+        } else {
+            if (g_strcmp0(first_key, key) != 0)
+                same_target = FALSE;
+            if (dup->existing_game_id == NULL || dup->from_batch)
+                all_library = FALSE;
+        }
+        g_free(key);
+    }
+    g_free(first_key);
+
+    if (!same_target) {
+        out->kind = RH_DUP_SET_PARTIAL_MULTI_GAME;
+        g_clear_pointer(&out->game_id, g_free);
+        g_clear_pointer(&out->game_dir, g_free);
+        g_clear_pointer(&out->game_name, g_free);
+        out->has_library_target = FALSE;
+        return TRUE;
+    }
+
+    out->has_library_target = all_library;
+    out->kind = out->dup_count >= out->rom_total
+        ? RH_DUP_SET_ALL_SAME_GAME
+        : RH_DUP_SET_PARTIAL_SAME_GAME;
+    return TRUE;
 }
 
 /*
@@ -1468,6 +1558,235 @@ static gboolean attachment_is_duplicate(RhStore *store,
     return duplicate;
 }
 
+/* 本批次已处理的来源 ROM，用于发现批次内部重复。 */
+typedef struct {
+    gchar  *platform;
+    gchar  *whole_sha1;
+    gchar  *canon_sha1;
+    gchar  *entry_name;
+    gchar  *game_dir;
+    gchar  *filename;
+} BatchSeen;
+
+static void batch_seen_free(gpointer data)
+{
+    BatchSeen *seen = data;
+    if (seen == NULL)
+        return;
+    g_free(seen->platform);
+    g_free(seen->whole_sha1);
+    g_free(seen->canon_sha1);
+    g_free(seen->entry_name);
+    g_free(seen->game_dir);
+    g_free(seen->filename);
+    g_free(seen);
+}
+
+static RhImportDup *import_dup_from_match(const gchar *rel,
+                                          const RhDupMember *match)
+{
+    RhImportDup *dup = g_new0(RhImportDup, 1);
+    dup->sha1 = g_strdup(match->sha1);
+    dup->existing_game_id = g_strdup(match->game_id);
+    dup->existing_game_dir = g_strdup(match->dir_path);
+    dup->existing_rel_path = g_strdup_printf("%s/%s", match->dir_path,
+                                             match->filename);
+    dup->existing_filename = g_strdup(match->filename);
+    dup->existing_name = g_strdup(match->game_name);
+    dup->size = match->size;
+    dup->same_name = g_strcmp0(rh_str_basename(rel),
+                               rh_str_basename(match->filename)) == 0;
+    gchar *stem_a = rh_str_stem(rel);
+    gchar *stem_b = rh_str_stem(match->filename);
+    dup->similarity = stem_a != NULL && stem_b != NULL
+        ? rh_str_similarity(stem_a, stem_b) : 0;
+    g_free(stem_a);
+    g_free(stem_b);
+    dup->action = RH_DUP_IGNORE;
+    return dup;
+}
+
+static RhImportDup *import_dup_from_batch(const gchar *rel,
+                                          const BatchSeen *seen,
+                                          const gchar *sha1, gint64 size)
+{
+    RhImportDup *dup = g_new0(RhImportDup, 1);
+    const gchar *seen_base = rh_str_basename(seen->filename);
+    dup->sha1 = g_strdup(sha1);
+    dup->existing_game_dir = g_strdup(seen->game_dir);
+    dup->existing_rel_path = g_strdup_printf("%s/%s", seen->game_dir,
+                                             seen_base);
+    dup->existing_filename = g_strdup(seen_base);
+    dup->existing_name = g_strdup(seen->entry_name);
+    dup->from_batch = TRUE;
+    dup->size = size;
+    dup->same_name = g_strcmp0(rh_str_basename(rel), seen_base) == 0;
+    gchar *stem_a = rh_str_stem(rel);
+    gchar *stem_b = rh_str_stem(seen_base);
+    dup->similarity = stem_a != NULL && stem_b != NULL
+        ? rh_str_similarity(stem_a, stem_b) : 0;
+    g_free(stem_a);
+    g_free(stem_b);
+    dup->action = RH_DUP_IGNORE;
+    return dup;
+}
+
+static gboolean batch_seen_matches(const BatchSeen *seen, const gchar *platform,
+                                   const gchar *whole_sha1,
+                                   const gchar *canon_sha1)
+{
+    if (g_strcmp0(seen->platform, platform) != 0)
+        return FALSE;
+    if (canon_sha1 != NULL && seen->canon_sha1 != NULL &&
+        g_strcmp0(canon_sha1, seen->canon_sha1) == 0)
+        return TRUE;
+    return whole_sha1 != NULL && seen->whole_sha1 != NULL &&
+        g_strcmp0(whole_sha1, seen->whole_sha1) == 0;
+}
+
+static gboolean dup_entry_candidate(const RhImportPlanEntry *entry)
+{
+    return !entry->is_patch_bundle && entry->platform != NULL
+        && entry->game_dir != NULL && entry->roms != NULL
+        && entry->roms->len > 0;
+}
+
+RhErr rh_import_plans_detect_duplicates_full(GPtrArray *plans, RhStore *store,
+                                             const char *root,
+                                             const RhPlatformRules *rules,
+                                             RhImportDupProgressFn progress,
+                                             gpointer user_data,
+                                             RhErr *out_err)
+{
+    (void)rules;
+    if (out_err != NULL)
+        *out_err = RH_OK;
+    if (plans == NULL || store == NULL || root == NULL) {
+        if (out_err != NULL)
+            *out_err = RH_ERR_INVALID;
+        return RH_ERR_INVALID;
+    }
+
+    guint total = 0;
+    for (guint p = 0; p < plans->len; p++) {
+        RhImportPlan *plan = g_ptr_array_index(plans, p);
+        if (plan == NULL)
+            continue;
+        for (guint e = 0; e < plan->entries->len; e++) {
+            RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
+            if (dup_entry_candidate(entry) &&
+                entry->attach_kind == RH_ATTACH_NONE)
+                total += entry->roms->len;
+        }
+    }
+    guint done = 0;
+    GPtrArray *seen = g_ptr_array_new_with_free_func(batch_seen_free);
+
+    for (guint p = 0; p < plans->len; p++) {
+        RhImportPlan *plan = g_ptr_array_index(plans, p);
+        if (plan == NULL)
+            continue;
+        for (guint e = 0; e < plan->entries->len; e++) {
+            RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
+            if (entry->dups != NULL)
+                g_ptr_array_remove_range(entry->dups, 0, entry->dups->len);
+            entry->attach_duplicate = FALSE;
+            entry->dup_set_action = RH_DUP_IGNORE;
+            entry->dup_set_skip = FALSE;
+            entry->dup_set_fill = FALSE;
+            g_clear_pointer(&entry->dup_set_target_game_id, g_free);
+            g_clear_pointer(&entry->dup_set_target_game_dir, g_free);
+            g_clear_pointer(&entry->dup_set_target_game_name, g_free);
+            if (plan->source_dir == NULL || !dup_entry_candidate(entry))
+                continue;
+
+            /* 附件：单独做内容查重，不进入 ROM 查重流程。 */
+            if (entry->attach_kind != RH_ATTACH_NONE) {
+                entry->attach_duplicate = attachment_is_duplicate(
+                    store, entry, plan->source_dir, root);
+                continue;
+            }
+
+            for (guint i = 0; i < entry->roms->len; i++) {
+                const gchar *rel = g_ptr_array_index(entry->roms, i);
+                if (progress != NULL
+                    && !progress(done, total, rh_str_basename(rel),
+                                 user_data)) {
+                    g_ptr_array_unref(seen);
+                    if (out_err != NULL)
+                        *out_err = RH_ERR_CANCELLED;
+                    return RH_ERR_CANCELLED;
+                }
+                done++;
+
+                GBytes *raw = i < entry->roms_raw->len
+                    ? g_ptr_array_index(entry->roms_raw, i) : NULL;
+                gchar *src = source_path(plan->source_dir, entry, raw);
+                if (src == NULL)
+                    continue;
+
+                RhDupMember *match = NULL;
+                gchar *whole_sha1 = NULL;
+                gchar *canon_sha1 = NULL;
+                gint64 size = 0;
+                RhErr err = rh_dedup_check_file_ex(
+                    store, root, src, entry->platform, rel, &match,
+                    &whole_sha1, &canon_sha1, &size);
+                g_free(src);
+                if (err != RH_OK) {
+                    rh_dup_member_free(match);
+                    g_free(whole_sha1);
+                    g_free(canon_sha1);
+                    if (err == RH_ERR_DB || err == RH_ERR_INVALID) {
+                        g_ptr_array_unref(seen);
+                        if (out_err != NULL)
+                            *out_err = err;
+                        return err;
+                    }
+                    continue;
+                }
+
+                RhImportDup *dup = NULL;
+                if (match != NULL) {
+                    /* 库内已有同内容文件优先于本批次重复。 */
+                    dup = import_dup_from_match(rel, match);
+                    dup->rom_index = i;
+                } else {
+                    for (guint s = 0; s < seen->len; s++) {
+                        BatchSeen *item = g_ptr_array_index(seen, s);
+                        if (batch_seen_matches(item, entry->platform,
+                                               whole_sha1, canon_sha1)) {
+                            dup = import_dup_from_batch(
+                                rel, item,
+                                canon_sha1 != NULL ? canon_sha1 : whole_sha1,
+                                size);
+                            dup->rom_index = i;
+                            break;
+                        }
+                    }
+                }
+                if (dup != NULL)
+                    g_ptr_array_add(entry->dups, dup);
+
+                BatchSeen *record = g_new0(BatchSeen, 1);
+                record->platform = g_strdup(entry->platform);
+                record->whole_sha1 = g_strdup(whole_sha1);
+                record->canon_sha1 = g_strdup(canon_sha1);
+                record->entry_name = g_strdup(entry->name);
+                record->game_dir = g_strdup(entry->game_dir);
+                record->filename = g_strdup(rel);
+                g_ptr_array_add(seen, record);
+
+                rh_dup_member_free(match);
+                g_free(whole_sha1);
+                g_free(canon_sha1);
+            }
+        }
+    }
+    g_ptr_array_unref(seen);
+    return RH_OK;
+}
+
 RhErr rh_import_plan_detect_duplicates(RhImportPlan *plan, RhStore *store,
                                        const char *root,
                                        const RhPlatformRules *rules,
@@ -1484,100 +1803,19 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
                                             gpointer user_data,
                                             RhErr *out_err)
 {
-    (void)rules;
     if (out_err != NULL)
         *out_err = RH_OK;
-    if (plan == NULL || store == NULL || root == NULL) {
+    if (plan == NULL) {
         if (out_err != NULL)
             *out_err = RH_ERR_INVALID;
         return RH_ERR_INVALID;
     }
-
-    /* 先数出要检查的文件总数，进度条才有确定范围 */
-    guint total = 0;
-    for (guint e = 0; e < plan->entries->len; e++) {
-        RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
-        if (entry->is_patch_bundle || entry->attach_kind != RH_ATTACH_NONE
-            || entry->platform == NULL || entry->game_dir == NULL
-            || entry->roms == NULL)
-            continue;
-        total += entry->roms->len;
-    }
-    guint done = 0;
-
-    for (guint e = 0; e < plan->entries->len; e++) {
-        RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, e);
-        if (entry->dups != NULL)
-            g_ptr_array_remove_range(entry->dups, 0, entry->dups->len);
-        entry->attach_duplicate = FALSE;
-        if (entry->is_patch_bundle || entry->platform == NULL
-            || entry->game_dir == NULL || entry->roms == NULL
-            || entry->roms->len == 0 || plan->source_dir == NULL)
-            continue;
-
-        /* 附件：单独做内容查重，不进入 ROM 查重流程。 */
-        if (entry->attach_kind != RH_ATTACH_NONE) {
-            entry->attach_duplicate = attachment_is_duplicate(
-                store, entry, plan->source_dir, root);
-            continue;
-        }
-
-        for (guint i = 0; i < entry->roms->len; i++) {
-            const gchar *rel = g_ptr_array_index(entry->roms, i);
-            if (progress != NULL
-                && !progress(done, total, rh_str_basename(rel), user_data)) {
-                if (out_err != NULL)
-                    *out_err = RH_ERR_CANCELLED;
-                return RH_ERR_CANCELLED;
-            }
-            done++;
-
-            GBytes *raw = i < entry->roms_raw->len
-                ? g_ptr_array_index(entry->roms_raw, i) : NULL;
-            gchar *src = source_path(plan->source_dir, entry, raw);
-            if (src == NULL)
-                continue;
-
-            RhDupMember *match = NULL;
-            RhErr err = rh_dedup_check_file(store, root, src, entry->platform,
-                                            rel, &match);
-            g_free(src);
-            if (err != RH_OK) {
-                rh_dup_member_free(match);
-                if (err == RH_ERR_DB || err == RH_ERR_INVALID) {
-                    if (out_err != NULL)
-                        *out_err = err;
-                    return err;
-                }
-                continue;
-            }
-            if (match == NULL)
-                continue;
-
-            RhImportDup *dup = g_new0(RhImportDup, 1);
-            dup->rom_index = i;
-            dup->sha1 = g_strdup(match->sha1);
-            dup->existing_game_id = g_strdup(match->game_id);
-            dup->existing_rel_path = g_strdup_printf("%s/%s",
-                                                     match->dir_path,
-                                                     match->filename);
-            dup->existing_filename = g_strdup(match->filename);
-            dup->existing_name = g_strdup(match->game_name);
-            dup->size = match->size;
-            dup->same_name = g_strcmp0(rh_str_basename(rel),
-                                       rh_str_basename(match->filename)) == 0;
-            gchar *stem_a = rh_str_stem(rel);
-            gchar *stem_b = rh_str_stem(match->filename);
-            dup->similarity = stem_a != NULL && stem_b != NULL
-                ? rh_str_similarity(stem_a, stem_b) : 0;
-            g_free(stem_a);
-            g_free(stem_b);
-            dup->action = RH_DUP_IGNORE;
-            g_ptr_array_add(entry->dups, dup);
-            rh_dup_member_free(match);
-        }
-    }
-    return RH_OK;
+    GPtrArray *plans = g_ptr_array_new();
+    g_ptr_array_add(plans, plan);
+    RhErr err = rh_import_plans_detect_duplicates_full(
+        plans, store, root, rules, progress, user_data, out_err);
+    g_ptr_array_unref(plans);
+    return err;
 }
 
 gboolean rh_import_dup_set_action(RhImportPlanEntry *entry, guint rom_index,
@@ -1585,18 +1823,79 @@ gboolean rh_import_dup_set_action(RhImportPlanEntry *entry, guint rom_index,
 {
     if (entry == NULL || entry->dups == NULL)
         return FALSE;
-    if (action != RH_DUP_IGNORE && action != RH_DUP_COEXIST &&
-        action != RH_DUP_OVERWRITE)
+    if (action != RH_DUP_IGNORE && action != RH_DUP_SEPARATE &&
+        action != RH_DUP_MERGE && action != RH_DUP_OVERWRITE)
         return FALSE;
 
     for (guint i = 0; i < entry->dups->len; i++) {
         RhImportDup *dup = g_ptr_array_index(entry->dups, i);
         if (dup->rom_index == rom_index) {
+            /* 本批次内部重复没有库内旧文件可覆盖。 */
+            if (dup->from_batch && action == RH_DUP_OVERWRITE)
+                return FALSE;
             dup->action = action;
             return TRUE;
         }
     }
     return FALSE;
+}
+
+gboolean rh_import_entry_set_dup_action(RhImportPlanEntry *entry,
+                                        RhDupAction action)
+{
+    RhImportDupSet set;
+    if (!rh_import_entry_dup_set(entry, &set))
+        return FALSE;
+
+    gboolean allowed = FALSE;
+    switch (set.kind) {
+    case RH_DUP_SET_ALL_SAME_GAME:
+        if (action == RH_DUP_IGNORE || action == RH_DUP_SEPARATE ||
+            action == RH_DUP_MERGE)
+            allowed = TRUE;
+        else if (action == RH_DUP_OVERWRITE && set.has_library_target)
+            allowed = TRUE;
+        break;
+    case RH_DUP_SET_PARTIAL_SAME_GAME:
+        if (action == RH_DUP_IGNORE || action == RH_DUP_SEPARATE ||
+            action == RH_DUP_FILL)
+            allowed = TRUE;
+        break;
+    case RH_DUP_SET_PARTIAL_MULTI_GAME:
+        if (action == RH_DUP_IGNORE || action == RH_DUP_SEPARATE)
+            allowed = TRUE;
+        break;
+    default:
+        break;
+    }
+    if (!allowed) {
+        rh_import_dup_set_clear(&set);
+        return FALSE;
+    }
+
+    entry->dup_set_action = action;
+    entry->dup_set_skip = FALSE;
+    entry->dup_set_fill = FALSE;
+    g_clear_pointer(&entry->dup_set_target_game_id, g_free);
+    g_clear_pointer(&entry->dup_set_target_game_dir, g_free);
+    g_clear_pointer(&entry->dup_set_target_game_name, g_free);
+
+    for (guint i = 0; i < entry->dups->len; i++) {
+        RhImportDup *dup = g_ptr_array_index(entry->dups, i);
+        dup->action = (action == RH_DUP_IGNORE || action == RH_DUP_FILL)
+            ? RH_DUP_IGNORE
+            : action;
+    }
+    if (action == RH_DUP_IGNORE) {
+        entry->dup_set_skip = TRUE;
+    } else if (action == RH_DUP_FILL) {
+        entry->dup_set_fill = TRUE;
+        entry->dup_set_target_game_id = g_strdup(set.game_id);
+        entry->dup_set_target_game_dir = g_strdup(set.game_dir);
+        entry->dup_set_target_game_name = g_strdup(set.game_name);
+    }
+    rh_import_dup_set_clear(&set);
+    return TRUE;
 }
 
 /* ===========================================================================
@@ -1679,9 +1978,9 @@ static gchar *source_path(const gchar *source_dir,
 }
 
 static gchar *target_path(const RhImportExecOptions *options,
-                          const RhImportPlanEntry *entry, const gchar *filename)
+                          const gchar *game_dir, const gchar *filename)
 {
-    return g_build_filename(options->root, entry->game_dir, filename, NULL);
+    return g_build_filename(options->root, game_dir, filename, NULL);
 }
 
 static gchar *patch_relative_path(const gchar *filename)
@@ -2572,6 +2871,135 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root)
     }
 }
 
+/* 条目执行时的目标游戏分组：内容重复的 ROM 可能被归入已有游戏，而其余
+ * ROM 仍进入条目自己的游戏目录，因此一个条目可能写入多个游戏。 */
+typedef struct {
+    gchar     *game_dir;   /* 相对库根 */
+    RhGame    *game;       /* 已有或新建，由本结构持有 */
+    gboolean   existing;   /* 写入前库里是否已有该游戏 */
+    gboolean   is_own;     /* 是否条目自己的游戏目录 */
+    GPtrArray *roms;       /* RhRomFile* */
+    GPtrArray *media;      /* RhMediaFile* */
+} DestGroup;
+
+static void dest_group_free(gpointer data)
+{
+    DestGroup *group = data;
+    if (group == NULL)
+        return;
+    g_free(group->game_dir);
+    rh_game_free(group->game);
+    if (group->roms != NULL)
+        g_ptr_array_free(group->roms, TRUE);
+    if (group->media != NULL)
+        g_ptr_array_free(group->media, TRUE);
+    g_free(group);
+}
+
+static DestGroup *dest_group_find(GPtrArray *groups, const gchar *game_dir)
+{
+    for (guint i = 0; i < groups->len; i++) {
+        DestGroup *group = g_ptr_array_index(groups, i);
+        if (g_strcmp0(group->game_dir, game_dir) == 0)
+            return group;
+    }
+    return NULL;
+}
+
+/* 「作为独立游戏」时，条目原目录已被占用就分配 "<name> (2)" 之类的新目录，
+ * 保证不会因目录相同而被当成已有游戏合并。 */
+static gchar *unique_independent_dir(RhStore *store, const char *root,
+                                     const RhImportPlanEntry *entry)
+{
+    gchar *safe = rh_str_sanitize_component(entry->name != NULL ? entry->name
+                                                                 : "");
+    for (guint n = 1; n < 1000; n++) {
+        gchar *candidate = n == 1
+            ? g_strconcat(entry->platform, "/", safe, NULL)
+            : g_strdup_printf("%s/%s (%u)", entry->platform, safe, n);
+        RhErr err = RH_OK;
+        RhGame *existing = store_game_get_by_dir(store, candidate, &err);
+        if (existing != NULL)
+            rh_game_free(existing);
+        if (err != RH_OK) {
+            g_free(candidate);
+            break;
+        }
+        gchar *abs = g_build_filename(root, candidate, NULL);
+        gboolean occupied = g_file_test(abs, G_FILE_TEST_EXISTS);
+        g_free(abs);
+        if (!occupied) {
+            g_free(safe);
+            return candidate;
+        }
+        g_free(candidate);
+    }
+    g_free(safe);
+    return g_strdup(entry->game_dir);
+}
+
+static DestGroup *dest_group_get(GPtrArray *groups, RhStore *store,
+                                 const RhImportPlanEntry *entry,
+                                 const gchar *game_dir, gboolean is_own,
+                                 gboolean multi_disc, const gchar *fallback_name,
+                                 RhErr *out_err, gchar **out_error)
+{
+    if (out_err != NULL)
+        *out_err = RH_OK;
+    DestGroup *found = dest_group_find(groups, game_dir);
+    if (found != NULL)
+        return found;
+
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get_by_dir(store, game_dir, &err);
+    if (err != RH_OK) {
+        if (out_err != NULL)
+            *out_err = err;
+        if (out_error != NULL && *out_error == NULL)
+            *out_error = g_strdup(rh_err_str(err));
+        return NULL;
+    }
+    gboolean existing = game != NULL;
+    if (game == NULL) {
+        game = rh_game_new();
+        game->id = new_game_id(store);
+        if (game->id == NULL) {
+            rh_game_free(game);
+            if (out_err != NULL)
+                *out_err = RH_ERR_DB;
+            if (out_error != NULL && *out_error == NULL)
+                *out_error = g_strdup("无法生成游戏 ID");
+            return NULL;
+        }
+        const gchar *display_name = entry->name != NULL ? entry->name : "";
+        if (!is_own && fallback_name != NULL && fallback_name[0] != '\0')
+            display_name = fallback_name;
+        game->platform = g_strdup(entry->platform);
+        game->name = g_strdup(display_name);
+        game->game_main_name = g_strdup(display_name);
+        game->dir_path = g_strdup(game_dir);
+        game->is_multi_disc = is_own ? multi_disc : FALSE;
+        game->is_arcade = is_own ? entry->is_arcade : FALSE;
+        if (entry->rom_format != NULL) {
+            g_free(game->rom_format);
+            game->rom_format = g_strdup(entry->rom_format);
+        }
+        g_free(game->patch_type);
+        game->patch_type = is_own ? patch_type_for(entry->patches)
+                                  : g_strdup("");
+    }
+
+    DestGroup *group = g_new0(DestGroup, 1);
+    group->game_dir = g_strdup(game_dir);
+    group->game = game;
+    group->existing = existing;
+    group->is_own = is_own;
+    group->roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
+    group->media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+    g_ptr_array_add(groups, group);
+    return group;
+}
+
 static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                                   const RhImportPlanEntry *entry,
                                   const RhImportExecOptions *options,
@@ -2602,6 +3030,17 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         *out_message = g_strdup("没有可导入的 ROM");
         return ENTRY_SKIPPED;
     }
+
+    /* 多碟整套选择「跳过」：已命中的和未命中的碟都不导入。 */
+    if (entry->dup_set_skip) {
+        if (stats != NULL)
+            stats->dup_ignored += entry->dups != NULL ? entry->dups->len : 0;
+        *out_message = g_strdup("多碟游戏重复，已跳过");
+        return ENTRY_SKIPPED;
+    }
+
+    const gboolean fill_mode = entry->dup_set_fill;
+    const gchar *fill_dir = entry->dup_set_target_game_dir;
 
     guint ignored_count = 0;
     for (guint i = 0; i < entry->roms->len; i++) {
@@ -2635,25 +3074,39 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
     }
     gboolean multi_disc = disc_count >= 2;
     gchar *m3u_name = NULL;
-
     if (multi_disc && options->generate_m3u)
         m3u_name = m3u_name_for(entry);
+
+    /* 有「作为独立游戏」的处置时，确保条目使用未被占用的游戏目录；
+     * 否则重导同目录会因 dir_path 相同而被并入已有游戏。 */
+    gboolean has_separate = FALSE;
+    if (entry->dups != NULL) {
+        for (guint i = 0; i < entry->dups->len; i++) {
+            const RhImportDup *dup = g_ptr_array_index(entry->dups, i);
+            if (dup->action == RH_DUP_SEPARATE) {
+                has_separate = TRUE;
+                break;
+            }
+        }
+    }
+    gchar *own_dir = has_separate
+        ? unique_independent_dir(store, options->root, entry)
+        : g_strdup(entry->game_dir);
 
     /* 冲突处理：用户选择“跳过”时，只要目标存在就整条跳过；选择“覆盖/共存”
      * 时在下面写入循环里逐文件处理（覆盖的旧文件进库内回收库）。 */
     if (entry->collision_action == RH_COLLISION_SKIP) {
         for (guint i = 0; i < entry->roms->len; i++) {
-            const RhImportDup *dup = find_dup(entry, i);
-            if (dup != NULL && dup->action != RH_DUP_COEXIST)
+            if (find_dup(entry, i) != NULL)
                 continue;
-            gchar *dst =
-                target_path(options, entry, g_ptr_array_index(entry->roms, i));
+            gchar *dst = target_path(options, own_dir,
+                                     rh_str_basename(g_ptr_array_index(
+                                         entry->roms, i)));
             gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
             g_free(dst);
             if (exists) {
-                if (dup != NULL)
-                    continue;
                 g_free(m3u_name);
+                g_free(own_dir);
                 *out_message = g_strdup("目标文件已存在");
                 return ENTRY_SKIPPED;
             }
@@ -2662,12 +3115,13 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         for (guint i = 0; i < entry->patches->len; i++) {
             gchar *relative =
                 patch_relative_path(g_ptr_array_index(entry->patches, i));
-            gchar *dst = target_path(options, entry, relative);
+            gchar *dst = target_path(options, own_dir, relative);
             g_free(relative);
             gboolean exists = g_file_test(dst, G_FILE_TEST_EXISTS);
             g_free(dst);
             if (exists) {
                 g_free(m3u_name);
+                g_free(own_dir);
                 *out_message = g_strdup("目标补丁文件已存在");
                 return ENTRY_SKIPPED;
             }
@@ -2675,59 +3129,20 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         /* m3u 是生成物：目标已存在时直接重写，不算冲突，更不能因此整条跳过。 */
     }
 
-    /* 同目录再次导入：合并到已有游戏，而不是插入同 dir_path 的新行
-     * （games.dir_path 有 UNIQUE 约束，否则整条导入会失败）。 */
-    RhErr lookup_err = RH_OK;
-    RhGame *existing = store_game_get_by_dir(store, entry->game_dir,
-                                             &lookup_err);
-    if (lookup_err != RH_OK) {
-        g_free(m3u_name);
-        *out_message = g_strdup(rh_err_str(lookup_err));
-        return ENTRY_FAILED;
-    }
-
-    RhGame *game = existing;
-    if (game == NULL) {
-        game = rh_game_new();
-        game->id = new_game_id(store);
-        if (game->id == NULL) {
-            g_free(m3u_name);
-            rh_game_free(game);
-            *out_message = g_strdup("无法生成游戏 ID");
-            return ENTRY_FAILED;
-        }
-        game->platform = g_strdup(entry->platform);
-        game->name = g_strdup(entry->name);
-        game->game_main_name = g_strdup(entry->name);
-        game->dir_path = g_strdup(entry->game_dir);
-        game->is_multi_disc = multi_disc;
-        game->is_arcade = entry->is_arcade;
-        if (entry->rom_format != NULL) {
-            g_free(game->rom_format);
-            game->rom_format = g_strdup(entry->rom_format);
-        }
-        g_free(game->patch_type);
-        game->patch_type = patch_type_for(entry->patches);
-    }
-
-    GPtrArray *roms = g_ptr_array_new_with_free_func(
-        (GDestroyNotify)rh_rom_file_free);
-    GPtrArray *media = g_ptr_array_new_with_free_func(
-        (GDestroyNotify)rh_media_file_free);
+    GPtrArray *groups = g_ptr_array_new_with_free_func(dest_group_free);
     GPtrArray *overwrites = g_ptr_array_new_with_free_func(
         (GDestroyNotify)overwrite_item_free);
     EntryWrites writes;
     entry_writes_init(&writes);
-
     gboolean coexisted_any = FALSE;
     RhErr err = RH_OK;
     gchar *error = NULL;
 
     for (guint i = 0; i < entry->roms->len && err == RH_OK; i++) {
-        /* ROM 相对路径可能带来源目录前缀，落盘只用文件名 */
         const gchar *display = rh_str_basename(
             g_ptr_array_index(entry->roms, i));
-        GBytes *raw = g_ptr_array_index(entry->roms_raw, i);
+        GBytes *raw = i < entry->roms_raw->len
+            ? g_ptr_array_index(entry->roms_raw, i) : NULL;
         const RhImportDup *dup = find_dup(entry, i);
         if (dup != NULL && dup->action == RH_DUP_IGNORE) {
             if (stats != NULL)
@@ -2735,12 +3150,53 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             continue;
         }
         gboolean overwrite = dup != NULL && dup->action == RH_DUP_OVERWRITE;
-        gboolean coexist = dup != NULL && dup->action == RH_DUP_COEXIST;
+        /* 多碟部分重复「补全」：未命中的碟按归入已有游戏处理，
+         * 已命中的碟上面已按 IGNORE 跳过，不重复添加。 */
+        gboolean fill_merge = fill_mode && dup == NULL &&
+            fill_dir != NULL && fill_dir[0] != '\0';
+        gboolean merge = (dup != NULL && dup->action == RH_DUP_MERGE) ||
+                         fill_merge;
 
-        /* 目录里已有同名文件：按用户选择的冲突策略处理。 */
+        gchar *derived_dir = NULL;
+        const gchar *dest_dir = own_dir;
+        if (merge || overwrite) {
+            if (fill_merge) {
+                dest_dir = fill_dir;
+            } else {
+                dest_dir = dup->existing_game_dir;
+                if ((dest_dir == NULL || dest_dir[0] == '\0') &&
+                    dup->existing_rel_path != NULL) {
+                    derived_dir = g_path_get_dirname(dup->existing_rel_path);
+                    dest_dir = derived_dir;
+                }
+            }
+            if (dest_dir == NULL || dest_dir[0] == '\0') {
+                err = RH_ERR_INVALID;
+                error = g_strdup("覆盖或归入目标路径无效");
+                g_free(derived_dir);
+                break;
+            }
+        }
+        const gchar *fallback_name = fill_merge
+            ? entry->dup_set_target_game_name
+            : (dup != NULL ? dup->existing_name : NULL);
+        gboolean dest_is_own = g_strcmp0(dest_dir, own_dir) == 0;
+        DestGroup *group = dest_group_get(
+            groups, store, entry, dest_dir, dest_is_own, multi_disc,
+            (merge || overwrite) ? fallback_name : NULL,
+            &err, &error);
+        g_free(derived_dir);
+        if (group == NULL) {
+            if (err == RH_OK)
+                err = RH_ERR_DB;
+            break;
+        }
+
         gboolean plain_overwrite = FALSE;
-        if (dup == NULL && entry->collision_action != RH_COLLISION_SKIP) {
-            gchar *probe = target_path(options, entry, display);
+        gboolean coexist = FALSE;
+        if (dup == NULL && !fill_merge &&
+            entry->collision_action != RH_COLLISION_SKIP) {
+            gchar *probe = target_path(options, own_dir, display);
             if (g_file_test(probe, G_FILE_TEST_EXISTS)) {
                 if (entry->collision_action == RH_COLLISION_COEXIST)
                     coexist = TRUE;
@@ -2759,8 +3215,6 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
 
         gchar *dst = NULL;
         gchar *stored_name = NULL;
-        gchar *backup = NULL;
-
         if (overwrite) {
             dst = g_build_filename(options->root, dup->existing_rel_path, NULL);
             stored_name = g_strdup(dup->existing_filename);
@@ -2779,23 +3233,35 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                                   dup->existing_filename, NULL);
             g_free(dup_dir);
         } else {
-            if (coexist) {
-                gchar *dir = g_build_filename(options->root, entry->game_dir,
-                                              NULL);
-                stored_name = coexist_name(dir, display);
-                g_free(dir);
+            if (merge) {
+                /* 归入已有游戏：目录里没有同名就保持源文件名；确有同名才
+                 * 用 " (2)" 后缀共存，不因不同目录/不同文件名自动改名。 */
+                gchar *dir_abs = g_build_filename(options->root, dest_dir, NULL);
+                gchar *probe = g_build_filename(dir_abs, display, NULL);
+                if (g_file_test(probe, G_FILE_TEST_EXISTS)) {
+                    coexist = TRUE;
+                    stored_name = coexist_name(dir_abs, display);
+                } else {
+                    stored_name = g_strdup(display);
+                }
+                g_free(probe);
+                g_free(dir_abs);
+            } else if (coexist) {
+                gchar *dir_abs = g_build_filename(options->root, dest_dir, NULL);
+                stored_name = coexist_name(dir_abs, display);
+                g_free(dir_abs);
             } else {
                 stored_name = g_strdup(display);
             }
-            dst = target_path(options, entry, stored_name);
+            dst = target_path(options, dest_dir, stored_name);
         }
 
         if (plain_overwrite) {
             /* 旧文件进库内回收库，旧记录行先删掉（不清理空游戏）。 */
-            rh_trash_discard_file(store, options->root, entry->game_dir,
-                                  display, NULL);
-            if (existing != NULL)
-                store_delete_file_row_keep_game(store, existing->id, display,
+            rh_trash_discard_file(store, options->root, dest_dir, display,
+                                  NULL);
+            if (group->existing)
+                store_delete_file_row_keep_game(store, group->game->id, display,
                                                 NULL);
         }
 
@@ -2810,12 +3276,6 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         err = copy_one(src, dst, &crc, &size, &sha1, &canon, &error);
         g_free(src);
         if (err != RH_OK) {
-            if (overwrite) {
-                g_remove(dst);
-                if (backup != NULL)
-                    g_rename(backup, dst);
-            }
-            g_free(backup);
             g_free(stored_name);
             g_free(dst);
             g_free(sha1);
@@ -2825,18 +3285,19 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
 
         if (overwrite) {
             OverwriteItem *item = g_new0(OverwriteItem, 1);
-            item->game_id = g_strdup(dup->existing_game_id);
+            item->game_id = g_strdup(dup->existing_game_id != NULL
+                                         ? dup->existing_game_id
+                                         : group->game->id);
             item->filename = g_strdup(dup->existing_filename);
             item->size = size;
             item->crc32 = g_strdup_printf("%08x", crc);
             item->sha1 = g_strdup(sha1);
             item->canon_sha1 = g_strdup(canon);
             item->new_path = g_strdup(dst);
-            item->backup_path = g_strdup(backup);
+            item->backup_path = NULL;
             g_ptr_array_add(overwrites, item);
             if (stats != NULL)
                 stats->dup_overwritten++;
-            g_free(backup);
             g_free(stored_name);
             g_free(dst);
             g_free(sha1);
@@ -2848,6 +3309,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             coexisted_any = TRUE;
             if (stats != NULL)
                 stats->dup_coexisted++;
+        } else if (merge) {
+            if (stats != NULL)
+                stats->dup_merged++;
         }
         remember_file(&writes, dst);
 
@@ -2865,7 +3329,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         if (rh_str_parse_disc(stored_name, &disc) && disc > 0 && disc < 100)
             rom->disc_no = disc;
         if (options->match_dat && !name_is_archive(rules, stored_name))
-            match_rom(store, entry, rom, game, crc, size);
+            match_rom(store, entry, rom, group->game, crc, size);
 
         /* 命名策略：命中 DAT 且要求标准名时，在同一游戏目录内改名。
          * 目标已存在或改名失败就保留来源名，绝不覆盖其他文件。
@@ -2876,7 +3340,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             gchar *safe = rh_str_sanitize_component(rom->dat_name);
             if (safe != NULL && safe[0] != '\0' &&
                 strchr(safe, '/') == NULL && strchr(safe, '\\') == NULL) {
-                gchar *renamed_dst = target_path(options, entry, safe);
+                gchar *renamed_dst = target_path(options, dest_dir, safe);
                 if (g_strcmp0(renamed_dst, dst) != 0 &&
                     !g_file_test(renamed_dst, G_FILE_TEST_EXISTS) &&
                     g_rename(dst, renamed_dst) == 0) {
@@ -2896,13 +3360,31 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_free(safe);
         }
 
-        g_ptr_array_add(roms, rom);
+        g_ptr_array_add(group->roms, rom);
         g_free(stored_name);
         g_free(dst);
         g_free(sha1);
         g_free(canon);
-        g_free(backup);
     }
+
+    DestGroup *own_group = NULL;
+    for (guint gi = 0; gi < groups->len; gi++) {
+        DestGroup *group = g_ptr_array_index(groups, gi);
+        if (group->is_own) {
+            own_group = group;
+            break;
+        }
+    }
+    DestGroup *attach_group = own_group;
+    if (attach_group == NULL && groups->len > 0)
+        attach_group = g_ptr_array_index(groups, 0);
+    if (err == RH_OK && attach_group == NULL &&
+        (entry->media->len > 0 || entry->patches->len > 0)) {
+        attach_group = dest_group_get(groups, store, entry, own_dir, TRUE,
+                                      multi_disc, NULL, &err, &error);
+    }
+    const gchar *attach_dir = attach_group != NULL ? attach_group->game_dir
+                                                   : own_dir;
 
     for (guint i = 0; i < entry->media->len && err == RH_OK; i++) {
         RhImportMediaFile *m = g_ptr_array_index(entry->media, i);
@@ -2914,9 +3396,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         }
 
         gchar *game_dir_abs =
-            g_build_filename(options->root, entry->game_dir, NULL);
+            g_build_filename(options->root, attach_dir, NULL);
         gchar *stored = g_strdup(m->filename);
-        gchar *probe = target_path(options, entry, m->filename);
+        gchar *probe = target_path(options, attach_dir, m->filename);
         gboolean exists = g_file_test(probe, G_FILE_TEST_EXISTS);
         if (exists) {
             /* 媒体同名时自动改名共存（stem-1.ext），不覆盖、不跳过。 */
@@ -2926,7 +3408,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         g_free(probe);
         g_free(game_dir_abs);
 
-        gchar *dst = target_path(options, entry, stored);
+        gchar *dst = target_path(options, attach_dir, stored);
         gchar *parent = g_path_get_dirname(dst);
         ensure_dir(parent, &writes);
         g_free(parent);
@@ -2949,7 +3431,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             media_file->crc32 = g_strdup_printf("%08x", crc);
             media_file->sha1 = g_strdup(sha1);
             media_file->sort = (gint)i;
-            g_ptr_array_add(media, media_file);
+            g_ptr_array_add(attach_group->media, media_file);
         }
         g_free(sha1);
         g_free(dst);
@@ -2967,24 +3449,25 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         }
         gchar *relative = patch_relative_path(display);
         gchar *stored = g_strdup(relative);
-        gchar *probe = target_path(options, entry, relative);
+        gchar *probe = target_path(options, attach_dir, relative);
         gboolean exists = g_file_test(probe, G_FILE_TEST_EXISTS);
         if (exists && entry->collision_action == RH_COLLISION_COEXIST) {
             gchar *game_dir_abs =
-                g_build_filename(options->root, entry->game_dir, NULL);
+                g_build_filename(options->root, attach_dir, NULL);
             g_free(stored);
             stored = coexist_relative(game_dir_abs, relative);
             g_free(game_dir_abs);
-        } else if (exists && entry->collision_action == RH_COLLISION_OVERWRITE) {
-            rh_trash_discard_file(store, options->root, entry->game_dir,
-                                  relative, "patcher");
-            if (existing != NULL)
-                store_delete_file_row_keep_game(store, existing->id,
+        } else if (exists &&
+                   entry->collision_action == RH_COLLISION_OVERWRITE) {
+            rh_trash_discard_file(store, options->root, attach_dir, relative,
+                                  "patcher");
+            if (attach_group->existing)
+                store_delete_file_row_keep_game(store, attach_group->game->id,
                                                 relative, "patcher");
         }
         g_free(probe);
 
-        gchar *dst = target_path(options, entry, stored);
+        gchar *dst = target_path(options, attach_dir, stored);
         gchar *parent = g_path_get_dirname(dst);
         ensure_dir(parent, &writes);
         g_free(parent);
@@ -3006,7 +3489,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             patch->crc32 = g_strdup_printf("%08x", crc);
             patch->sha1 = g_strdup(sha1);
             patch->sort = (gint)i;
-            g_ptr_array_add(media, patch);
+            g_ptr_array_add(attach_group->media, patch);
         }
         g_free(sha1);
         g_free(stored);
@@ -3014,40 +3497,99 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         g_free(dst);
     }
 
-    /* 多碟：按碟号顺序生成 m3u，内容只列带碟号的 ROM。 */
-    if (err == RH_OK && m3u_name != NULL) {
-        GString *playlist = g_string_new(NULL);
-        for (gint disc = 1; disc <= max_disc; disc++) {
-            for (guint i = 0; i < roms->len; i++) {
-                RhRomFile *rom = g_ptr_array_index(roms, i);
-                if (rom->disc_no == disc)
-                    g_string_append_printf(playlist, "%s\n", rom->filename);
+    /* 多碟：按碟号顺序生成 m3u。
+     * 归入/补全已有游戏时，把已有游戏的 ROM 与新加入的 ROM 合并重写
+     * 该游戏原有的 m3u（保留文件名、不另生成 "(2).m3u"），使播放列表
+     * 始终包含该游戏的全部碟；独立新游戏则生成自己的 m3u。 */
+    if (err == RH_OK && m3u_name != NULL && attach_group != NULL) {
+        GPtrArray *db_roms = NULL;
+        if (attach_group->existing && attach_group->game != NULL &&
+            attach_group->game->id != NULL) {
+            RhErr rom_err = RH_OK;
+            db_roms = store_roms_for_game(store, attach_group->game->id,
+                                          &rom_err);
+            if (rom_err != RH_OK) {
+                err = rom_err;
+                error = g_strdup(rh_err_str(rom_err));
+                if (db_roms != NULL)
+                    g_ptr_array_unref(db_roms);
+                db_roms = NULL;
             }
         }
-        gchar *playlist_name = g_strdup(m3u_name);
-        gchar *m3u_probe = target_path(options, entry, m3u_name);
-        if (g_file_test(m3u_probe, G_FILE_TEST_EXISTS)) {
-            /* 共存导入会保留原有 m3u，新一套碟用 "(2).m3u"，避免互相覆盖 */
-            if (coexisted_any || entry->collision_action == RH_COLLISION_COEXIST) {
-                gchar *game_dir_abs =
-                    g_build_filename(options->root, entry->game_dir, NULL);
-                g_free(playlist_name);
-                playlist_name = coexist_relative(game_dir_abs, m3u_name);
-                g_free(game_dir_abs);
-            } else if (entry->collision_action == RH_COLLISION_OVERWRITE) {
-                rh_trash_discard_file(store, options->root, entry->game_dir,
-                                      m3u_name, NULL);
+        if (err == RH_OK) {
+            gint max_out_disc = max_disc;
+            if (db_roms != NULL) {
+                for (guint i = 0; i < db_roms->len; i++) {
+                    RhRomFile *rom = g_ptr_array_index(db_roms, i);
+                    if (rom->disc_no > max_out_disc)
+                        max_out_disc = rom->disc_no;
+                }
             }
-        }
-        g_free(m3u_probe);
+            for (guint i = 0; i < attach_group->roms->len; i++) {
+                RhRomFile *rom = g_ptr_array_index(attach_group->roms, i);
+                if (rom->disc_no > max_out_disc)
+                    max_out_disc = rom->disc_no;
+            }
 
-        gchar *dst = target_path(options, entry, playlist_name);
-        err = write_text_atomic(dst, playlist->str, &error);
-        if (err == RH_OK)
-            remember_file(&writes, dst);
-        g_free(dst);
-        g_free(playlist_name);
-        g_string_free(playlist, TRUE);
+            GString *playlist = g_string_new(NULL);
+            for (gint disc = 1; disc <= max_out_disc; disc++) {
+                if (db_roms != NULL) {
+                    for (guint i = 0; i < db_roms->len; i++) {
+                        RhRomFile *rom = g_ptr_array_index(db_roms, i);
+                        if (rom->disc_no == disc)
+                            g_string_append_printf(playlist, "%s\n",
+                                                   rom->filename);
+                    }
+                }
+                for (guint i = 0; i < attach_group->roms->len; i++) {
+                    RhRomFile *rom = g_ptr_array_index(attach_group->roms, i);
+                    if (rom->disc_no == disc)
+                        g_string_append_printf(playlist, "%s\n",
+                                               rom->filename);
+                }
+            }
+
+            gchar *playlist_name = NULL;
+            if (attach_group->existing) {
+                const gchar *base_name =
+                    attach_group->game != NULL &&
+                    attach_group->game->name != NULL &&
+                    attach_group->game->name[0] != '\0'
+                        ? attach_group->game->name
+                        : (entry->name != NULL ? entry->name : "game");
+                gchar *safe = rh_str_sanitize_component(base_name);
+                playlist_name = g_strconcat(safe, ".m3u", NULL);
+                g_free(safe);
+            } else {
+                playlist_name = g_strdup(m3u_name);
+                gchar *m3u_probe = target_path(options, attach_dir, m3u_name);
+                if (g_file_test(m3u_probe, G_FILE_TEST_EXISTS)) {
+                    if (coexisted_any ||
+                        entry->collision_action == RH_COLLISION_COEXIST) {
+                        gchar *game_dir_abs =
+                            g_build_filename(options->root, attach_dir, NULL);
+                        g_free(playlist_name);
+                        playlist_name = coexist_relative(game_dir_abs, m3u_name);
+                        g_free(game_dir_abs);
+                    } else if (entry->collision_action ==
+                               RH_COLLISION_OVERWRITE) {
+                        rh_trash_discard_file(store, options->root, attach_dir,
+                                              m3u_name, NULL);
+                    }
+                }
+                g_free(m3u_probe);
+            }
+
+            gchar *dst = target_path(options, attach_dir, playlist_name);
+            err = write_text_atomic(dst, playlist->str, &error);
+            if (err == RH_OK)
+                remember_file(&writes, dst);
+            g_free(dst);
+            g_free(playlist_name);
+            g_string_free(playlist, TRUE);
+        }
+        if (db_roms != NULL)
+            g_ptr_array_unref(db_roms);
     }
     g_free(m3u_name);
 
@@ -3059,23 +3601,40 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                                        item->size, item->crc32, item->sha1,
                                        item->canon_sha1);
         }
-        if (err == RH_OK && roms->len > 0) {
-            if (existing != NULL)
-                err = store_game_append_roms(store, game->id, roms, media);
-            else
-                err = store_game_insert(store, game, roms, media, NULL);
+        for (guint gi = 0; err == RH_OK && gi < groups->len; gi++) {
+            DestGroup *group = g_ptr_array_index(groups, gi);
+            if (group->roms->len == 0 && group->media->len == 0)
+                continue;
+            if (group->existing) {
+                if (group->roms->len > 0)
+                    err = store_game_append_roms(store, group->game->id,
+                                                 group->roms, group->media);
+                else
+                    err = store_game_append_media(store, group->game,
+                                                  group->media);
+            } else {
+                merge_patch_type(group->game, entry->patches);
+                err = store_game_insert(store, group->game, group->roms,
+                                        group->media, NULL);
+            }
         }
         if (err == RH_OK && options->job_id > 0) {
-            const char *job_target = game->id;
-            if (roms->len == 0 && overwrites->len > 0)
+            DestGroup *primary = own_group;
+            if (primary == NULL && groups->len > 0)
+                primary = g_ptr_array_index(groups, 0);
+            const char *job_target = primary != NULL && primary->game != NULL
+                ? primary->game->id : NULL;
+            if (job_target == NULL && overwrites->len > 0)
                 job_target = ((OverwriteItem *)g_ptr_array_index(
                     overwrites, 0))->game_id;
-            gchar *outputs =
-                import_written_names(options, game->dir_path, &writes);
+            gchar *outputs = import_written_names(
+                options, primary != NULL ? primary->game_dir
+                                         : entry->game_dir,
+                &writes);
             err = store_job_item_set(store, options->job_id, (int)seq,
-                                     entry_label(entry),
-                                     "import", entry->platform, job_target,
-                                     "imported", outputs);
+                                     entry_label(entry), "import",
+                                     entry->platform, job_target, "imported",
+                                     outputs);
             g_free(outputs);
         }
         if (err == RH_OK)
@@ -3094,12 +3653,11 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 g_rename(item->backup_path, item->new_path);
         }
         g_ptr_array_free(overwrites, TRUE);
+        g_ptr_array_free(groups, TRUE);
+        g_free(own_dir);
         if (error == NULL)
             error = g_strdup(rh_err_str(err));
         *out_message = error;
-        g_ptr_array_free(roms, TRUE);
-        g_ptr_array_free(media, TRUE);
-        rh_game_free(game);
         return ENTRY_FAILED;
     }
 
@@ -3110,9 +3668,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_remove(item->backup_path);
     }
     g_ptr_array_free(overwrites, TRUE);
-    g_ptr_array_free(roms, TRUE);
-    g_ptr_array_free(media, TRUE);
-    rh_game_free(game);
+    g_ptr_array_free(groups, TRUE);
+    g_free(own_dir);
+    g_free(error);
     *out_message = NULL;
     return ENTRY_IMPORTED;
 }

@@ -123,9 +123,15 @@ int rh_cmd_dedup(int argc, char **argv)
         gchar *size = rh_cli_format_int64(group->size);
         gint64 wasted = group->size * (gint64)(group->members->len - 1);
         gchar *waste = rh_cli_format_int64(wasted);
+        const gchar *platform = "";
+        if (group->members->len > 0) {
+            const RhDupMember *first = g_ptr_array_index(group->members, 0);
+            if (first->platform != NULL)
+                platform = first->platform;
+        }
         gchar *header = g_strdup_printf(
-            _("[%s] %s  size=%s  copies=%u  wasted=%s\n"),
-            group->kind, key, size, group->members->len, waste);
+            _("[%s] %s  platform=%s  size=%s  copies=%u  wasted=%s\n"),
+            group->kind, key, platform, size, group->members->len, waste);
         rh_cli_print(stdout, header);
         g_free(header);
         g_free(key);

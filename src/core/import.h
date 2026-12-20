@@ -34,20 +34,53 @@ typedef enum {
     RH_ATTACH_MEDIA = 2   /* 媒体：落 <游戏目录>/<类型目录>/ */
 } RhAttachKind;
 
-/* 导入前查重时用户可选的处置。默认忽略，避免无提示覆盖。 */
+/*
+ * 导入前查重时用户可选的处置。默认忽略，避免无提示覆盖。
+ *
+ * 「内容重复」不等于「同一个游戏」：
+ *   IGNORE    跳过该 ROM；
+ *   SEPARATE  作为独立游戏导入自己的游戏目录，保持源文件名；
+ *   MERGE     归入已有游戏目录，保持源文件名，仅同目录确有同名文件时用
+ *             " (2)" 后缀共存；
+ *   OVERWRITE 覆盖已有重复文件（归入已有游戏的一种，仅库内已有游戏可用）；
+ *   FILL      多碟部分重复时补全到已有游戏：只把缺少（未命中）的碟加入
+ *             目标已有游戏，已命中的碟不重复添加。
+ */
 typedef enum {
     RH_DUP_IGNORE = 0,
-    RH_DUP_COEXIST = 1,
-    RH_DUP_OVERWRITE = 2
+    RH_DUP_SEPARATE = 1,
+    RH_DUP_MERGE = 2,
+    RH_DUP_OVERWRITE = 3,
+    RH_DUP_FILL = 4
 } RhDupAction;
+
+/* 多碟条目查重结果的整套分类（方案 A：不允许把同一套碟拆到不同游戏）。 */
+typedef enum {
+    RH_DUP_SET_NONE = 0,             /* 不是多碟或没有重复项 */
+    RH_DUP_SET_ALL_SAME_GAME = 1,    /* 所有碟重复且命中同一个已有游戏 */
+    RH_DUP_SET_PARTIAL_SAME_GAME = 2,/* 部分碟重复，重复碟命中同一个已有游戏 */
+    RH_DUP_SET_PARTIAL_MULTI_GAME = 3/* 重复碟命中多个不同已有游戏 */
+} RhImportDupSetKind;
+
+typedef struct {
+    RhImportDupSetKind kind;
+    gchar     *game_id;       /* 目标已有游戏 ID；同批次目标可能为 NULL */
+    gchar     *game_dir;      /* 目标已有游戏目录（相对库根） */
+    gchar     *game_name;     /* 目标已有游戏名 */
+    guint      rom_total;     /* 条目 ROM/碟总数 */
+    guint      dup_count;     /* 命中重复的 ROM 数 */
+    gboolean   has_library_target; /* 全部命中库内已有游戏（可覆盖） */
+} RhImportDupSet;
 
 typedef struct {
     guint       rom_index;        /* entry->roms 下标 */
     gchar      *sha1;
-    gchar      *existing_game_id;
-    gchar      *existing_rel_path;/* "<dir_path>/<filename>"，相对库根 */
-    gchar      *existing_filename;/* 库内 roms.filename 原值 */
-    gchar      *existing_name;    /* 已有游戏显示名 */
+    gchar      *existing_game_id; /* 库内已有游戏 ID；同批次重复时为 NULL */
+    gchar      *existing_rel_path;/* 库内 "<dir_path>/<filename>" 或本批计划的相对路径 */
+    gchar      *existing_filename;/* 已有（或本批前一份）文件名 */
+    gchar      *existing_name;    /* 已有（或本批前一份）游戏显示名 */
+    gchar      *existing_game_dir;/* 已有（或本批前一份）游戏目录，相对库根 */
+    gboolean    from_batch;       /* TRUE：匹配到本批次另一个来源文件 */
     gint64      size;
     gboolean    same_name;
     int         similarity;       /* 0-100 */
@@ -90,6 +123,13 @@ typedef struct {
     GPtrArray *dups;              /* RhImportDup*，导入前查重结果 */
     GPtrArray *collisions;        /* gchar*：目标位置已存在的文件（相对游戏目录） */
     RhImportCollisionAction collision_action; /* 默认 RH_COLLISION_SKIP */
+    /* 多碟条目整套处置（方案 A）；单碟条目仍用 dups 里逐项 action。 */
+    RhDupAction dup_set_action;   /* 默认 RH_DUP_IGNORE */
+    gboolean   dup_set_skip;      /* 整套跳过（含未重复的碟） */
+    gboolean   dup_set_fill;      /* 仅未命中的碟补入 dup_set_target_game_dir */
+    gchar     *dup_set_target_game_id;
+    gchar     *dup_set_target_game_dir;
+    gchar     *dup_set_target_game_name;
 } RhImportPlanEntry;
 
 typedef struct {
@@ -178,6 +218,17 @@ RhErr rh_import_plan_detect_duplicates_full(RhImportPlan *plan, RhStore *store,
                                             gpointer user_data,
                                             RhErr *out_err);
 /*
+ * 多个计划一起查重（同一次导入的多个来源目录）：除库内查重外，还会检查
+ * 本批次内部不同来源文件之间的内容重复，避免先各自独立查库漏掉彼此。
+ * plans 为 GPtrArray<RhImportPlan*>，不接管所有权。
+ */
+RhErr rh_import_plans_detect_duplicates_full(GPtrArray *plans, RhStore *store,
+                                             const char *root,
+                                             const RhPlatformRules *rules,
+                                             RhImportDupProgressFn progress,
+                                             gpointer user_data,
+                                             RhErr *out_err);
+/*
  * 探测每个条目的目标位置已有文件（ROM/媒体/补丁），写入 entry->collisions。
  * 供确认框按目录展示冲突并让用户选择覆盖/共存/跳过；执行阶段仍会重新检查。
  * 可重复调用（先清空旧结果）。只读。
@@ -187,6 +238,23 @@ void rh_import_plan_detect_collisions(RhImportPlan *plan, const char *root);
 /* 设置某个重复项的处置；rom_index 没有重复记录时返回 FALSE。 */
 gboolean rh_import_dup_set_action(RhImportPlanEntry *entry, guint rom_index,
                                   RhDupAction action);
+/*
+ * 多碟条目整套查重分类；不是多碟或没有重复项时返回 FALSE。
+ * out 由调用方 rh_import_dup_set_clear() 释放内部字符串（若返回 TRUE）。
+ */
+gboolean rh_import_entry_dup_set(const RhImportPlanEntry *entry,
+                                 RhImportDupSet *out);
+void rh_import_dup_set_clear(RhImportDupSet *set);
+/*
+ * 多碟条目整套处置：动作作用于整个碟集，不允许把一套碟拆到不同游戏。
+ * 合法组合：
+ *   ALL_SAME_GAME：跳过 / 作为独立游戏 / 归入已有游戏 / 覆盖（仅库内目标）
+ *   PARTIAL_SAME_GAME：跳过 / 作为独立游戏 / 补全到已有游戏
+ *   PARTIAL_MULTI_GAME：跳过 / 作为独立游戏
+ * 返回 FALSE 表示该条目不是多碟重复集或动作不适用。
+ */
+gboolean rh_import_entry_set_dup_action(RhImportPlanEntry *entry,
+                                        RhDupAction action);
 void rh_import_plan_free(RhImportPlan *plan);
 
 /* ---------------------------------------------------------------------------
@@ -199,8 +267,9 @@ typedef struct {
     guint    failed;       /* 复制或写库失败，已回滚 */
     guint    renamed;      /* 因 DAT 标准名而改名的 ROM 数 */
     guint    dup_ignored;  /* 因重复被忽略的 ROM 数 */
-    guint    dup_coexisted;/* 改名共存的数量 */
+    guint    dup_coexisted;/* 因同目录同名而改名共存的数量 */
     guint    dup_overwritten;/* 覆盖已有文件的数量 */
+    guint    dup_merged;   /* 归入已有游戏（无需改名）的数量 */
     gboolean cancelled;
 } RhImportExecStats;
 

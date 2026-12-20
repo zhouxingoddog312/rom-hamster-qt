@@ -323,6 +323,23 @@ RhErr rh_dedup_check_file(RhStore *store, const char *root,
                           const char *abs_path, const char *platform,
                           const char *rel_name, RhDupMember **out_match)
 {
+    return rh_dedup_check_file_ex(store, root, abs_path, platform, rel_name,
+                                  out_match, NULL, NULL, NULL);
+}
+
+RhErr rh_dedup_check_file_ex(RhStore *store, const char *root,
+                             const char *abs_path, const char *platform,
+                             const char *rel_name, RhDupMember **out_match,
+                             gchar **out_whole_sha1,
+                             gchar **out_canon_sha1,
+                             gint64 *out_size)
+{
+    if (out_whole_sha1 != NULL)
+        *out_whole_sha1 = NULL;
+    if (out_canon_sha1 != NULL)
+        *out_canon_sha1 = NULL;
+    if (out_size != NULL)
+        *out_size = 0;
     if (out_match == NULL)
         return RH_ERR_INVALID;
     *out_match = NULL;
@@ -341,11 +358,27 @@ RhErr rh_dedup_check_file(RhStore *store, const char *root,
         g_free(canon);
         return err;
     }
+    if (out_whole_sha1 != NULL)
+        *out_whole_sha1 = g_strdup(whole.sha1);
+    if (out_canon_sha1 != NULL)
+        *out_canon_sha1 = g_strdup(canon);
+    if (out_size != NULL)
+        *out_size = (gint64)st.st_size;
 
     GPtrArray *candidates = store_roms_by_hash(store, platform, canon, &err);
     if (err != RH_OK) {
         g_free(canon);
         g_ptr_array_unref(candidates);
+        if (out_whole_sha1 != NULL) {
+            g_free(*out_whole_sha1);
+            *out_whole_sha1 = NULL;
+        }
+        if (out_canon_sha1 != NULL) {
+            g_free(*out_canon_sha1);
+            *out_canon_sha1 = NULL;
+        }
+        if (out_size != NULL)
+            *out_size = 0;
         return err;
     }
 
@@ -356,6 +389,16 @@ RhErr rh_dedup_check_file(RhStore *store, const char *root,
             g_free(canon);
             g_ptr_array_unref(more);
             g_ptr_array_unref(candidates);
+            if (out_whole_sha1 != NULL) {
+                g_free(*out_whole_sha1);
+                *out_whole_sha1 = NULL;
+            }
+            if (out_canon_sha1 != NULL) {
+                g_free(*out_canon_sha1);
+                *out_canon_sha1 = NULL;
+            }
+            if (out_size != NULL)
+                *out_size = 0;
             return err;
         }
         while (more->len > 0) {

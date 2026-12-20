@@ -1488,20 +1488,26 @@ static GPtrArray *dup_groups_query(RhStore *store, const char *sql,
         bind_text(stmt, 1, platform);
 
     gchar *current_key = NULL;
+    gchar *current_platform = NULL;
     gint64 current_size = 0;
     RhDupGroup *current = NULL;
 
     int rc;
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
         const gchar *key = (const gchar *)sqlite3_column_text(stmt, 0);
+        const gchar *platform_value =
+            (const gchar *)sqlite3_column_text(stmt, 4);
         gint64 size = sqlite3_column_int64(stmt, 1);
         if (key == NULL)
             continue;
 
-        if (current == NULL || g_strcmp0(current_key, key) != 0) {
+        if (current == NULL || g_strcmp0(current_key, key) != 0 ||
+            g_strcmp0(current_platform, platform_value) != 0) {
             flush_dup_group(groups, current);
             g_free(current_key);
+            g_free(current_platform);
             current_key = g_strdup(key);
+            current_platform = g_strdup(platform_value);
             current_size = size;
             current = g_new0(RhDupGroup, 1);
             current->kind = g_strdup(media ? "media" : "rom");
@@ -1519,6 +1525,7 @@ static GPtrArray *dup_groups_query(RhStore *store, const char *sql,
 
     flush_dup_group(groups, current);
     g_free(current_key);
+    g_free(current_platform);
 
     if (rc != SQLITE_DONE && out_err != NULL)
         *out_err = RH_ERR_DB;
@@ -1539,7 +1546,7 @@ GPtrArray *store_roms_dup_groups(RhStore *store, const char *platform,
         " WHERE r.size IS NOT NULL"
         "   AND COALESCE(NULLIF(r.canon_sha1,''), NULLIF(r.sha1,'')) IS NOT NULL"
         "   AND (?1 IS NULL OR g.platform = ?1)"
-        " ORDER BY 1, g.dir_path, r.filename;";
+        " ORDER BY g.platform, 1, g.dir_path, r.filename;";
     if (store == NULL) {
         if (out_err != NULL)
             *out_err = RH_ERR_INVALID;
@@ -1557,18 +1564,24 @@ GPtrArray *store_roms_dup_groups(RhStore *store, const char *platform,
     bind_text(stmt, 1, platform);
 
     gchar *current_key = NULL;
+    gchar *current_platform = NULL;
     gint64 current_size = 0;
     RhDupGroup *current = NULL;
     int rc;
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
         const gchar *key = (const gchar *)sqlite3_column_text(stmt, 0);
+        const gchar *platform_value =
+            (const gchar *)sqlite3_column_text(stmt, 4);
         gint64 size = sqlite3_column_int64(stmt, 1);
         if (key == NULL)
             continue;
-        if (current == NULL || g_strcmp0(current_key, key) != 0) {
+        if (current == NULL || g_strcmp0(current_key, key) != 0 ||
+            g_strcmp0(current_platform, platform_value) != 0) {
             flush_dup_group(groups, current);
             g_free(current_key);
+            g_free(current_platform);
             current_key = g_strdup(key);
+            current_platform = g_strdup(platform_value);
             current_size = size;
             current = g_new0(RhDupGroup, 1);
             current->kind = g_strdup("rom");
@@ -1584,6 +1597,7 @@ GPtrArray *store_roms_dup_groups(RhStore *store, const char *platform,
     }
     flush_dup_group(groups, current);
     g_free(current_key);
+    g_free(current_platform);
     if (rc != SQLITE_DONE && out_err != NULL)
         *out_err = RH_ERR_DB;
     sqlite3_finalize(stmt);
@@ -1601,7 +1615,7 @@ GPtrArray *store_media_dup_groups(RhStore *store, const char *platform,
         " FROM media m JOIN games g ON g.id = m.game_id"
         " WHERE m.size IS NOT NULL AND NULLIF(m.sha1,'') IS NOT NULL"
         "   AND (?1 IS NULL OR g.platform = ?1)"
-        " ORDER BY 1, g.dir_path, m.filename;";
+        " ORDER BY g.platform, 1, g.dir_path, m.filename;";
     return dup_groups_query(store, sql, platform, TRUE, out_err);
 }
 

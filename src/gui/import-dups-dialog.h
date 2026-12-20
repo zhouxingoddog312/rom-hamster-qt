@@ -1,5 +1,7 @@
 /*
- * import-dups-dialog.h —— 导入前重复项处置（忽略/共存/覆盖）
+ * import-dups-dialog.h —— 导入前重复项处置
+ * （跳过 / 作为独立游戏 / 归入已有游戏 / 覆盖已有文件 / 补全到已有游戏）
+ * 多碟条目按整套显示与处置，不允许把一套碟拆到不同游戏。
  */
 #ifndef RH_GUI_IMPORT_DUPS_DIALOG_H
 #define RH_GUI_IMPORT_DUPS_DIALOG_H
@@ -30,6 +32,7 @@ private:
     struct Row {
         RhImportPlanEntry *entry;
         guint              romIndex;
+        bool               multiSet;
         QComboBox         *action;
     };
 

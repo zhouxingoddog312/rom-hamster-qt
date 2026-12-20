@@ -56,4 +56,16 @@ RhErr rh_dedup_check_file(RhStore *store, const char *root,
                           const char *abs_path, const char *platform,
                           const char *rel_name, RhDupMember **out_match);
 
+/*
+ * 同 rh_dedup_check_file，同时返回源文件的整文件 SHA1、去头规范 SHA1 与大小，
+ * 供导入阶段顺带做同批次内部查重（避免重复读盘）。输出参数可为 NULL；
+ * 非 NULL 时由调用方 g_free。失败时输出保持 NULL。
+ */
+RhErr rh_dedup_check_file_ex(RhStore *store, const char *root,
+                             const char *abs_path, const char *platform,
+                             const char *rel_name, RhDupMember **out_match,
+                             gchar **out_whole_sha1,
+                             gchar **out_canon_sha1,
+                             gint64 *out_size);
+
 #endif /* RH_DEDUP_H */

@@ -1110,14 +1110,55 @@ Use “Open” below to play it with the system player.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>These source files look identical to files already in the library. Choose what to do with each one.</source>
-        <translation>这些来源文件与库中已有文件内容相同，请选择如何处置。</translation>
+        <source>These source files have the same content as files in the library or elsewhere in this import batch. Identical content does not necessarily mean the same game: choose where each ROM should go.</source>
+        <translation>这些来源文件与库中已有文件或本次导入的其他来源文件内容相同。内容相同不代表一定是同一个游戏，请选择每个 ROM 的处置方式。</translation>
     </message>
     <message>
         <location line="+6"/>
         <location line="+55"/>
-        <source>Ignore</source>
-        <translation>忽略</translation>
+        <source>Skip</source>
+        <translation>跳过</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Import as separate game</source>
+        <translation>作为独立游戏</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Merge into existing game</source>
+        <translation>归入已有游戏</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+55"/>
+        <source>Overwrite existing file</source>
+        <translation>覆盖已有文件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>This import batch: %1</source>
+        <translation>本批次：%1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fill in existing game</source>
+        <translation>补全到已有游戏</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 (%2 discs)</source>
+        <translation>%1（%2 张碟）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Multiple existing games</source>
+        <translation>多个已有游戏</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1/%2 discs duplicated</source>
+        <translation>%1/%2 张碟重复</translation>
     </message>
     <message>
         <location line="-52"/>
@@ -1148,18 +1189,6 @@ Use “Open” below to play it with the system player.</source>
         <location line="+2"/>
         <source>Action</source>
         <translation>处置</translation>
-    </message>
-    <message>
-        <location line="-15"/>
-        <location line="+55"/>
-        <source>Keep both</source>
-        <translation>共存</translation>
-    </message>
-    <message>
-        <location line="-54"/>
-        <location line="+55"/>
-        <source>Overwrite</source>
-        <translation>覆盖</translation>
     </message>
     <message>
         <location line="-42"/>
@@ -1943,9 +1972,14 @@ Error: %1</source>
         <translation>数据目录：</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Switch Library Directory…</source>
+        <translation>切换库目录…</translation>
+    </message>
+    <message>
         <location line="+3"/>
-        <source>Changing the library root takes effect after restarting the program. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
-        <translation>修改库根目录后需重启程序生效。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
+        <source>The library directory is switched from Manage Games ▸ Switch Library Directory (Ctrl+O) and takes effect immediately; this dialog only shows the current paths. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
+        <translation>库目录在「管理游戏 ▸ 切换库目录」（Ctrl+O）中切换并立即生效；此处只显示当前路径。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
     </message>
     <message>
         <location line="+28"/>
@@ -2170,9 +2204,13 @@ Upgrade rom-hamster before writing to it.</source>
     <message>
         <location line="+1"/>
         <source>%1 does not contain a ROM library (no romhamster.db).
-Create a new empty library here?</source>
+This path is remembered from the last time the program ran.
+
+Choose Yes to create a new empty library here, or No to choose another directory.</source>
         <translation>%1 中没有 ROM 库（缺少 romhamster.db）。
-是否在此新建一个空库？</translation>
+此路径来自上次运行记住的库目录。
+
+选择「是」在此新建空库；选择「否」重新选择目录。</translation>
     </message>
     <message>
         <location line="+115"/>

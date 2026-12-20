@@ -301,6 +301,8 @@ void MainWindow::buildActions()
     connect(programSettings, &QAction::triggered, this, [this]() {
         SettingsDialog dialog(m_dbPath, m_root, this);
         dialog.exec();
+        if (dialog.switchRequested())
+            emit openLibraryRequested();
     });
 
     QAction *platformRules = new QAction(tr("Platform Rules"), this);
@@ -1553,21 +1555,25 @@ void MainWindow::startImport(const QStringList &directories)
         DupProgressCtx dupCtx{&dupProgress, 0, dupTotal};
         int duplicateCount = 0;
         bool dupCancelled = false;
-        for (RhImportPlan *plan : plans) {
+        {
+            GPtrArray *planArray = g_ptr_array_new();
+            for (RhImportPlan *plan : plans)
+                g_ptr_array_add(planArray, plan);
             RhErr dupErr = RH_OK;
-            const RhErr dupRc = rh_import_plan_detect_duplicates_full(
-                plan, m_store, rootUtf8.constData(), m_rules,
+            const RhErr dupRc = rh_import_plans_detect_duplicates_full(
+                planArray, m_store, rootUtf8.constData(), m_rules,
                 dupProgressCallback, &dupCtx, &dupErr);
-            dupCtx.base += countDupCandidates(plan);
+            g_ptr_array_unref(planArray);
             if (dupRc == RH_ERR_CANCELLED) {
                 dupCancelled = true;
-                break;
+            } else {
+                if (dupErr != RH_OK) {
+                    errors.append(tr("Failed to check duplicates: %1")
+                                      .arg(QString::fromUtf8(rh_err_str(dupErr))));
+                }
+                for (RhImportPlan *plan : plans)
+                    duplicateCount += countImportDuplicates(plan);
             }
-            if (dupErr != RH_OK) {
-                errors.append(tr("Failed to check duplicates: %1")
-                                  .arg(QString::fromUtf8(rh_err_str(dupErr))));
-            }
-            duplicateCount += countImportDuplicates(plan);
         }
         dupProgress.close();
         if (dupCancelled) {
@@ -1624,6 +1630,11 @@ void MainWindow::startImport(const QStringList &directories)
                         g_ptr_array_index(plan->entries, i));
                 if (entry->dups == nullptr)
                     continue;
+                if (entry->dup_set_skip) {
+                    /* 多碟整套选择跳过：包含未命中的碟在内整条都不导入。 */
+                    dupIgnoredEntries++;
+                    continue;
+                }
                 guint ignored = 0;
                 for (guint d = 0; d < entry->dups->len; d++) {
                     RhImportDup *dup =
@@ -1634,6 +1645,50 @@ void MainWindow::startImport(const QStringList &directories)
                 if (ignored == entry->roms->len && entry->media->len == 0
                     && entry->patches->len == 0)
                     dupIgnoredEntries++;
+            }
+        }
+
+        /* 全部非忽略 ROM 都「归入已有游戏/覆盖」的条目不会新建游戏记录，
+         * 确认框应把它们算进“加入已有游戏”而不是“新建游戏”。 */
+        int dupIntoExistingEntries = 0;
+        for (RhImportPlan *plan : plans) {
+            for (guint i = 0; i < plan->entries->len; i++) {
+                RhImportPlanEntry *entry =
+                    static_cast<RhImportPlanEntry *>(
+                        g_ptr_array_index(plan->entries, i));
+                if (entry->roms == nullptr || entry->roms->len == 0
+                    || entry->dups == nullptr || entry->dups->len == 0)
+                    continue;
+                if (entry->dup_set_fill) {
+                    /* 多碟部分重复补全到已有游戏，本身不新建游戏。 */
+                    dupIntoExistingEntries++;
+                    continue;
+                }
+                bool allToExisting = true;
+                bool hasNonIgnored = false;
+                for (guint r = 0; r < entry->roms->len && allToExisting; r++) {
+                    RhImportDup *dup = nullptr;
+                    for (guint d = 0; d < entry->dups->len; d++) {
+                        RhImportDup *candidate =
+                            static_cast<RhImportDup *>(
+                                g_ptr_array_index(entry->dups, d));
+                        if (candidate->rom_index == r) {
+                            dup = candidate;
+                            break;
+                        }
+                    }
+                    if (dup == nullptr) {
+                        allToExisting = false;
+                    } else if (dup->action == RH_DUP_IGNORE) {
+                        continue;
+                    } else if (dup->action == RH_DUP_SEPARATE) {
+                        allToExisting = false;
+                    } else {
+                        hasNonIgnored = true;
+                    }
+                }
+                if (allToExisting && hasNonIgnored)
+                    dupIntoExistingEntries++;
             }
         }
 
@@ -1659,9 +1714,10 @@ void MainWindow::startImport(const QStringList &directories)
          * 把它们算进“新建游戏”，于是把 .pkg 补丁挂到已有游戏时，确认框仍
          * 写着“新建游戏 1”。这里单独列一类。 */
         const int attachedExisting =
-            qMax(0, attachmentFiles - emptyRomGames - attachDuplicates);
-        const int newGames = importable - assignedPatchArchives
-                             - attachedExisting - emptyRomGames;
+            qMax(0, attachmentFiles - emptyRomGames - attachDuplicates)
+            + dupIntoExistingEntries;
+        const int newGames = qMax(0, importable - assignedPatchArchives
+                             - attachedExisting - emptyRomGames);
         /* 空 ROM 附件条目按目标目录合并：3 个附件 → 1 个新游戏，不要报成 3。 */
         const int emptyRomMerged = emptyRomDirs.size();
         const int gamesToCreate = newGames + emptyRomMerged;

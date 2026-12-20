@@ -72,23 +72,29 @@ static gboolean cancel_progress(const char *path, guint done, guint total,
     return FALSE;
 }
 
-static RhGame *make_game(const char *id, const char *dir_path, const char *name)
+static RhGame *make_game_on(const char *id, const char *platform,
+                            const char *dir_path, const char *name)
 {
     RhGame *game = rh_game_new();
     game->id = g_strdup(id);
-    game->platform = g_strdup("gb");
+    game->platform = g_strdup(platform);
     game->name = g_strdup(name);
     game->game_main_name = g_strdup(name);
     game->dir_path = g_strdup(dir_path);
     return game;
 }
 
-static void add_rom_game(RhStore *store, const char *id, const char *dir_path,
-                         const char *name, const char *filename,
-                         gint64 size, const RhHashResult *hash,
-                         const char *canon)
+static RhGame *make_game(const char *id, const char *dir_path, const char *name)
 {
-    RhGame *game = make_game(id, dir_path, name);
+    return make_game_on(id, "gb", dir_path, name);
+}
+
+static void add_rom_game_on(RhStore *store, const char *id, const char *platform,
+                            const char *dir_path, const char *name,
+                            const char *filename, gint64 size,
+                            const RhHashResult *hash, const char *canon)
+{
+    RhGame *game = make_game_on(id, platform, dir_path, name);
     GPtrArray *roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
     RhRomFile *rom = rh_rom_file_new();
     rom->filename = g_strdup(filename);
@@ -104,6 +110,15 @@ static void add_rom_game(RhStore *store, const char *id, const char *dir_path,
     g_assert_cmpint(store_game_insert(store, game, roms, NULL, NULL), ==, RH_OK);
     g_ptr_array_unref(roms);
     rh_game_free(game);
+}
+
+static void add_rom_game(RhStore *store, const char *id, const char *dir_path,
+                         const char *name, const char *filename,
+                         gint64 size, const RhHashResult *hash,
+                         const char *canon)
+{
+    add_rom_game_on(store, id, "gb", dir_path, name, filename, size, hash,
+                    canon);
 }
 
 static void add_media_game(RhStore *store, const char *id, const char *dir_path,
@@ -395,8 +410,8 @@ static RhImportPlan *make_single_plan(const char *source_dir, const char *name)
     return make_named_plan(source_dir, name, "c.nes");
 }
 
-/* 同名的同内容 ROM 选择共存时，必须写成 "<stem> (2)<ext>"，不能被跳过。 */
-static void test_import_coexist_same_name(void)
+/* 归入同一游戏目录且同名时，必须写成 "<stem> (2)<ext>"，不能被跳过。 */
+static void test_import_merge_same_name_coexist(void)
 {
     gchar *root = temp_dir("romham-dedup-XXXXXX");
     gchar *srcroot = temp_dir("romham-dedup-XXXXXX");
@@ -424,7 +439,7 @@ static void test_import_coexist_same_name(void)
     g_assert_cmpuint(entry->dups->len, ==, 1);
     RhImportDup *dup = g_ptr_array_index(entry->dups, 0);
     g_assert_true(dup->same_name);
-    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_COEXIST));
+    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_MERGE));
 
     RhImportExecOptions options = {
         .root = root,
@@ -440,6 +455,9 @@ static void test_import_coexist_same_name(void)
 
     gchar *renamed = g_build_filename(root, "gb/GameA/game (2).nes", NULL);
     g_assert_true(g_file_test(renamed, G_FILE_TEST_EXISTS));
+    GPtrArray *roms = store_roms_for_game(store, "aaaa0001", &err);
+    g_assert_cmpuint(roms->len, ==, 2);
+    g_ptr_array_unref(roms);
 
     g_free(renamed);
     rh_import_plan_free(plan);
@@ -456,7 +474,8 @@ static void test_import_coexist_same_name(void)
     g_free(src);
 }
 
-static void test_import_coexist(void)
+/* 作为独立游戏：进自己的游戏目录并保持源文件名，不因内容重复加 "(2)"。 */
+static void test_import_separate_keeps_name(void)
 {
     gchar *root = temp_dir("romham-dedup-XXXXXX");
     gchar *srcroot = temp_dir("romham-dedup-XXXXXX");
@@ -464,10 +483,8 @@ static void test_import_coexist(void)
     gchar *db = g_build_filename(dbdir, "romhamster.db", NULL);
 
     gchar *existing = g_build_filename(root, "gb/GameA/known.nes", NULL);
-    gchar *target = g_build_filename(root, "gb/GameC/c.nes", NULL);
     gchar *src = g_build_filename(srcroot, "c.nes", NULL);
     write_pattern(existing, nes_magic, sizeof nes_magic, 16 + 16384);
-    write_pattern(target, NULL, 0, 100);   /* 占位，触发改名共存 */
     write_pattern(src, NULL, 0, 16384);    /* 与 existing 去头后同内容 */
 
     RhHashResult he;
@@ -489,7 +506,7 @@ static void test_import_coexist(void)
     g_assert_cmpuint(entry->dups->len, ==, 1);
     g_assert_cmpint(((RhImportDup *)g_ptr_array_index(entry->dups, 0))->action,
                     ==, RH_DUP_IGNORE);
-    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_COEXIST));
+    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_SEPARATE));
 
     RhImportExecOptions options = {
         .root = root,
@@ -501,11 +518,15 @@ static void test_import_coexist(void)
     g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
                     ==, RH_OK);
     rh_platform_rules_free(rules);
-    g_assert_cmpuint(stats.dup_coexisted, ==, 1);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.dup_coexisted, ==, 0);
+    gchar *placed = g_build_filename(root, "gb/GameC/c.nes", NULL);
+    g_assert_true(g_file_test(placed, G_FILE_TEST_EXISTS));
     gchar *renamed = g_build_filename(root, "gb/GameC/c (2).nes", NULL);
-    g_assert_true(g_file_test(renamed, G_FILE_TEST_EXISTS));
+    g_assert_false(g_file_test(renamed, G_FILE_TEST_EXISTS));
 
     g_free(renamed);
+    g_free(placed);
     rh_import_plan_free(plan);
     store_close(store);
     remove_db_files(db);
@@ -517,7 +538,152 @@ static void test_import_coexist(void)
     g_free(root);
     g_free(srcroot);
     g_free(existing);
-    g_free(target);
+    g_free(src);
+}
+
+/* 归入已有游戏：不同文件名直接进已有游戏目录，不生成 "(2)"，也不新建游戏。 */
+static void test_import_merge_diff_name_keeps_name(void)
+{
+    gchar *root = temp_dir("romham-dedup-XXXXXX");
+    gchar *srcroot = temp_dir("romham-dedup-XXXXXX");
+    gchar *dbdir = temp_dir("romham-dedup-XXXXXX");
+    gchar *db = g_build_filename(dbdir, "romhamster.db", NULL);
+
+    gchar *existing = g_build_filename(root, "gb/GameA/known.nes", NULL);
+    gchar *src = g_build_filename(srcroot, "c.nes", NULL);
+    write_pattern(existing, nes_magic, sizeof nes_magic, 16 + 16384);
+    write_pattern(src, NULL, 0, 16384);
+
+    RhHashResult he;
+    hash_path(existing, &he);
+    RhHashOptions tail = {.flags = RH_HASH_SHA1, .skip_bytes = 16};
+    RhHashResult hc;
+    g_assert_cmpint(rh_hash_file(existing, &tail, &hc), ==, RH_OK);
+
+    RhErr err = RH_ERR_INVALID;
+    RhStore *store = store_open(db, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    add_rom_game(store, "aaaa0001", "gb/GameA", "GameA", "known.nes",
+                 16 + 16384, &he, hc.sha1);
+
+    RhImportPlan *plan = make_single_plan(srcroot, "GameC");
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, root, NULL,
+                                                     &err), ==, RH_OK);
+    g_assert_cmpuint(entry->dups->len, ==, 1);
+    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_MERGE));
+
+    RhImportExecOptions options = {
+        .root = root,
+        .source_dir = srcroot,
+        .name_mode = RH_IMPORT_NAMES_ORIGINAL,
+    };
+    RhImportExecStats stats;
+    RhPlatformRules *rules = load_rules();
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    rh_platform_rules_free(rules);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.dup_merged, ==, 1);
+    g_assert_cmpuint(stats.dup_coexisted, ==, 0);
+
+    gchar *merged = g_build_filename(root, "gb/GameA/c.nes", NULL);
+    g_assert_true(g_file_test(merged, G_FILE_TEST_EXISTS));
+    gchar *renamed = g_build_filename(root, "gb/GameA/c (2).nes", NULL);
+    g_assert_false(g_file_test(renamed, G_FILE_TEST_EXISTS));
+    gchar *new_dir = g_build_filename(root, "gb/GameC", NULL);
+    g_assert_false(g_file_test(new_dir, G_FILE_TEST_EXISTS));
+    GPtrArray *roms = store_roms_for_game(store, "aaaa0001", &err);
+    g_assert_cmpuint(roms->len, ==, 2);
+    g_ptr_array_unref(roms);
+
+    g_free(new_dir);
+    g_free(renamed);
+    g_free(merged);
+    rh_import_plan_free(plan);
+    store_close(store);
+    remove_db_files(db);
+    g_rmdir(dbdir);
+    g_rmdir(root);
+    g_rmdir(srcroot);
+    g_free(db);
+    g_free(dbdir);
+    g_free(root);
+    g_free(srcroot);
+    g_free(existing);
+    g_free(src);
+}
+
+/* 作为独立游戏但原游戏目录已被占用：新建 "(2)" 目录，ROM 仍保持源文件名。 */
+static void test_import_separate_unique_dir(void)
+{
+    gchar *root = temp_dir("romham-dedup-XXXXXX");
+    gchar *srcroot = temp_dir("romham-dedup-XXXXXX");
+    gchar *dbdir = temp_dir("romham-dedup-XXXXXX");
+    gchar *db = g_build_filename(dbdir, "romhamster.db", NULL);
+
+    gchar *existing = g_build_filename(root, "gb/GameA/game.nes", NULL);
+    gchar *src = g_build_filename(srcroot, "game.nes", NULL);
+    write_pattern(existing, NULL, 0, 16384);
+    write_pattern(src, NULL, 0, 16384);
+
+    RhHashResult he;
+    hash_path(existing, &he);
+
+    RhErr err = RH_ERR_INVALID;
+    RhStore *store = store_open(db, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    add_rom_game(store, "aaaa0001", "gb/GameA", "GameA", "game.nes", 16384,
+                 &he, NULL);
+
+    RhImportPlan *plan = make_named_plan(srcroot, "GameA", "game.nes");
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, root, NULL,
+                                                     &err), ==, RH_OK);
+    g_assert_cmpuint(entry->dups->len, ==, 1);
+    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_SEPARATE));
+
+    RhImportExecOptions options = {
+        .root = root,
+        .source_dir = srcroot,
+        .name_mode = RH_IMPORT_NAMES_ORIGINAL,
+    };
+    RhImportExecStats stats;
+    RhPlatformRules *rules = load_rules();
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    rh_platform_rules_free(rules);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.dup_coexisted, ==, 0);
+
+    gchar *new_file = g_build_filename(root, "gb/GameA (2)/game.nes", NULL);
+    g_assert_true(g_file_test(new_file, G_FILE_TEST_EXISTS));
+    RhGame *new_game = store_game_get_by_dir(store, "gb/GameA (2)", &err);
+    g_assert_nonnull(new_game);
+    g_assert_cmpint(err, ==, RH_OK);
+    rh_game_free(new_game);
+    GPtrArray *orig_roms = store_roms_for_game(store, "aaaa0001", &err);
+    g_assert_cmpuint(orig_roms->len, ==, 1);
+    g_ptr_array_unref(orig_roms);
+
+    g_free(new_file);
+    rh_import_plan_free(plan);
+    store_close(store);
+    remove_db_files(db);
+    g_rmdir(dbdir);
+    gchar *d1 = g_build_filename(root, "gb/GameA (2)", NULL);
+    gchar *f1 = g_build_filename(d1, "game.nes", NULL);
+    g_remove(f1);
+    g_rmdir(d1);
+    g_free(f1);
+    g_free(d1);
+    g_rmdir(root);
+    g_rmdir(srcroot);
+    g_free(db);
+    g_free(dbdir);
+    g_free(root);
+    g_free(srcroot);
+    g_free(existing);
     g_free(src);
 }
 
@@ -586,6 +752,68 @@ static void test_import_overwrite(void)
     g_free(src);
 }
 
+/* 不同平台即使内容字节相同也不算重复；选择全部平台时按平台分别成簇。 */
+static void test_platform_scoped_groups(void)
+{
+    gchar *root = temp_dir("romham-dedup-XXXXXX");
+    gchar *dbdir = temp_dir("romham-dedup-XXXXXX");
+    gchar *db = g_build_filename(dbdir, "romhamster.db", NULL);
+
+    gchar *a = g_build_filename(root, "gb/GameA/a.nes", NULL);
+    gchar *b = g_build_filename(root, "nes/GameA/a.nes", NULL);
+    gchar *c = g_build_filename(root, "gb/GameB/b.nes", NULL);
+    write_pattern(a, NULL, 0, 16384);
+    write_pattern(b, NULL, 0, 16384);
+    write_pattern(c, NULL, 0, 16384);
+
+    RhHashResult h;
+    hash_path(a, &h);
+
+    RhErr err = RH_ERR_INVALID;
+    RhStore *store = store_open(db, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    add_rom_game_on(store, "aaaa0001", "gb", "gb/GameA", "GameA", "a.nes",
+                    16384, &h, NULL);
+    add_rom_game_on(store, "bbbb0001", "nes", "nes/GameA", "GameA", "a.nes",
+                    16384, &h, NULL);
+
+    RhDedupOptions options = {.root = root};
+    GPtrArray *groups = NULL;
+    RhDedupStats stats;
+    g_assert_cmpint(rh_dedup_report(store, &options, &groups, &stats), ==, RH_OK);
+    g_assert_cmpuint(stats.clusters, ==, 0);
+    g_ptr_array_unref(groups);
+
+    /* 同平台内再加入一份相同内容：只形成 gb 的 2 份簇，不把 nes 并进来。 */
+    add_rom_game_on(store, "cccc0001", "gb", "gb/GameB", "GameB", "b.nes",
+                    16384, &h, NULL);
+    g_assert_cmpint(rh_dedup_report(store, &options, &groups, &stats), ==, RH_OK);
+    g_assert_cmpuint(stats.clusters, ==, 1);
+    RhDupGroup *group = g_ptr_array_index(groups, 0);
+    g_assert_cmpuint(group->members->len, ==, 2);
+    for (guint i = 0; i < group->members->len; i++) {
+        RhDupMember *member = g_ptr_array_index(group->members, i);
+        g_assert_cmpstr(member->platform, ==, "gb");
+    }
+    g_ptr_array_unref(groups);
+
+    RhDedupOptions nes_only = {.root = root, .platform = "nes"};
+    g_assert_cmpint(rh_dedup_report(store, &nes_only, &groups, &stats), ==, RH_OK);
+    g_assert_cmpuint(stats.clusters, ==, 0);
+    g_ptr_array_unref(groups);
+
+    store_close(store);
+    remove_db_files(db);
+    g_rmdir(dbdir);
+    g_rmdir(root);
+    g_free(db);
+    g_free(dbdir);
+    g_free(root);
+    g_free(a);
+    g_free(b);
+    g_free(c);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -593,9 +821,15 @@ int main(int argc, char **argv)
     g_test_add_func("/dedup/hash-skip", test_hash_skip);
     g_test_add_func("/dedup/report-and-backfill", test_report_and_backfill);
     g_test_add_func("/dedup/check-file", test_check_file);
-    g_test_add_func("/dedup/import-coexist", test_import_coexist);
-    g_test_add_func("/dedup/import-coexist-same-name",
-                    test_import_coexist_same_name);
+    g_test_add_func("/dedup/platform-scoped-groups", test_platform_scoped_groups);
+    g_test_add_func("/dedup/import-separate-keeps-name",
+                    test_import_separate_keeps_name);
+    g_test_add_func("/dedup/import-separate-unique-dir",
+                    test_import_separate_unique_dir);
+    g_test_add_func("/dedup/import-merge-diff-name",
+                    test_import_merge_diff_name_keeps_name);
+    g_test_add_func("/dedup/import-merge-same-name-coexist",
+                    test_import_merge_same_name_coexist);
     g_test_add_func("/dedup/import-overwrite", test_import_overwrite);
     return g_test_run();
 }

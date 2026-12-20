@@ -12,14 +12,16 @@ public:
     SettingsDialog(const QString &dbPath, const QString &root,
                    QWidget *parent = nullptr);
 
+    /* 用户点了「切换库目录…」：由调用方走与菜单项相同的选目录/生效流程。 */
+    bool switchRequested() const { return m_switchRequested; }
+
 private:
-    void browseRoot();
+    void requestSwitch();
     void openDirectory(const QString &path);
-    void save();
 
     QString m_dbPath;
-    QString m_root;
     QLineEdit *m_rootEdit = nullptr;
+    bool m_switchRequested = false;
 };
 
 #endif /* RH_GUI_SETTINGS_DIALOG_H */

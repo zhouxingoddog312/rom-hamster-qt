@@ -272,7 +272,9 @@ int main(int argc, char *argv[])
                 QCoreApplication::translate(
                     "rom-hamster",
                     "%1 does not contain a ROM library (no romhamster.db).\n"
-                    "Create a new empty library here?")
+                    "This path is remembered from the last time the program ran.\n\n"
+                    "Choose Yes to create a new empty library here, or No to choose "
+                    "another directory.")
                     .arg(QDir::toNativeSeparators(newRoot)),
                 QMessageBox::Yes | QMessageBox::No,
                 QMessageBox::Yes);

@@ -5,30 +5,30 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
-#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSettings>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include "config-paths.h"
 
-SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root, QWidget *parent)
-    : QDialog(parent), m_dbPath(dbPath), m_root(root)
+SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root,
+                               QWidget *parent)
+    : QDialog(parent), m_dbPath(dbPath)
 {
     setWindowTitle(tr("Program Settings"));
     resize(680, 0);
 
-    m_rootEdit = new QLineEdit(m_root, this);
-    auto *browseButton = new QPushButton(tr("Browse"), this);
+    m_rootEdit = new QLineEdit(root, this);
+    m_rootEdit->setReadOnly(true);
+    auto *switchButton = new QPushButton(tr("Switch Library Directory…"), this);
     auto *rootRow = new QHBoxLayout();
     rootRow->addWidget(m_rootEdit, 1);
-    rootRow->addWidget(browseButton);
+    rootRow->addWidget(switchButton);
 
     auto *dbEdit = new QLineEdit(QDir::toNativeSeparators(m_dbPath), this);
     dbEdit->setReadOnly(true);
@@ -55,12 +55,14 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root, QWidg
     form->addRow(tr("Data directory:"), dataRow);
 
     auto *note = new QLabel(
-        tr("Changing the library root takes effect after restarting the program. "
-           "Platform rules, DAT sources, and front-end specs are edited from the Settings menu."),
+        tr("The library directory is switched from Manage Games ▸ Switch Library "
+           "Directory (Ctrl+O) and takes effect immediately; this dialog only "
+           "shows the current paths. Platform rules, DAT sources, and front-end "
+           "specs are edited from the Settings menu."),
         this);
     note->setWordWrap(true);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     rh_ui::localizeStandardButtons(buttons);
 
     auto *layout = new QVBoxLayout(this);
@@ -68,24 +70,18 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root, QWidg
     layout->addWidget(note);
     layout->addWidget(buttons);
 
-    connect(browseButton, &QPushButton::clicked, this, &SettingsDialog::browseRoot);
+    connect(switchButton, &QPushButton::clicked, this, &SettingsDialog::requestSwitch);
     connect(openConfig, &QPushButton::clicked, this,
             [this]() { openDirectory(guiConfigDir()); });
     connect(openData, &QPushButton::clicked, this,
             [this]() { openDirectory(guiDataDir()); });
-    connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::save);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
 
-void SettingsDialog::browseRoot()
+void SettingsDialog::requestSwitch()
 {
-    const QString start = m_rootEdit->text().isEmpty()
-        ? QDir::homePath()
-        : m_rootEdit->text();
-    const QString dir = QFileDialog::getExistingDirectory(
-        this, tr("Select ROM Library Root Directory"), start);
-    if (!dir.isEmpty())
-        m_rootEdit->setText(QDir::toNativeSeparators(dir));
+    m_switchRequested = true;
+    accept();
 }
 
 void SettingsDialog::openDirectory(const QString &path)
@@ -99,30 +95,4 @@ void SettingsDialog::openDirectory(const QString &path)
         return;
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-}
-
-void SettingsDialog::save()
-{
-    const QString root = QDir::fromNativeSeparators(m_rootEdit->text().trimmed());
-    if (root.isEmpty()) {
-        QMessageBox::warning(this, tr("Program Settings"),
-                             tr("The library root cannot be empty."));
-        return;
-    }
-    if (!QFileInfo(root).isDir() && !QDir().mkpath(root)) {
-        QMessageBox::warning(this, tr("Program Settings"),
-                             tr("Cannot create the library root: %1")
-                                 .arg(QDir::toNativeSeparators(root)));
-        return;
-    }
-
-    if (root != m_root) {
-        QSettings settings;
-        settings.setValue(QStringLiteral("library/root"), root);
-        settings.sync();
-        QMessageBox::information(
-            this, tr("Program Settings"),
-            tr("The library root has been updated. Restart the program to open the new library."));
-    }
-    accept();
 }

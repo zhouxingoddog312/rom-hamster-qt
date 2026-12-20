@@ -1292,7 +1292,7 @@ ROM_ROOT = /home/zhoux/roms
 | 详情页（媒体同窗） | 元数据 `QFormLayout`/`QGridLayout` + 8 类资源分页（`QTabWidget`/`QStackedWidget`：ROM文件/封面/截图/视频/横幅/合成图/说明/补丁），与游戏目录的 8 个子目录一一对应。图片经 `QImageReader` 在工作线程解码、按控件尺寸缩放、磁盘缩略图缓存（键 = 路径+mtime+尺寸，目录 `QStandardPaths::CacheLocation/thumbs`）；视频默认 `QDesktopServices::openUrl` 交外部播放器，启用 Qt Multimedia 构建时用 `QMediaPlayer` + `QVideoWidget` 内嵌播放；说明文本用只读 `QPlainTextEdit` 显示原文（**不解析 Markdown**） |
 | 详情页文件级操作 | ROM 分页与各媒体分页提供 `Import / Replace…`、`Rename…`、`Delete…`；缺失文件的点击状态列即可补入。替换与删除都把旧文件移入**回收库**（`<库根>/.trash/`，不再用 `QFile::moveToTrash`）；删除只移除该文件名对应的记录行，不动同目录其他文件，若是最后一个文件则连同游戏记录一起快照；改名要求后缀不变且目标不存在，失败保留原名；替换后摘要变化会提示并更新 `size`/哈希 |
 | 设置菜单 | `Settings` 菜单：程序设置（库根目录、库文件、配置/数据目录）、平台规则、DAT 源清单、前端规格、打开配置目录。后三类可在内置编辑器里直接改并写回用户覆盖文件（`~/.config/rom-hamster`，Windows 为 `%APPDATA%\rom-hamster`），保存前做语法校验 |
-| 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（忽略/共存/覆盖 + 应用到全部） |
+| 其他对话框 | `DAT Sources…`（列清单平台/本地状态、检查更新、下载、导入索引）、`Find Duplicates…`（重复簇、补算缺失摘要）、导出对话框（前端规格、名字模式、输出目录）、导入前重复处置对话框（跳过/作为独立游戏/归入已有游戏/覆盖已有文件 + 应用到全部；同批次重复同样提示） |
 | 图标与元数据 | 素材在 `resources/icons/`：`rom-hamster.svg` 为源文件，`rom-hamster-{16,32,48,256}.png` 由它导出并入库；GUI 用 `QIcon` 从 `.qrc` 的 `/icons` 前缀逐尺寸组装（SVG 不入 `.qrc`，不引 QtSvg）；构建从 `rom-hamster-256.png` 生成 `.ico`；Linux `.desktop`（`Exec=rom-hamster-gui`）+ AppStream metainfo（含截图与发布说明）+ man page |
 | 国际化 | CLI：gettext，msgid 用英文，提供 `zh_CN` `.po`；GUI：Qt Linguist，`.ts` 源文件 + `.qm` 编译进 `.qrc`。AppStream 描述必须英文。核心库不含任何用户可见字符串，两套 i18n 互不重叠。Qt 自带标准按钮（Yes/No/Close/Save…）的文案依赖 qtbase 翻译文件，只在装了该文件时才本地化，因此标准按钮统一走 `src/gui/dialog-buttons.h` 显式赋译名（消息框由事件过滤器处理）；带详情区的导入确认框自绘，不用 `QMessageBox::setDetailedText` |
 | 首次运行 | CLI：没有 `init` 子命令；用 `--db PATH` 打开或新建库（缺省 `ROM_HAMSTER_DB` → `./romhamster.db`）。GUI：启动即 `QFileDialog::getExistingDirectory` 选目录，选完建 `<ROM_ROOT>/romhamster.db` 并进入主窗口，不插入欢迎页 |
@@ -1651,12 +1651,16 @@ MinGW 运行时，再用仅含 `System32` 的 PATH 自检）、`packaging/make-d
 - schema v6：`roms.canon_sha1`、`media.crc32/sha1` 与五个查询索引；`rh-hash` 新增
   `skip_bytes`，按容器头规则跳过 NES 16 字节 / SNES 512 字节后再算 SHA1。
 - `dedup` 模块：去头判定、`backfill` 补算缺失摘要、按
-  `COALESCE(NULLIF(canon_sha1,''), sha1)` 出簇、单文件校验；默认按平台隔离，CLI 不传
-  `--platform` 时跨平台比较。
+  `COALESCE(NULLIF(canon_sha1,''), sha1)` 出簇、单文件校验；**始终按 `(platform, 哈希)` 分组**，
+  不带 `--platform` 时不同平台的相同内容也分别成簇；CLI 输出带 `platform=` 字段。
 - CLI：`dedup --root DIR [--db] [--platform] [--media] [--backfill] [--min-size N]`，
   退出码 0（无重复）/1（有重复）/≥2（参数、根目录、库、IO、取消等硬失败）。
-- 导入前逐项处置：忽略（不复制、不入库）、共存（生成 `name (2).ext`，两份都在）、
-  覆盖（旧文件进回收库，原记录摘要更新且不新增行）；GUI 支持"应用到全部"。
+- 导入前逐项处置：内容重复与游戏归属分开——**跳过**、**作为独立游戏**（独立目录、保留原名）、
+  **归入已有游戏**（已有目录内保留原名，仅同名冲突用 `name (2).ext`）、**覆盖已有文件**
+  （仅库内重复可用，旧文件进回收库并更新原记录摘要）；同一次导入的不同来源文件之间也查重
+  （库为空也提示）；GUI 支持"应用到全部"。多碟条目按**整套**一行处置（方案 A）：全部命中同一
+  已有游戏可归入/覆盖，部分命中只能独立/跳过/补全到已有游戏，命中多个不同游戏只能独立/跳过；
+  归入、补全、覆盖时重写原有 m3u 合并全部碟，不允许拆套。
 - 边界：识别只读，不删除任何文件；覆盖失败记 failed 并尽量保留旧文件；缺失文件只计入
   failed/missing，不中断流程。
 

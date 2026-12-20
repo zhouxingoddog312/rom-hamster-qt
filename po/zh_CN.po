@@ -801,8 +801,8 @@ msgstr "已补算 %u 个哈希（%u 个失败或缺失）。\n"
 
 #: src/cli/cmd-dedup.c
 #, c-format
-msgid "[%s] %s  size=%s  copies=%u  wasted=%s\n"
-msgstr "[%s] %s  大小=%s  份数=%u  浪费=%s\n"
+msgid "[%s] %s  platform=%s  size=%s  copies=%u  wasted=%s\n"
+msgstr "[%s] %s  平台=%s  大小=%s  份数=%u  浪费=%s\n"
 
 #: src/cli/cmd-dedup.c
 #, c-format

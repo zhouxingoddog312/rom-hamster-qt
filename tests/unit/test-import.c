@@ -1309,7 +1309,7 @@ static void test_dup_reimport_coexist(void)
     import_once(store, rules, src, lib);
 
     RhImportExecStats stats = import_again(store, rules, src, lib,
-                                           RH_DUP_COEXIST);
+                                           RH_DUP_MERGE);
     g_assert_cmpuint(stats.imported, ==, 1);
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_coexisted, ==, 1);
@@ -1361,8 +1361,14 @@ static void test_reimport_multidisc_coexist(void)
     g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules, &err),
                     ==, RH_OK);
     g_assert_cmpuint(entry->dups->len, ==, 2);
-    g_assert_true(rh_import_dup_set_action(entry, 0, RH_DUP_COEXIST));
-    g_assert_true(rh_import_dup_set_action(entry, 1, RH_DUP_COEXIST));
+    RhImportDupSet set;
+    g_assert_true(rh_import_entry_dup_set(entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_ALL_SAME_GAME);
+    g_assert_true(set.has_library_target);
+    g_assert_cmpuint(set.dup_count, ==, 2);
+    g_assert_cmpuint(set.rom_total, ==, 2);
+    rh_import_dup_set_clear(&set);
+    g_assert_true(rh_import_entry_set_dup_action(entry, RH_DUP_MERGE));
 
     rh_import_plan_detect_collisions(plan, lib);
     entry->collision_action = RH_COLLISION_SKIP;
@@ -1378,8 +1384,20 @@ static void test_reimport_multidisc_coexist(void)
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_coexisted, ==, 2);
 
+    /* 归入已有游戏：重写原 m3u，包含原有碟和新加入的碟，不生成 "(2).m3u"。 */
     gchar *m3u = g_build_filename(lib, "psp", "jie", "jie.m3u", NULL);
+    gchar *m3u2 = g_build_filename(lib, "psp", "jie", "jie (2).m3u", NULL);
     g_assert_true(g_file_test(m3u, G_FILE_TEST_EXISTS));
+    g_assert_false(g_file_test(m3u2, G_FILE_TEST_EXISTS));
+    gchar *content = NULL;
+    gsize content_len = 0;
+    g_assert_true(g_file_get_contents(m3u, &content, &content_len, NULL));
+    g_assert_nonnull(strstr(content, "jie (Disc 1).cso\n"));
+    g_assert_nonnull(strstr(content, "jie (Disc 2).cso\n"));
+    g_assert_nonnull(strstr(content, "jie (Disc 1) (2).cso\n"));
+    g_assert_nonnull(strstr(content, "jie (Disc 2) (2).cso\n"));
+    g_free(content);
+    g_free(m3u2);
     g_free(m3u);
 
     rh_import_plan_free(plan);
@@ -2035,6 +2053,254 @@ static void test_clean_game_name(void)
     g_free(src);
 }
 
+/* 同一次导入的不同来源文件内容相同：即使库为空也要提示，并可按「作为
+ * 独立游戏」各自导入、保留原文件名，不能自动加 "(2)"。 */
+static void test_batch_duplicates(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src, "gb/Alpha/Alpha.gb", "same-batch-content");
+    write_file(src, "gb/Beta/Beta.gb", "same-batch-content");
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 2);
+
+    RhStore *store = open_store_at(lib);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules,
+                                                     &err), ==, RH_OK);
+    g_assert_cmpint(err, ==, RH_OK);
+
+    RhImportPlanEntry *alpha = find(plan, "Alpha");
+    RhImportPlanEntry *beta = find(plan, "Beta");
+    g_assert_nonnull(alpha);
+    g_assert_nonnull(beta);
+    g_assert_cmpuint(alpha->dups->len, ==, 0);
+    g_assert_cmpuint(beta->dups->len, ==, 1);
+    RhImportDup *dup = g_ptr_array_index(beta->dups, 0);
+    g_assert_true(dup->from_batch);
+    g_assert_null(dup->existing_game_id);
+    g_assert_cmpstr(dup->existing_game_dir, ==, "gb/Alpha");
+    g_assert_cmpstr(dup->existing_name, ==, "Alpha");
+    g_assert_cmpint(dup->action, ==, RH_DUP_IGNORE);
+
+    /* 同批次重复没有库内旧文件，不能覆盖。 */
+    g_assert_false(rh_import_dup_set_action(beta, dup->rom_index,
+                                            RH_DUP_OVERWRITE));
+    g_assert_true(rh_import_dup_set_action(beta, dup->rom_index,
+                                           RH_DUP_SEPARATE));
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 2);
+    g_assert_cmpuint(stats.skipped, ==, 0);
+    gchar *a = g_build_filename(lib, "gb/Alpha/Alpha.gb", NULL);
+    gchar *b = g_build_filename(lib, "gb/Beta/Beta.gb", NULL);
+    gchar *b2 = g_build_filename(lib, "gb/Beta/Beta (2).gb", NULL);
+    g_assert_true(g_file_test(a, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(b, G_FILE_TEST_EXISTS));
+    g_assert_false(g_file_test(b2, G_FILE_TEST_EXISTS));
+    g_free(a);
+    g_free(b);
+    g_free(b2);
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+/* 多碟部分重复：补全到已有游戏只加缺少的碟，并重写原 m3u 包含全部碟。 */
+static void test_multidisc_partial_fill(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src1 = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *src2 = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *src3 = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    write_file(src1, "psp/Game (Disc 1).cso", "disc-one");
+    write_file(src1, "psp/Game (Disc 2).cso", "disc-two");
+    write_file(src2, "psp/Game (Disc 1).cso", "disc-one");
+    write_file(src2, "psp/Game (Disc 3).cso", "disc-three");
+    write_file(src3, "psp/Game (Disc 1).cso", "disc-one");
+    write_file(src3, "psp/Game (Disc 4).cso", "disc-four");
+
+    RhStore *store = open_store_at(lib);
+    RhErr err = RH_OK;
+    RhImportPlan *first = rh_import_plan_scan(rules, src1, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    RhImportExecOptions first_options = {0};
+    first_options.root = lib;
+    first_options.source_dir = src1;
+    first_options.generate_m3u = TRUE;
+    RhImportExecStats first_stats;
+    g_assert_cmpint(rh_import_execute(store, rules, first, &first_options,
+                                      &first_stats), ==, RH_OK);
+    g_assert_cmpuint(first_stats.imported, ==, 1);
+    rh_import_plan_free(first);
+
+    /* 来源有两张碟，只有 Disc 1 命中已有游戏 → 部分重复。 */
+    RhImportPlan *plan = rh_import_plan_scan(rules, src2, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    RhImportPlanEntry *entry = g_ptr_array_index(plan->entries, 0);
+    g_assert_cmpuint(entry->roms->len, ==, 2);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules,
+                                                     &err), ==, RH_OK);
+    g_assert_cmpuint(entry->dups->len, ==, 1);
+
+    RhImportDupSet set;
+    g_assert_true(rh_import_entry_dup_set(entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_PARTIAL_SAME_GAME);
+    g_assert_cmpuint(set.dup_count, ==, 1);
+    g_assert_cmpuint(set.rom_total, ==, 2);
+    g_assert_nonnull(set.game_id);
+    g_assert_cmpstr(set.game_dir, ==, "psp/Game");
+    rh_import_dup_set_clear(&set);
+
+    g_assert_false(rh_import_entry_set_dup_action(entry, RH_DUP_MERGE));
+    g_assert_false(rh_import_entry_set_dup_action(entry, RH_DUP_OVERWRITE));
+    g_assert_true(rh_import_entry_set_dup_action(entry, RH_DUP_FILL));
+
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src2;
+    options.generate_m3u = TRUE;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    g_assert_cmpuint(stats.dup_ignored, ==, 1);
+    gchar *d1 = g_build_filename(lib, "psp/Game/Game (Disc 1).cso", NULL);
+    gchar *d2 = g_build_filename(lib, "psp/Game/Game (Disc 2).cso", NULL);
+    gchar *d3 = g_build_filename(lib, "psp/Game/Game (Disc 3).cso", NULL);
+    gchar *d1b = g_build_filename(lib, "psp/Game/Game (Disc 1) (2).cso", NULL);
+    gchar *m3u = g_build_filename(lib, "psp/Game/Game.m3u", NULL);
+    g_assert_true(g_file_test(d1, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(d2, G_FILE_TEST_EXISTS));
+    g_assert_true(g_file_test(d3, G_FILE_TEST_EXISTS));
+    g_assert_false(g_file_test(d1b, G_FILE_TEST_EXISTS));
+    gchar *content = NULL;
+    gsize content_len = 0;
+    g_assert_true(g_file_get_contents(m3u, &content, &content_len, NULL));
+    g_assert_nonnull(strstr(content, "Game (Disc 1).cso\n"));
+    g_assert_nonnull(strstr(content, "Game (Disc 2).cso\n"));
+    g_assert_nonnull(strstr(content, "Game (Disc 3).cso\n"));
+    g_free(content);
+    g_free(m3u);
+    g_free(d1b);
+    g_free(d3);
+    g_free(d2);
+    g_free(d1);
+    rh_import_plan_free(plan);
+
+    /* 部分重复整套选择跳过：未命中的 Disc 3 也不能导入。 */
+    RhImportPlan *skip_plan = rh_import_plan_scan(rules, src3, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    RhImportPlanEntry *skip_entry = g_ptr_array_index(skip_plan->entries, 0);
+    g_assert_cmpuint(skip_entry->roms->len, ==, 2);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(skip_plan, store, lib,
+                                                     rules, &err), ==, RH_OK);
+    g_assert_true(rh_import_entry_dup_set(skip_entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_PARTIAL_SAME_GAME);
+    rh_import_dup_set_clear(&set);
+    g_assert_true(rh_import_entry_set_dup_action(skip_entry, RH_DUP_IGNORE));
+    RhImportExecOptions skip_options = {0};
+    skip_options.root = lib;
+    skip_options.source_dir = src3;
+    skip_options.generate_m3u = TRUE;
+    RhImportExecStats skip_stats;
+    g_assert_cmpint(rh_import_execute(store, rules, skip_plan, &skip_options,
+                                      &skip_stats), ==, RH_OK);
+    g_assert_cmpuint(skip_stats.skipped, ==, 1);
+    g_assert_cmpuint(skip_stats.imported, ==, 0);
+    gchar *d4 = g_build_filename(lib, "psp/Game/Game (Disc 4).cso", NULL);
+    g_assert_false(g_file_test(d4, G_FILE_TEST_EXISTS));
+    g_free(d4);
+    rh_import_plan_free(skip_plan);
+
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src1);
+    remove_tree(src2);
+    remove_tree(src3);
+    remove_tree(lib);
+    g_free(src1);
+    g_free(src2);
+    g_free(src3);
+    g_free(lib);
+}
+
+/* 多碟整套分类：多个已有目标时禁止归入/覆盖，只允许独立或跳过。 */
+static void test_multidisc_dup_set_classification(void)
+{
+    RhImportPlanEntry entry;
+    memset(&entry, 0, sizeof entry);
+    entry.roms = g_ptr_array_new_with_free_func(g_free);
+    entry.dups = g_ptr_array_new();
+    g_ptr_array_add(entry.roms, g_strdup("Game (Disc 1).cso"));
+    g_ptr_array_add(entry.roms, g_strdup("Game (Disc 2).cso"));
+
+    RhImportDup d1;
+    RhImportDup d2;
+    memset(&d1, 0, sizeof d1);
+    memset(&d2, 0, sizeof d2);
+    d1.rom_index = 0;
+    d2.rom_index = 1;
+    d1.existing_game_id = (gchar *)"A";
+    d1.existing_game_dir = (gchar *)"psp/A";
+    d1.existing_name = (gchar *)"A";
+    d2.existing_game_id = (gchar *)"B";
+    d2.existing_game_dir = (gchar *)"psp/B";
+    d2.existing_name = (gchar *)"B";
+    g_ptr_array_add(entry.dups, &d1);
+    g_ptr_array_add(entry.dups, &d2);
+
+    RhImportDupSet set;
+    g_assert_true(rh_import_entry_dup_set(&entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_PARTIAL_MULTI_GAME);
+    g_assert_null(set.game_id);
+    rh_import_dup_set_clear(&set);
+    g_assert_false(rh_import_entry_set_dup_action(&entry, RH_DUP_MERGE));
+    g_assert_false(rh_import_entry_set_dup_action(&entry, RH_DUP_FILL));
+    g_assert_false(rh_import_entry_set_dup_action(&entry, RH_DUP_OVERWRITE));
+    g_assert_true(rh_import_entry_set_dup_action(&entry, RH_DUP_SEPARATE));
+
+    /* 全部命中同一个库内已有游戏：允许覆盖。 */
+    d2.existing_game_id = d1.existing_game_id;
+    d2.existing_game_dir = d1.existing_game_dir;
+    d2.existing_name = d1.existing_name;
+    g_assert_true(rh_import_entry_dup_set(&entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_ALL_SAME_GAME);
+    g_assert_true(set.has_library_target);
+    rh_import_dup_set_clear(&set);
+    g_assert_false(rh_import_entry_set_dup_action(&entry, RH_DUP_FILL));
+    g_assert_true(rh_import_entry_set_dup_action(&entry, RH_DUP_OVERWRITE));
+
+    /* 同批次目标没有库内旧文件：不能覆盖，但可以归入。 */
+    d1.from_batch = TRUE;
+    d2.from_batch = TRUE;
+    d1.existing_game_id = NULL;
+    d2.existing_game_id = NULL;
+    g_assert_true(rh_import_entry_dup_set(&entry, &set));
+    g_assert_cmpint(set.kind, ==, RH_DUP_SET_ALL_SAME_GAME);
+    g_assert_false(set.has_library_target);
+    rh_import_dup_set_clear(&set);
+    g_assert_false(rh_import_entry_set_dup_action(&entry, RH_DUP_OVERWRITE));
+    g_assert_true(rh_import_entry_set_dup_action(&entry, RH_DUP_MERGE));
+
+    g_ptr_array_free(entry.dups, TRUE);
+    g_ptr_array_free(entry.roms, TRUE);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -2060,6 +2326,9 @@ int main(int argc, char **argv)
     g_test_add_func("/import/collision-overwrite", test_collision_overwrite);
     g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
     g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);
+    g_test_add_func("/import/batch-duplicates", test_batch_duplicates);
+    g_test_add_func("/import/multidisc-dup-set", test_multidisc_dup_set_classification);
+    g_test_add_func("/import/multidisc-partial-fill", test_multidisc_partial_fill);
     g_test_add_func("/import/multidisc-reimport-coexist", test_reimport_multidisc_coexist);
     g_test_add_func("/import/execute-rollback", test_execute_rollback);
     g_test_add_func("/import/execute-cancel", test_execute_cancel);
