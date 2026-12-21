@@ -143,8 +143,8 @@ NES 头的同内容 ROM；三者应判为同一簇。
       勾选「直接永久删除」时文件从磁盘消失且不进回收库（主窗口「删除游戏」只有是/否，不进此流程）
 - [ ] `Find Duplicates` 列出重复簇；勾选「Compute missing hashes」后 Scan，
       缺失计数减少（正常导入的 ROM 导入时已有哈希，无需补算），关闭对话框后主窗口可正常操作
-- [ ] `rom-hamster dedup --root <准备目录>` 列出 1 个簇含三份（含带头那份），带 `platform=` 字段，退出码 **1**
-- [ ] 无重复目录退出码 **0**；参数/库/IO 错误退出码 **2**
+- [x] `rom-hamster dedup --root <准备目录>` 列出 1 个簇含三份（含带头那份），带 `platform=` 字段，退出码 **1**
+- [x] 无重复目录退出码 **0**；参数/库/IO 错误退出码 **2**
 
 ## 9. 功能走查 D：DAT
 
@@ -153,7 +153,7 @@ NES 头的同内容 ROM；三者应判为同一簇。
 - [ ] 「更新」下载时进度条推进，取消后线程退出（窗口可正常关闭）
 - [ ] 拔网线/挂起后重试，能续传并最终通过 sha1 校验
 - [ ] 更新完成后选择导入索引，`stats` 中 DAT 匹配数增加
-- [ ] `rom-hamster dat update --check --quiet` 无输出；已最新 0、有更新 1、出错 2
+- [x] `rom-hamster dat update --check --quiet` 无输出；已最新 0、有更新 1、出错 2
 - [ ] 多碟/标准名：导入唯一命中 DAT 时可选标准文件名，改名失败保留原名
 
 ## 10. 功能走查 E：设置菜单与配置覆盖
@@ -171,13 +171,13 @@ NES 头的同内容 ROM；三者应判为同一簇。
 
 ## 11. 命令面回归（Linux 与 Windows 各一遍）
 
-- [ ] `list`（含 `search` 别名）、`show`、`edit`、`delete`、`stats`、`export`、`trash` 均可用
-- [ ] `delete --with-files` 后条目出现在 `trash list`；`trash restore` 还原文件与记录，
+- [x] `list`（含 `search` 别名）、`show`、`edit`、`delete`、`stats`、`export`、`trash` 均可用
+- [x] `delete --with-files` 后条目出现在 `trash list`；`trash restore` 还原文件与记录，
       `trash purge` / `trash clean` 才真正删除磁盘文件
-- [ ] `export` 三份前端规格产物可被 ES-DE / ES / Pegasus 正常读取
-- [ ] `dat import/list/sources` 可用
-- [ ] `dedup`、`dat` 的中文文案在 `LANG=zh_CN.UTF-8` 下正常，无 `?` 乱码
-- [ ] 未知子命令返回 2 并打印用法
+- [x] `export` 三份前端规格产物可被 ES-DE / ES / Pegasus 正常读取
+- [x] `dat import/list/sources` 可用
+- [x] `dedup`、`dat` 的中文文案在 `LANG=zh_CN.UTF-8` 下正常，无 `?` 乱码
+- [x] 未知子命令返回 2 并打印用法
 
 ## 12. §14.1 性能记录（10000 条测试库，参考机型）
 
