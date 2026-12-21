@@ -1903,14 +1903,31 @@ gboolean rh_import_entry_set_dup_action(RhImportPlanEntry *entry,
  * ========================================================================= */
 
 typedef struct {
+    gchar *src;   /* 来源显示名（basename）；NULL 表示生成物（如 m3u） */
+    gchar *dst;   /* 最终落盘的完整路径 */
+} WriteMapping;
+
+typedef struct {
     GPtrArray *files;   /* gchar*：本次落盘的最终路径 */
     GPtrArray *dirs;    /* gchar*：本次真正创建的目录，按创建顺序 */
+    GPtrArray *maps;    /* WriteMapping*：来源 → 落盘名，供结果详情逐行展示 */
 } EntryWrites;
+
+static void write_mapping_free(gpointer data)
+{
+    WriteMapping *map = data;
+    if (map == NULL)
+        return;
+    g_free(map->src);
+    g_free(map->dst);
+    g_free(map);
+}
 
 static void entry_writes_init(EntryWrites *writes)
 {
     writes->files = g_ptr_array_new_with_free_func(g_free);
     writes->dirs = g_ptr_array_new_with_free_func(g_free);
+    writes->maps = g_ptr_array_new_with_free_func(write_mapping_free);
 }
 
 /* 释放列表；rollback 为 TRUE 时先删文件，再从深到浅删本次创建的目录。 */
@@ -1931,6 +1948,10 @@ static void entry_writes_free(EntryWrites *writes, gboolean rollback)
         }
         g_ptr_array_free(writes->dirs, TRUE);
         writes->dirs = NULL;
+    }
+    if (writes->maps != NULL) {
+        g_ptr_array_free(writes->maps, TRUE);
+        writes->maps = NULL;
     }
 }
 
@@ -2246,41 +2267,89 @@ static void remember_file(EntryWrites *writes, const gchar *path)
     g_ptr_array_add(writes->files, g_strdup(path));
 }
 
-/* 本次条目实际落盘的文件名（相对游戏目录，统一用 '/'），写进 job_items
- * 的 message 供导入结果逐条显示“导入后的文件名”。 */
-static gchar *import_written_names(const RhImportExecOptions *options,
-                                   const gchar *game_dir,
-                                   const EntryWrites *writes)
+static void remember_mapping(EntryWrites *writes, const gchar *src,
+                             const gchar *dst)
 {
-    if (writes == NULL || writes->files == NULL || writes->files->len == 0)
-        return NULL;
+    if (writes == NULL || writes->maps == NULL || dst == NULL)
+        return;
+    WriteMapping *map = g_new0(WriteMapping, 1);
+    map->src = src != NULL && src[0] != '\0' ? g_strdup(src) : NULL;
+    map->dst = g_strdup(dst);
+    g_ptr_array_add(writes->maps, map);
+}
 
+/* 把落盘完整路径换算成相对游戏目录的 '/' 路径。 */
+static gchar *written_relative(const RhImportExecOptions *options,
+                               const gchar *game_dir, const gchar *full)
+{
     gchar *prefix = game_dir != NULL && game_dir[0] != '\0'
         ? g_build_filename(options->root, game_dir, NULL)
         : g_strdup(options->root);
     const gsize plen = strlen(prefix);
+    const gchar *rel = full;
+    if (g_str_has_prefix(full, prefix)) {
+        const gchar *rest = full + plen;
+        if (*rest == G_DIR_SEPARATOR || *rest == '/')
+            rel = rest + 1;
+    }
+    gchar *out = g_strdup(rel);
+    for (gchar *p = out; *p != '\0'; p++) {
+        if (*p == '\\' || *p == '/')
+            *p = '/';
+    }
+    g_free(prefix);
+    return out;
+}
+
+/* 本次条目实际落盘的文件名（相对游戏目录，统一用 '/'），写进 job_items
+ * 的 message 供导入结果逐条显示。带结构化映射时以 RH_WRITES_MAGIC 开头：
+ * 每行 "源名\t入库名"，生成物（m3u）源名为空；单行时 GUI 仍按旧格式显示。 */
+static gchar *import_written_names(const RhImportExecOptions *options,
+                                   const gchar *game_dir,
+                                   const EntryWrites *writes)
+{
+    if (writes == NULL)
+        return NULL;
+    if ((writes->files == NULL || writes->files->len == 0) &&
+        (writes->maps == NULL || writes->maps->len == 0))
+        return NULL;
+
+    if (writes->maps != NULL && writes->maps->len > 0) {
+        GString *out = g_string_new(RH_WRITES_MAGIC "\n");
+        for (guint i = 0; i < writes->maps->len; i++) {
+            const WriteMapping *map = g_ptr_array_index(writes->maps, i);
+            gchar *rel = written_relative(options, game_dir, map->dst);
+            if (map->src != NULL && map->src[0] != '\0') {
+                gchar *src = g_strdup(map->src);
+                for (gchar *p = src; *p != '\0'; p++) {
+                    if (*p == '\\' || *p == '/')
+                        *p = '/';
+                }
+                g_string_append_printf(out, "%s\t%s\n", src, rel);
+                g_free(src);
+            } else {
+                g_string_append_printf(out, "\t%s\n", rel);
+            }
+            g_free(rel);
+        }
+        return g_string_free(out, FALSE);
+    }
 
     GString *out = g_string_new(NULL);
     guint shown = 0;
     for (guint i = 0; i < writes->files->len; i++) {
-        const gchar *full = g_ptr_array_index(writes->files, i);
-        const gchar *rel = full;
-        if (g_str_has_prefix(full, prefix)) {
-            const gchar *rest = full + plen;
-            if (*rest == G_DIR_SEPARATOR || *rest == '/')
-                rel = rest + 1;
-        }
         if (shown >= 6) {
             g_string_append(out, "…");
             break;
         }
         if (out->len > 0)
             g_string_append(out, ", ");
-        for (const gchar *p = rel; *p != '\0'; p++)
-            g_string_append_c(out, (*p == '\\' || *p == '/') ? '/' : *p);
+        gchar *rel = written_relative(
+            options, game_dir, g_ptr_array_index(writes->files, i));
+        g_string_append(out, rel);
+        g_free(rel);
         shown++;
     }
-    g_free(prefix);
     if (out->len == 0) {
         g_string_free(out, TRUE);
         return NULL;
@@ -3313,6 +3382,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_ptr_array_add(overwrites, item);
             if (stats != NULL)
                 stats->dup_overwritten++;
+            remember_mapping(&writes, display, dst);
             g_free(stored_name);
             g_free(dst);
             g_free(sha1);
@@ -3329,6 +3399,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 stats->dup_merged++;
         }
         remember_file(&writes, dst);
+        gchar *final_dst = g_strdup(dst);
 
         RhRomFile *rom = rh_rom_file_new();
         rom->filename = g_strdup(stored_name);
@@ -3360,6 +3431,8 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                     !g_file_test(renamed_dst, G_FILE_TEST_EXISTS) &&
                     g_rename(dst, renamed_dst) == 0) {
                     remember_file(&writes, renamed_dst);
+                    g_free(final_dst);
+                    final_dst = g_strdup(renamed_dst);
                     g_free(rom->filename);
                     rom->filename = safe;
                     safe = NULL;
@@ -3375,6 +3448,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_free(safe);
         }
 
+        /* 记录源名 → 最终入库名（含 DAT 改名与共存编号），结果详情按行展示。 */
+        remember_mapping(&writes, display, final_dst);
+        g_free(final_dst);
         g_ptr_array_add(group->roms, rom);
         g_free(stored_name);
         g_free(dst);
@@ -3435,6 +3511,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         g_free(src);
         if (err == RH_OK) {
             remember_file(&writes, dst);
+            remember_mapping(&writes, m->filename, dst);
             RhMediaFile *media_file = rh_media_file_new();
             media_file->kind = g_strdup(m->kind);
             media_file->filename = g_strdup(stored);
@@ -3494,6 +3571,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         g_free(src);
         if (err == RH_OK) {
             remember_file(&writes, dst);
+            remember_mapping(&writes, display, dst);
             RhMediaFile *patch = rh_media_file_new();
             patch->kind = g_strdup("patcher");
             patch->filename = g_strdup(stored);
@@ -3597,8 +3675,10 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
 
             gchar *dst = target_path(options, attach_dir, playlist_name);
             err = write_text_atomic(dst, playlist->str, &error);
-            if (err == RH_OK)
+            if (err == RH_OK) {
                 remember_file(&writes, dst);
+                remember_mapping(&writes, NULL, dst);
+            }
             g_free(dst);
             g_free(playlist_name);
             g_string_free(playlist, TRUE);

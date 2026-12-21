@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QStringList>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -74,6 +75,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
          tr("Action")});
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setWordWrap(true);
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setStretchLastSection(true);
 
@@ -94,33 +96,56 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 
                 const QString entryName = entry->name != nullptr
                     ? QString::fromUtf8(entry->name) : QString();
-                QString source = tr("%1 (%2 discs)")
+                /* 类似度列只放真实相似度；“重复几张碟”放到来源列说明整套情况，
+                 * 已有文件列逐行列出命中的具体 ROM（源文件 → 库内/本批文件）。 */
+                QString source = tr("%1 (%2 discs, %3/%4 duplicated)")
                                      .arg(entryName)
+                                     .arg(set.rom_total)
+                                     .arg(set.dup_count)
                                      .arg(set.rom_total);
-                QString existing;
-                if (set.kind == RH_DUP_SET_PARTIAL_MULTI_GAME) {
-                    existing = tr("Multiple existing games");
-                } else {
-                    existing = QString::fromUtf8(set.game_dir);
-                    if (set.game_name != nullptr)
-                        existing += QStringLiteral(" / ") +
-                                    QString::fromUtf8(set.game_name);
-                    if (set.game_id == nullptr)
-                        existing = tr("This import batch: %1").arg(existing);
-                }
+                QStringList existingLines;
+                QStringList similarityLines;
                 gint64 dupSize = 0;
                 for (guint j = 0; j < entry->dups->len; j++) {
                     RhImportDup *dup = static_cast<RhImportDup *>(
                         g_ptr_array_index(entry->dups, j));
                     dupSize += dup->size;
+                    QString srcFile;
+                    if (dup->rom_index < entry->roms->len) {
+                        srcFile = QString::fromUtf8(static_cast<const gchar *>(
+                            g_ptr_array_index(entry->roms,
+                                              dup->rom_index)));
+                        const int slash = srcFile.lastIndexOf(QLatin1Char('/'));
+                        if (slash >= 0)
+                            srcFile = srcFile.mid(slash + 1);
+                    }
+                    QString existingPath = QString::fromUtf8(
+                        dup->existing_rel_path != nullptr
+                            ? dup->existing_rel_path : "");
+                    if (dup->from_batch)
+                        existingPath = tr("This import batch: %1")
+                                           .arg(existingPath);
+                    existingLines.append(
+                        srcFile.isEmpty()
+                            ? existingPath
+                            : QStringLiteral("%1 → %2").arg(srcFile,
+                                                            existingPath));
+                    similarityLines.append(
+                        dup->same_name
+                            ? tr("Same name (%1%)").arg(dup->similarity)
+                            : QStringLiteral("%1%").arg(dup->similarity));
+                }
+                if (set.kind == RH_DUP_SET_PARTIAL_MULTI_GAME &&
+                    existingLines.isEmpty()) {
+                    existingLines.append(tr("Multiple existing games"));
                 }
                 m_table->setItem(row, 0, new QTableWidgetItem(source));
-                m_table->setItem(row, 1, new QTableWidgetItem(existing));
+                m_table->setItem(row, 1, new QTableWidgetItem(
+                    existingLines.join(QLatin1Char('\n'))));
                 m_table->setItem(row, 2, new QTableWidgetItem(
                     QString::number(dupSize)));
                 m_table->setItem(row, 3, new QTableWidgetItem(
-                    tr("%1/%2 discs duplicated")
-                        .arg(set.dup_count).arg(set.rom_total)));
+                    similarityLines.join(QLatin1Char('\n'))));
 
                 auto *action = new QComboBox(m_table);
                 action->addItem(tr("Skip"), static_cast<int>(RH_DUP_IGNORE));
@@ -230,6 +255,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     bulk->setEnabled(bulk->count() > 0);
 
     m_table->resizeColumnsToContents();
+    m_table->resizeRowsToContents();
 
     connect(applyAll, &QPushButton::clicked, this, [this, bulk]() {
         const int value = bulk->currentData().toInt();

@@ -396,25 +396,26 @@
 <context>
     <name>DetailWindow</name>
     <message>
-        <location filename="../src/gui/window-detail.cpp" line="+134"/>
+        <location filename="../src/gui/window-detail.cpp" line="+221"/>
         <source>Game Details</source>
         <translation>游戏详情</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+79"/>
         <source>Unable to Load Game Details</source>
         <translation>无法加载游戏详情</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+418"/>
+        <location line="+663"/>
         <location line="+48"/>
-        <location line="+25"/>
+        <location line="+40"/>
+        <location line="+35"/>
         <source>Error: %1</source>
         <translation>错误：%1</translation>
     </message>
     <message>
-        <location line="-483"/>
+        <location line="-778"/>
         <source>Metadata</source>
         <translation>元数据</translation>
     </message>
@@ -459,16 +460,17 @@
         <translation>评分</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+29"/>
         <source>ROM Format</source>
         <translation>ROM 格式</translation>
     </message>
     <message>
+        <location line="-2"/>
         <source>Unknown</source>
         <translation>未知</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+6"/>
         <source>Verified against DAT</source>
         <translation>已与 DAT 校验一致</translation>
     </message>
@@ -519,12 +521,7 @@
         <translation>ROM 大小</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Media Size</source>
-        <translation>媒体大小</translation>
-    </message>
-    <message>
-        <location line="+1"/>
+        <location line="+12"/>
         <source>Directory Size</source>
         <translation>目录总大小</translation>
     </message>
@@ -569,62 +566,61 @@
         <translation>补丁</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+63"/>
+        <location line="+136"/>
+        <location line="+185"/>
         <source>Filename</source>
         <translation>文件名</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-321"/>
+        <location line="+136"/>
+        <location line="+185"/>
         <source>Size</source>
         <translation>大小</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-321"/>
         <source>Disc No.</source>
         <translation>碟号</translation>
     </message>
     <message>
         <location line="+2"/>
+        <location line="+134"/>
+        <location line="+185"/>
         <source>File Status</source>
         <translation>文件状态</translation>
     </message>
     <message>
-        <location line="+37"/>
-        <location line="+86"/>
+        <location line="-282"/>
+        <location line="+129"/>
+        <location line="+203"/>
         <source>Rename</source>
         <translation>改名</translation>
     </message>
     <message>
-        <location line="-31"/>
+        <location line="-251"/>
         <source>Select a file to preview</source>
         <translation>选择文件查看预览</translation>
     </message>
     <message>
-        <location line="+176"/>
+        <location line="+368"/>
         <source>Unable to move the old file to the library&apos;s recycle bin: %1</source>
         <translation>无法把旧文件移入回收库：%1</translation>
     </message>
     <message>
-        <location line="+80"/>
-        <source>%1 will be moved to the library&apos;s recycle bin and removed from the library. You can restore it from Manage Games ▸ Recycle Bin.</source>
-        <translation>%1 将移入回收库并从库中移除。之后可在「管理游戏 ▸ 回收库」中还原。</translation>
-    </message>
-    <message>
-        <source>%1 is no longer on disk; this only removes its record from the library.</source>
-        <translation>%1 已不在磁盘上，本次只从库中移除该记录。</translation>
-    </message>
-    <message>
-        <location line="-231"/>
+        <location line="-326"/>
         <source>Open with External Player</source>
         <translation>用外部播放器打开</translation>
     </message>
     <message>
         <location line="+0"/>
+        <location line="+205"/>
         <source>Open with System Application</source>
         <translation>用系统程序打开</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="-150"/>
         <source>Video: %1
 Size: %2
 Use “Open” below to play it with the system player.</source>
@@ -633,6 +629,7 @@ Use “Open” below to play it with the system player.</source>
 点击下方「打开」用系统播放器播放。</translation>
     </message>
     <message>
+        <location line="+20"/>
         <source>No preview for this file type: %1</source>
         <translation>该类型无法预览：%1</translation>
     </message>
@@ -642,87 +639,88 @@ Use “Open” below to play it with the system player.</source>
         <translation>正在加载…</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+13"/>
         <source>Unable to decode: %1</source>
         <translation>无法解码：%1</translation>
     </message>
     <message>
-        <location line="+49"/>
+        <location line="+111"/>
         <source>(No description)</source>
         <translation>（无说明）</translation>
     </message>
     <message>
-        <location line="-221"/>
+        <location line="-368"/>
+        <location line="+109"/>
+        <location line="+232"/>
         <source>OK</source>
         <translation>正常</translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="-235"/>
+        <location line="+234"/>
         <source>Missing</source>
         <translation>缺失</translation>
     </message>
     <message>
-        <location line="-90"/>
+        <location line="-343"/>
         <source>Missing (click to import)</source>
         <translation>缺失（点击补入）</translation>
     </message>
     <message>
-        <location line="-67"/>
+        <location line="-85"/>
         <source>DAT Verification</source>
         <translation>DAT 校验</translation>
     </message>
     <message>
-        <location line="+69"/>
-        <location line="+90"/>
+        <location line="+87"/>
+        <location line="+109"/>
+        <location line="+233"/>
         <source>Size mismatch</source>
         <translation>大小不符</translation>
     </message>
     <message>
-        <location line="-47"/>
-        <location line="+86"/>
+        <location line="-299"/>
+        <location line="+129"/>
+        <location line="+203"/>
         <source>Install / Replace</source>
         <translation>补入 / 替换</translation>
     </message>
     <message>
-        <location line="-83"/>
-        <location line="+86"/>
+        <location line="-328"/>
+        <location line="+129"/>
         <source>Install a file for the selected entry when it is missing, or replace the existing one; the old file goes to the recycle bin</source>
         <translation>所选条目缺文件时补入，已有文件时替换；被替换的旧文件移入回收库</translation>
     </message>
     <message>
-        <location line="-84"/>
-        <location line="+86"/>
+        <location line="-127"/>
+        <location line="+129"/>
         <source>Rename the file on disk; the extension cannot be changed</source>
         <translation>重命名磁盘上的文件，不能改扩展名</translation>
     </message>
     <message>
-        <location line="-85"/>
-        <location line="+86"/>
-        <source>Move the file to the recycle bin and drop its record</source>
-        <translation>把文件移入回收库，并删除该文件记录</translation>
-    </message>
-    <message>
-        <location line="+117"/>
+        <location line="+290"/>
         <source>Import Missing File</source>
         <translation>补入缺失文件</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+7"/>
+        <location line="+9"/>
         <source>Replace File</source>
         <translation>替换文件</translation>
     </message>
     <message>
-        <location line="-6"/>
+        <location line="-25"/>
         <source>Expected file type</source>
         <translation>需要的文件类型</translation>
     </message>
     <message>
+        <location line="-1"/>
+        <location line="+2"/>
         <source>All Files</source>
         <translation>所有文件</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+25"/>
         <source>The existing file will be moved to the library&apos;s recycle bin:
 %1</source>
         <translation>原有文件将移入回收库：
@@ -776,54 +774,69 @@ Use “Open” below to play it with the system player.</source>
         <translation>文件名非法，或扩展名与原文件不一致。</translation>
     </message>
     <message>
-        <location line="-295"/>
-        <location line="+86"/>
-        <location line="+223"/>
+        <location line="+65"/>
         <source>Delete File</source>
         <translation>删除文件</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+14"/>
         <source>Delete Failed</source>
         <translation>删除失败</translation>
     </message>
     <message>
+        <location line="-592"/>
+        <location line="+129"/>
+        <location line="+203"/>
         <source>Move File to Recycle Bin</source>
         <translation>文件移入回收库</translation>
     </message>
     <message>
+        <location line="-331"/>
+        <location line="+129"/>
+        <location line="+203"/>
         <source>Delete This Record (and File)</source>
         <translation>删除该条记录（及文件）</translation>
     </message>
     <message>
+        <location line="-328"/>
+        <location line="+129"/>
         <source>Move the file to the recycle bin but keep its record; the row stays and the status becomes Missing. Restore from the recycle bin or use Import / Replace later.</source>
         <translation>把文件移入回收库，但保留记录；该行仍在，状态变为缺失。之后可从回收库还原，或用补入 / 替换装入新文件。</translation>
     </message>
     <message>
+        <location line="-126"/>
+        <location line="+129"/>
         <source>Move the file to the recycle bin and delete its record (the row disappears). Also works on a Missing entry — it just drops the record.</source>
         <translation>把文件移入回收库并删除该记录（该行消失）。对状态为缺失的条目同样可用，效果为删除该记录。</translation>
     </message>
     <message>
+        <location line="+395"/>
+        <location line="+11"/>
         <source>Park File</source>
         <translation>移入回收库</translation>
     </message>
     <message>
+        <location line="+14"/>
         <source>Park Failed</source>
         <translation>移入回收库失败</translation>
     </message>
     <message>
+        <location line="-24"/>
         <source>%1 is no longer on disk; there is nothing to move to the recycle bin.</source>
         <translation>%1 已不在磁盘上，没有文件可移入回收库。</translation>
     </message>
     <message>
-        <source>%1 will be moved to the library's recycle bin, but its record stays in the library and the status becomes "Missing". Restore it from Manage Games ▸ Recycle Bin, or click Import / Replace to install a new file.</source>
+        <location line="+5"/>
+        <source>%1 will be moved to the library&apos;s recycle bin, but its record stays in the library and the status becomes &quot;Missing&quot;. Restore it from Manage Games ▸ Recycle Bin, or click Import / Replace to install a new file.</source>
         <translation>%1 将移入库内回收库，但记录仍保留在库中，状态变为「缺失」。可在「管理游戏 ▸ 回收库」中还原，或点「补入 / 替换」装入新文件。</translation>
     </message>
     <message>
+        <location line="+33"/>
         <source>%1 will be moved to the recycle bin and its record deleted from the library (the row disappears). Restore it from Manage Games ▸ Recycle Bin; otherwise you must re-import to recreate this entry.</source>
         <translation>%1 将移入回收库，并从库中删除该记录（该行消失）。可在「管理游戏 ▸ 回收库」中还原；否则需重新导入才能重建该条目。</translation>
     </message>
     <message>
+        <location line="+4"/>
         <source>%1 is no longer on disk; this deletes its record from the library (the row disappears). This cannot be undone.</source>
         <translation>%1 已不在磁盘上，本次将从库中删除该记录（该行消失）。此操作不可撤销。</translation>
     </message>
@@ -1046,37 +1059,33 @@ Use “Open” below to play it with the system player.</source>
 <context>
     <name>ImportConfirmDialog</name>
     <message>
-        <location filename="../src/gui/import-confirm-dialog.cpp" line="+32"/>
+        <location filename="../src/gui/import-confirm-dialog.cpp" line="+35"/>
         <source>Use DAT standard file names when matched (recommended)</source>
         <translation>命中 DAT 时使用标准文件名（推荐）</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+14"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="-3"/>
+        <location line="-2"/>
         <source>Continue</source>
         <translation>继续</translation>
     </message>
     <message>
         <location line="+0"/>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
         <source>OK</source>
         <translation>确定</translation>
     </message>
     <message>
-        <location line="+5"/>
-        <location line="+85"/>
+        <location line="+4"/>
+        <location line="+119"/>
         <source>Show Details</source>
         <translation>显示详情</translation>
     </message>
     <message>
-        <location line="-52"/>
+        <location line="-68"/>
         <source>These files already exist in the target directories:</source>
         <translation>目标目录中已存在以下文件：</translation>
     </message>
@@ -1096,7 +1105,7 @@ Use “Open” below to play it with the system player.</source>
         <translation>跳过这些文件</translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+61"/>
         <source>Hide Details</source>
         <translation>收起详情</translation>
     </message>
@@ -1104,7 +1113,7 @@ Use “Open” below to play it with the system player.</source>
 <context>
     <name>ImportDupsDialog</name>
     <message>
-        <location filename="../src/gui/import-dups-dialog.cpp" line="+48"/>
+        <location filename="../src/gui/import-dups-dialog.cpp" line="+49"/>
         <source>Duplicate Files Found</source>
         <translation>发现重复文件</translation>
     </message>
@@ -1114,54 +1123,57 @@ Use “Open” below to play it with the system player.</source>
         <translation>这些来源文件与库中已有文件或本次导入的其他来源文件内容相同。列表只显示需要处置的重复副本；原件（或本批次中先出现的那份）会按普通文件照常导入。内容相同不代表一定是同一个游戏，请选择每个 ROM 的处置方式。</translation>
     </message>
     <message>
-        <location line="+6"/>
-        <location line="+55"/>
+        <location line="+48"/>
+        <source>%1 (%2 discs, %3/%4 duplicated)</source>
+        <translation>%1（%2 张碟，%3/%4 张重复）</translation>
+    </message>
+    <message>
+        <location line="+50"/>
+        <location line="+51"/>
+        <location line="+36"/>
         <source>Skip</source>
         <translation>跳过</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-86"/>
+        <location line="+51"/>
+        <location line="+38"/>
         <source>Import as separate game</source>
         <translation>作为独立游戏</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-86"/>
+        <location line="+50"/>
+        <location line="+39"/>
         <source>Merge into existing game</source>
         <translation>归入已有游戏</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <location line="+55"/>
+        <location line="-86"/>
+        <location line="+50"/>
+        <location line="+39"/>
         <source>Overwrite existing file</source>
         <translation>覆盖已有文件</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-121"/>
+        <location line="+65"/>
         <source>This import batch: %1</source>
         <translation>本批次：%1</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-29"/>
+        <location line="+88"/>
         <source>Fill in existing game</source>
         <translation>补全到已有游戏</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>%1 (%2 discs)</source>
-        <translation>%1（%2 张碟）</translation>
-    </message>
-    <message>
-        <location line="+1"/>
+        <location line="-110"/>
         <source>Multiple existing games</source>
         <translation>多个已有游戏</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>%1/%2 discs duplicated</source>
-        <translation>%1/%2 张碟重复</translation>
-    </message>
-    <message>
-        <location line="-52"/>
+        <location line="-78"/>
         <source>Apply to all</source>
         <translation>应用到全部</translation>
     </message>
@@ -1191,12 +1203,13 @@ Use “Open” below to play it with the system player.</source>
         <translation>处置</translation>
     </message>
     <message>
-        <location line="-42"/>
+        <location line="-1"/>
         <source>File name similarity</source>
         <translation>文件名相似度</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+61"/>
+        <location line="+63"/>
         <source>Same name (%1%)</source>
         <translation>同名（%1%）</translation>
     </message>
@@ -1212,7 +1225,7 @@ Use “Open” below to play it with the system player.</source>
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/window-main.cpp" line="+185"/>
+        <location filename="../src/gui/window-main.cpp" line="+186"/>
         <source>Library: %1</source>
         <translation>库：%1</translation>
     </message>
@@ -1227,7 +1240,7 @@ Use “Open” below to play it with the system player.</source>
         <translation>检索失败：%1</translation>
     </message>
     <message>
-        <location line="+451"/>
+        <location line="+446"/>
         <source>Select Files to Import</source>
         <translation>选择要导入的文件</translation>
     </message>
@@ -1242,12 +1255,12 @@ Use “Open” below to play it with the system player.</source>
         <translation>打开库目录</translation>
     </message>
     <message>
-        <location line="+1096"/>
+        <location line="+1363"/>
         <source>Failed to check duplicates: %1</source>
         <translation>查重失败：%1</translation>
     </message>
     <message>
-        <location line="-1065"/>
+        <location line="-1332"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
@@ -1273,7 +1286,7 @@ Use “Open” below to play it with the system player.</source>
         <translation>&lt;b&gt;rom-hamster&lt;/b&gt; %1&lt;br/&gt;双端 ROM 库管理器&lt;br/&gt;&lt;br/&gt;&lt;b&gt;工作流&lt;/b&gt;&lt;br/&gt;导入游戏：把 ROM、压缩包、媒体与补丁收进库。&lt;br/&gt;管理游戏：检索筛选、查看详情、维护 DAT 源、查找重复。&lt;br/&gt;导出游戏：按前端规格生成清单（ES-DE、EmulationStation、Pegasus）。&lt;br/&gt;&lt;br/&gt;Qt %2&lt;br/&gt;仓库：&lt;a href=&quot;%3&quot;&gt;%3&lt;/a&gt;&lt;br/&gt;问题反馈：&lt;a href=&quot;%4&quot;&gt;%4&lt;/a&gt;</translation>
     </message>
     <message>
-        <location line="+26"/>
+        <location line="+28"/>
         <location line="+4"/>
         <source>Platform Rules</source>
         <translation>平台规则</translation>
@@ -1324,7 +1337,7 @@ Use “Open” below to play it with the system player.</source>
         <translation>管理游戏</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+12"/>
         <source>Export Games</source>
         <translation>导出游戏</translation>
     </message>
@@ -1425,7 +1438,7 @@ Use “Open” below to play it with the system player.</source>
         <translation>正在导入拖入的 %1 个条目…</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+10"/>
         <source>Import in Progress</source>
         <translation>导入进行中</translation>
     </message>
@@ -1450,12 +1463,12 @@ Select an existing game to which the patches will be added.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+115"/>
+        <location line="+293"/>
         <source>Filter by game name, platform, or directory</source>
         <translation>按游戏名、平台或目录筛选</translation>
     </message>
     <message>
-        <location line="-107"/>
+        <location line="-285"/>
         <source>Assign to This Game</source>
         <translation>归属到此游戏</translation>
     </message>
@@ -1465,7 +1478,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>不归属</translation>
     </message>
     <message>
-        <location line="+238"/>
+        <location line="+463"/>
         <source>Read-Only Library</source>
         <translation>只读库</translation>
     </message>
@@ -1475,45 +1488,57 @@ Select an existing game to which the patches will be added.</source>
         <translation>当前库以只读方式打开，不能导入。</translation>
     </message>
     <message>
-        <location line="+319"/>
+        <location line="+357"/>
         <source>patch</source>
         <translation>补丁</translation>
     </message>
     <message>
-        <location line="+215"/>
+        <location line="+249"/>
+        <source>Entries to import: %1
+  New games: %2 (from %3 entries)
+  Added to existing games: %4 entries
+  Overwritten existing files: %5 entries
+  Patch-only archives: %6
+Skipped: undetermined %7, unknown types %8, duplicate attachments %9, duplicate ROMs %10
+Files scanned: %11 (media files %12, patch files %13)</source>
+        <translation>待导入条目：%1
+  新增游戏：%2 个（来自 %3 个条目）
+  归入已有游戏：%4 个条目
+  覆盖已有文件：%5 个条目
+  纯补丁包：%6 个
+已跳过：未判定 %7，未知类型 %8，重复附件 %9，重复 ROM %10
+共扫描 %11 个文件（媒体文件 %12、补丁文件 %13）</translation>
+    </message>
+    <message>
+        <location line="+48"/>
         <source>Errors:</source>
         <translation>错误：</translation>
     </message>
     <message>
-        <location line="-540"/>
+        <location line="-953"/>
+        <location line="+293"/>
         <location line="+10"/>
         <location line="+5"/>
-        <location line="+31"/>
-        <location line="+323"/>
-        <location line="+163"/>
-        <location line="+62"/>
-        <location line="+54"/>
+        <location line="+41"/>
+        <location line="+355"/>
+        <location line="+236"/>
+        <location line="+67"/>
         <source>Import</source>
         <translation>导入</translation>
     </message>
     <message>
-        <location line="-1504"/>
+        <location line="-1788"/>
         <source>Checking duplicates (%1/%2): %3</source>
         <translation>正在检查重复文件（%1/%2）：%3</translation>
     </message>
     <message>
         <location line="+92"/>
-        <location line="+318"/>
+        <location line="+313"/>
         <source>No library open — use Settings ▸ Program Settings ▸ Switch Library Directory to choose a library folder.</source>
         <translation>尚未打开库 —— 使用「设置 ▸ 程序设置 ▸ 切换库目录」选择库目录。</translation>
     </message>
     <message>
-        <location line="-281"/>
-        <source>Switch Library Directory</source>
-        <translation>切换库目录</translation>
-    </message>
-    <message>
-        <location line="+5"/>
+        <location line="-276"/>
         <source>Import Directory</source>
         <translation>导入目录</translation>
     </message>
@@ -1553,7 +1578,7 @@ Select an existing game to which the patches will be added.</source>
         <translation>将“%1”及其文件移入回收库？之后可在「管理游戏 ▸ 回收库」中还原。</translation>
     </message>
     <message>
-        <location line="+230"/>
+        <location line="+404"/>
         <source>Game or Attachment</source>
         <translation>游戏还是附件</translation>
     </message>
@@ -1582,36 +1607,42 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>类型：</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="-185"/>
         <source>Patch (patcher; patch; ips; bps; pkg)</source>
         <translation>补丁（patcher；patch；ips；bps；pkg）</translation>
     </message>
     <message>
+        <location line="-16"/>
         <source>Cover (covers; boxart; boxFront; box2D; image)</source>
         <translation>封面（covers；boxart；boxFront；box2D；image）</translation>
     </message>
     <message>
+        <location line="+3"/>
         <source>Screenshot (screenshots; thumbnail; snap)</source>
         <translation>截图（screenshots；thumbnail；snap）</translation>
     </message>
     <message>
+        <location line="+3"/>
         <source>Video (videos; movie)</source>
         <translation>视频（videos；movie）</translation>
     </message>
     <message>
+        <location line="+2"/>
         <source>Marquee (marquees; wheel; titlescreen; logo)</source>
         <translation>横幅（marquees；wheel；titlescreen；logo）</translation>
     </message>
     <message>
+        <location line="+3"/>
         <source>Composite image (miximages; mix)</source>
         <translation>合成图（miximages；mix）</translation>
     </message>
     <message>
+        <location line="+2"/>
         <source>Intro (intro; introduction; manual; readme)</source>
         <translation>说明（intro；introduction；manual；readme）</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+211"/>
         <source>The attachment belongs to</source>
         <translation>附件归属</translation>
     </message>
@@ -1636,7 +1667,7 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>平台：</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+168"/>
         <source>An import task is already in progress.</source>
         <translation>已有导入任务在进行中。</translation>
     </message>
@@ -1646,7 +1677,7 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>平台规则未加载，无法导入。</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+39"/>
         <source>Prescanning source directories…</source>
         <translation>正在预扫描来源目录…</translation>
     </message>
@@ -1656,12 +1687,12 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>正在预扫描（%1/%2）：%3</translation>
     </message>
     <message>
-        <location line="+39"/>
+        <location line="+41"/>
         <source>%1: %2</source>
         <translation>%1：%2</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+25"/>
         <source>Failed to read the game list for patch assignment: %1</source>
         <translation>读取补丁归属游戏列表失败：%1</translation>
     </message>
@@ -1676,12 +1707,12 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
         <translation>纯补丁包只能归属到已有游戏；当前库为空，这些包将跳过。</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+147"/>
         <source>Unspecified (skipped during execution)</source>
         <translation>不指定（执行时跳过）</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+24"/>
         <source>Select Platform</source>
         <translation>指定平台</translation>
     </message>
@@ -1695,31 +1726,17 @@ Select a platform; unspecified entries will be skipped during execution.</source
 请选择平台；不指定的条目将在执行时跳过。</translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="+96"/>
         <source>Checking for duplicate files…</source>
         <translation>正在检查重复文件…</translation>
     </message>
     <message>
-        <location line="+120"/>
-        <source>Entries to import: %1
-  New games: %2 (from %3 entries)
-  Added to existing games: %4 entries
-  Patch-only archives: %5
-Skipped: undetermined %6, unknown types %7, duplicate attachments %8, duplicate ROMs %9
-Files scanned: %10 (media files %11, patch files %12)</source>
-        <translation>待导入条目：%1
-  新增游戏：%2 个（来自 %3 个条目）
-  归入已有游戏：%4 个条目
-  纯补丁包：%5 个
-已跳过：未判定 %6，未知类型 %7，重复附件 %8，重复 ROM %9
-共扫描 %10 个文件（媒体文件 %11、补丁文件 %12）</translation>
-    </message>
-    <message>
+        <location line="-33"/>
         <source>(duplicate, ignored)</source>
         <translation>（重复，已忽略）</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+264"/>
         <source>Existing files in target directories: %1</source>
         <translation>目标目录已有同名文件：%1</translation>
     </message>
@@ -1739,12 +1756,12 @@ Files scanned: %10 (media files %11, patch files %12)</source>
         <translation>条目：</translation>
     </message>
     <message>
-        <location line="-201"/>
+        <location line="-278"/>
         <source>unspecified</source>
         <translation>未指定</translation>
     </message>
     <message>
-        <location line="+230"/>
+        <location line="+312"/>
         <source>Confirm Import</source>
         <translation>确认导入</translation>
     </message>
@@ -1759,23 +1776,25 @@ Files scanned: %10 (media files %11, patch files %12)</source>
         <translation>正在导入…</translation>
     </message>
     <message>
-        <location line="-226"/>
-        <location line="+226"/>
+        <location line="-304"/>
+        <location line="+304"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="-44"/>
-        <source>%1 import entries will be processed (new games %2, added to existing games %3, patch-only archives %4). Continue?</source>
-        <translation>将处理 %1 个导入条目（新增游戏 %2 个，归入已有游戏 %3 个，纯补丁包 %4 个）。继续？</translation>
-    </message>
-    <message>
+        <location line="-831"/>
         <source>%1 [%2] — %3 (filename similarity %4%)</source>
         <translation>%1 [%2] — %3（文件名相似度 %4%）</translation>
     </message>
     <message>
+        <location line="+772"/>
         <source>%1 of them already exist in the library with identical content and are skipped as duplicates.</source>
         <translation>其中 %1 个与库中已有附件内容完全相同，按重复跳过。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>%1 import entries will be processed (new games %2, added to existing games %3, overwritten existing files %4, patch-only archives %5). Continue?</source>
+        <translation>将处理 %1 个导入条目（新增游戏 %2 个，归入已有游戏 %3 个，覆盖已有文件 %4 个，纯补丁包 %5 个）。继续？</translation>
     </message>
     <message>
         <location line="+59"/>
@@ -1788,31 +1807,41 @@ Files scanned: %10 (media files %11, patch files %12)</source>
         <translation>正在取消…</translation>
     </message>
     <message>
+        <location line="+60"/>
+        <location line="+5"/>
+        <location line="+17"/>
+        <location line="+2"/>
         <source>imported</source>
         <translation>已导入</translation>
     </message>
     <message>
+        <location line="+5"/>
         <source>skipped</source>
         <translation>已跳过</translation>
     </message>
     <message>
+        <location line="+1"/>
         <source>failed</source>
         <translation>失败</translation>
     </message>
     <message>
+        <location line="+7"/>
         <source>Entry results:</source>
         <translation>条目结果：</translation>
     </message>
     <message>
+        <location line="-1096"/>
+        <location line="+11"/>
         <source>Show Details</source>
         <translation>显示详情</translation>
     </message>
     <message>
+        <location line="-2"/>
         <source>Hide Details</source>
         <translation>收起详情</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+1007"/>
         <source>User canceled</source>
         <translation>用户取消</translation>
     </message>
@@ -1834,12 +1863,12 @@ Error: %1</source>
 错误：%1</translation>
     </message>
     <message>
-        <location line="-1414"/>
+        <location line="-1752"/>
         <source>No library open</source>
         <translation>未打开库</translation>
     </message>
     <message>
-        <location line="+768"/>
+        <location line="+986"/>
         <source>Open a library before importing.</source>
         <translation>请先打开库再导入。</translation>
     </message>
@@ -1928,15 +1957,12 @@ Error: %1</source>
 <context>
     <name>SettingsDialog</name>
     <message>
-        <location filename="../src/gui/settings-dialog.cpp" line="+24"/>
-        <location line="+84"/>
-        <location line="+5"/>
-        <location line="+11"/>
+        <location filename="../src/gui/settings-dialog.cpp" line="+23"/>
         <source>Program Settings</source>
         <translation>程序设置</translation>
     </message>
     <message>
-        <location line="-85"/>
+        <location line="+16"/>
         <location line="+7"/>
         <source>Open</source>
         <translation>打开</translation>
@@ -1947,12 +1973,7 @@ Error: %1</source>
         <translation>内存数据库</translation>
     </message>
     <message>
-        <location line="-7"/>
-        <source>Browse</source>
-        <translation>浏览</translation>
-    </message>
-    <message>
-        <location line="+24"/>
+        <location line="+17"/>
         <source>Library root:</source>
         <translation>库根目录：</translation>
     </message>
@@ -1972,22 +1993,17 @@ Error: %1</source>
         <translation>数据目录：</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-27"/>
         <source>Switch Library Directory</source>
         <translation>切换库目录</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+30"/>
         <source>Use Switch Library Directory above to create or switch libraries; it takes effect immediately. This dialog only shows the current paths. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
         <translation>使用上方「切换库目录」新建或切换库目录，立即生效；此处只显示当前路径。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
     </message>
     <message>
-        <location line="+28"/>
-        <source>Select ROM Library Root Directory</source>
-        <translation>选择 ROM 库根目录</translation>
-    </message>
-    <message>
-        <location line="+10"/>
+        <location line="+34"/>
         <source>Open Directory</source>
         <translation>打开目录</translation>
     </message>
@@ -1995,21 +2011,6 @@ Error: %1</source>
         <location line="+1"/>
         <source>Cannot create the directory: %1</source>
         <translation>无法创建目录：%1</translation>
-    </message>
-    <message>
-        <location line="+12"/>
-        <source>The library root cannot be empty.</source>
-        <translation>库根目录不能为空。</translation>
-    </message>
-    <message>
-        <location line="+5"/>
-        <source>Cannot create the library root: %1</source>
-        <translation>无法创建库根目录：%1</translation>
-    </message>
-    <message>
-        <location line="+11"/>
-        <source>The library root has been updated. Restart the program to open the new library.</source>
-        <translation>库根目录已更新，重启程序后将打开新的库。</translation>
     </message>
 </context>
 <context>
@@ -2077,13 +2078,13 @@ Error: %1</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+126"/>
+        <location line="+129"/>
         <source>Delete Permanently</source>
         <translation>彻底删除</translation>
     </message>
     <message>
-        <location line="-125"/>
-        <location line="+148"/>
+        <location line="-128"/>
+        <location line="+151"/>
         <source>Empty Recycle Bin</source>
         <translation>清空回收库</translation>
     </message>
@@ -2125,8 +2126,8 @@ Error: %1</source>
         <translation>删除失败</translation>
     </message>
     <message>
-        <location line="-128"/>
-        <location line="+74"/>
+        <location line="-131"/>
+        <location line="+77"/>
         <location line="+33"/>
         <source>Error: %1</source>
         <translation>错误：%1</translation>
@@ -2155,17 +2156,17 @@ Error: %1</source>
         <translation>启动后导入目录</translation>
     </message>
     <message>
-        <location line="+196"/>
+        <location line="+204"/>
         <source>Select ROM Library Root Directory</source>
         <translation>选择 ROM 库根目录</translation>
     </message>
     <message>
-        <location line="-111"/>
+        <location line="-119"/>
         <source>Unable to create library root directory: %1</source>
         <translation>无法创建库根目录：%1</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+42"/>
         <source>Unable to Open Database</source>
         <translation>无法打开数据库</translation>
     </message>
@@ -2197,12 +2198,12 @@ Upgrade rom-hamster before writing to it.</source>
         <translation>跳过</translation>
     </message>
     <message>
-        <location line="-128"/>
+        <location line="-124"/>
         <source>Create New Library?</source>
         <translation>新建 ROM 库？</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-13"/>
         <source>%1 does not contain a ROM library (no romhamster.db).
 This path is remembered from the last time the program ran.
 
@@ -2213,7 +2214,7 @@ Choose Yes to create a new empty library here, or No to choose another directory
 选择「是」在此新建空库；选择「否」重新选择目录。</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+6"/>
         <source>%1 does not contain a ROM library (no romhamster.db).
 
 Choose Yes to create a new empty library here, or No to choose another directory.</source>
@@ -2222,7 +2223,7 @@ Choose Yes to create a new empty library here, or No to choose another directory
 选择「是」在此新建空库；选择「否」重新选择目录。</translation>
     </message>
     <message>
-        <location line="+115"/>
+        <location line="+119"/>
         <source>No ROM library is open yet.
 
 Choose a library directory to get started — rom-hamster will create its database (romhamster.db) there and import your ROMs into it. You can create or switch libraries anytime from 「设置 ▸ 程序设置 ▸ 切换库目录」.</source>

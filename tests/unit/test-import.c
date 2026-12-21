@@ -1227,7 +1227,8 @@ static void import_once(RhStore *store, RhPlatformRules *rules,
 
 static RhImportExecStats import_again(RhStore *store, RhPlatformRules *rules,
                                       const gchar *src, const gchar *lib,
-                                      RhDupAction dup_action)
+                                      RhDupAction dup_action,
+                                      gint64 *out_job_id)
 {
     RhErr err = RH_OK;
     RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
@@ -1246,12 +1247,19 @@ static RhImportExecStats import_again(RhStore *store, RhPlatformRules *rules,
     g_assert_cmpuint(entry->collisions->len, ==, 0);
     entry->collision_action = RH_COLLISION_SKIP;
 
+    gint64 job_id = 0;
+    if (out_job_id != NULL)
+        g_assert_cmpint(store_job_create(store, "import", 1, &job_id),
+                        ==, RH_OK);
     RhImportExecOptions options = {0};
     options.root = lib;
     options.source_dir = src;
+    options.job_id = job_id;
     RhImportExecStats stats;
     g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
                     ==, RH_OK);
+    if (out_job_id != NULL)
+        *out_job_id = job_id;
     rh_import_plan_free(plan);
     return stats;
 }
@@ -1269,11 +1277,22 @@ static void test_dup_reimport_overwrite(void)
     /* 把库内文件改脏：覆盖成功后应恢复成来源内容。 */
     write_file(lib, "gb/gb/Tetris (World).gb", "edited");
 
+    gint64 job_id = 0;
     RhImportExecStats stats = import_again(store, rules, src, lib,
-                                           RH_DUP_OVERWRITE);
+                                           RH_DUP_OVERWRITE, &job_id);
     g_assert_cmpuint(stats.imported, ==, 1);
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_overwritten, ==, 1);
+
+    /* 覆盖写入同样记录源 → 入库映射，结果详情才能看到覆盖了哪些文件。 */
+    RhErr err = RH_OK;
+    GPtrArray *job_items = store_job_items_list(store, job_id, &err);
+    g_assert_cmpuint(job_items->len, ==, 1);
+    const RhJobItem *job_item = g_ptr_array_index(job_items, 0);
+    g_assert_cmpstr(job_item->message, ==,
+                    RH_WRITES_MAGIC "\n"
+                    "Tetris (World).gb\tTetris (World).gb\n");
+    g_ptr_array_unref(job_items);
 
     gchar *target = g_build_filename(lib, "gb", "Tetris (World)",
                                      "Tetris (World).gb", NULL);
@@ -1284,7 +1303,6 @@ static void test_dup_reimport_overwrite(void)
     g_free(target);
 
     /* 被替换的旧文件进回收库，而不是直接丢失。 */
-    RhErr err = RH_OK;
     GPtrArray *items = rh_trash_list(store, &err);
     g_assert_cmpint(err, ==, RH_OK);
     g_assert_cmpuint(items->len, ==, 1);
@@ -1309,7 +1327,7 @@ static void test_dup_reimport_coexist(void)
     import_once(store, rules, src, lib);
 
     RhImportExecStats stats = import_again(store, rules, src, lib,
-                                           RH_DUP_MERGE);
+                                           RH_DUP_MERGE, NULL);
     g_assert_cmpuint(stats.imported, ==, 1);
     g_assert_cmpuint(stats.skipped, ==, 0);
     g_assert_cmpuint(stats.dup_coexisted, ==, 1);
@@ -1543,14 +1561,30 @@ static void test_execute_multidisc(void)
     g_assert_cmpuint(entry->roms->len, ==, 2);
     g_assert_cmpuint(entry->patches->len, ==, 1);
 
+    gint64 job_id = 0;
+    g_assert_cmpint(store_job_create(store, "import", 1, &job_id), ==, RH_OK);
     RhImportExecOptions options = {0};
     options.root = lib;
     options.source_dir = src;
     options.generate_m3u = TRUE;
+    options.job_id = job_id;
     RhImportExecStats stats;
     g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
                     ==, RH_OK);
     g_assert_cmpuint(stats.imported, ==, 1);
+
+    /* 多碟结果按源 → 入库名逐条记录，m3u 只有入库名（源为空）。 */
+    GPtrArray *job_items = store_job_items_list(store, job_id, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(job_items->len, ==, 1);
+    const RhJobItem *job_item = g_ptr_array_index(job_items, 0);
+    g_assert_cmpstr(job_item->message, ==,
+                    RH_WRITES_MAGIC "\n"
+                    "Multi (Disc 1).gb\tMulti (Disc 1).gb\n"
+                    "Multi (Disc 2).gb\tMulti (Disc 2).gb\n"
+                    "fix.ips\tpatcher/fix.ips\n"
+                    "\tgb.m3u\n");
+    g_ptr_array_unref(job_items);
 
     RhGameFilter filter = {0};
     GPtrArray *games = store_games_list(store, &filter, &err);

@@ -54,6 +54,10 @@ typedef enum {
     RH_DUP_FILL = 4
 } RhDupAction;
 
+/* job_items.message 的结构化写入映射格式首行：其后每行 "源名\t入库名"，
+ * 生成物（如 m3u）源名为空。没有该首行时仍按旧的逗号分隔文件名解析。 */
+#define RH_WRITES_MAGIC "#rh-writes1"
+
 /* 多碟条目查重结果的整套分类（方案 A：不允许把同一套碟拆到不同游戏）。 */
 typedef enum {
     RH_DUP_SET_NONE = 0,             /* 不是多碟或没有重复项 */

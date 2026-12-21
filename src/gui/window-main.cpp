@@ -823,6 +823,36 @@ static QString guessMediaKind(const QString &fileName)
     return QString();
 }
 
+/* 导入结果中一条「来源 → 落盘名」；src 为空表示生成的 m3u 等衍生文件。 */
+struct WrittenMapping {
+    QString src;
+    QString dst;
+};
+
+static QVector<WrittenMapping> parseWrittenMappings(const QString &message)
+{
+    QVector<WrittenMapping> result;
+    const QString magic = QStringLiteral(RH_WRITES_MAGIC);
+    if (!message.startsWith(magic + QLatin1Char('\n')))
+        return result;
+    const QString body = message.mid(magic.size() + 1);
+    const QStringList lines = body.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.isEmpty())
+            continue;
+        WrittenMapping mapping;
+        const int tab = line.indexOf(QLatin1Char('\t'));
+        if (tab >= 0) {
+            mapping.src = line.left(tab);
+            mapping.dst = line.mid(tab + 1);
+        } else {
+            mapping.dst = line;
+        }
+        result.append(mapping);
+    }
+    return result;
+}
+
 /*
  * 导入结果：概要 + 可展开的逐条结果。不用 QMessageBox::setDetailedText，
  * 因为它自带的“Show/Hide Details...”按钮来自 qtbase 译文，本项目没有随包
@@ -1614,8 +1644,10 @@ void MainWindow::startImport(const QStringList &directories)
         collisionPaths.removeDuplicates();
         QApplication::restoreOverrideCursor();
 
-        /* 查重里选了“忽略”的条目在执行时整条跳过，不该算进待导入数量。 */
+        /* 查重里选了“忽略”的条目在执行时整条跳过，不该算进待导入数量。
+         * 同时按 ROM 统计被跳过的重复项：部分补全只跳过命中的碟，也计入。 */
         int dupIgnoredEntries = 0;
+        int skippedDuplicateRoms = 0;
         for (RhImportPlan *plan : plans) {
             for (guint i = 0; i < plan->entries->len; i++) {
                 RhImportPlanEntry *entry =
@@ -1626,6 +1658,12 @@ void MainWindow::startImport(const QStringList &directories)
                 if (entry->dup_set_skip) {
                     /* 多碟整套选择跳过：包含未命中的碟在内整条都不导入。 */
                     dupIgnoredEntries++;
+                    skippedDuplicateRoms += static_cast<int>(entry->dups->len);
+                    continue;
+                }
+                if (entry->dup_set_fill) {
+                    /* 补全到已有游戏：命中的重复碟不重复添加，未命中的照常导入。 */
+                    skippedDuplicateRoms += static_cast<int>(entry->dups->len);
                     continue;
                 }
                 guint ignored = 0;
@@ -1635,15 +1673,17 @@ void MainWindow::startImport(const QStringList &directories)
                     if (dup->action == RH_DUP_IGNORE)
                         ignored++;
                 }
+                skippedDuplicateRoms += static_cast<int>(ignored);
                 if (ignored == entry->roms->len && entry->media->len == 0
                     && entry->patches->len == 0)
                     dupIgnoredEntries++;
             }
         }
 
-        /* 全部非忽略 ROM 都「归入已有游戏/覆盖」的条目不会新建游戏记录，
-         * 确认框应把它们算进“加入已有游戏”而不是“新建游戏”。 */
+        /* 全部非忽略 ROM 都写入已有游戏的条目不会新建游戏记录：归入/补全
+         * 与覆盖已有文件分开计数，避免整套覆盖被写成“归入已有游戏”。 */
         int dupIntoExistingEntries = 0;
+        int dupOverwriteEntries = 0;
         for (RhImportPlan *plan : plans) {
             for (guint i = 0; i < plan->entries->len; i++) {
                 RhImportPlanEntry *entry =
@@ -1658,6 +1698,7 @@ void MainWindow::startImport(const QStringList &directories)
                     continue;
                 }
                 bool allToExisting = true;
+                bool allOverwrite = true;
                 bool hasNonIgnored = false;
                 for (guint r = 0; r < entry->roms->len && allToExisting; r++) {
                     RhImportDup *dup = nullptr;
@@ -1672,16 +1713,25 @@ void MainWindow::startImport(const QStringList &directories)
                     }
                     if (dup == nullptr) {
                         allToExisting = false;
+                        allOverwrite = false;
                     } else if (dup->action == RH_DUP_IGNORE) {
                         continue;
                     } else if (dup->action == RH_DUP_SEPARATE) {
                         allToExisting = false;
+                        allOverwrite = false;
+                    } else if (dup->action == RH_DUP_OVERWRITE) {
+                        hasNonIgnored = true;
                     } else {
                         hasNonIgnored = true;
+                        allOverwrite = false;
                     }
                 }
-                if (allToExisting && hasNonIgnored)
-                    dupIntoExistingEntries++;
+                if (allToExisting && hasNonIgnored) {
+                    if (allOverwrite)
+                        dupOverwriteEntries++;
+                    else
+                        dupIntoExistingEntries++;
+                }
             }
         }
 
@@ -1710,7 +1760,8 @@ void MainWindow::startImport(const QStringList &directories)
             qMax(0, attachmentFiles - emptyRomGames - attachDuplicates)
             + dupIntoExistingEntries;
         const int newGames = qMax(0, importable - assignedPatchArchives
-                             - attachedExisting - emptyRomGames);
+                             - attachedExisting - dupOverwriteEntries
+                             - emptyRomGames);
         /* 空 ROM 附件条目按目标目录合并：3 个附件 → 1 个新游戏，不要报成 3。 */
         const int emptyRomMerged = emptyRomDirs.size();
         const int gamesToCreate = newGames + emptyRomMerged;
@@ -1719,18 +1770,20 @@ void MainWindow::startImport(const QStringList &directories)
             tr("Entries to import: %1\n"
                "  New games: %2 (from %3 entries)\n"
                "  Added to existing games: %4 entries\n"
-               "  Patch-only archives: %5\n"
-               "Skipped: undetermined %6, unknown types %7, duplicate attachments %8, duplicate ROMs %9\n"
-               "Files scanned: %10 (media files %11, patch files %12)")
+               "  Overwritten existing files: %5 entries\n"
+               "  Patch-only archives: %6\n"
+               "Skipped: undetermined %7, unknown types %8, duplicate attachments %9, duplicate ROMs %10\n"
+               "Files scanned: %11 (media files %12, patch files %13)")
                 .arg(importable)
                 .arg(gamesToCreate)
                 .arg(newGames + emptyRomGames)
                 .arg(attachedExisting)
+                .arg(dupOverwriteEntries)
                 .arg(assignedPatchArchives)
                 .arg(ambiguousEntries)
                 .arg(skippedUnknown)
                 .arg(attachDuplicates)
-                .arg(dupIgnoredEntries)
+                .arg(skippedDuplicateRoms)
                 .arg(filesScanned)
                 .arg(mediaCount)
                 .arg(patchCount)
@@ -1771,9 +1824,9 @@ void MainWindow::startImport(const QStringList &directories)
 
         ImportConfirmDialog confirm(
             tr("Confirm Import"),
-            tr("%1 import entries will be processed (new games %2, added to existing games %3, patch-only archives %4). Continue?")
+            tr("%1 import entries will be processed (new games %2, added to existing games %3, overwritten existing files %4, patch-only archives %5). Continue?")
                 .arg(importable).arg(gamesToCreate).arg(attachedExisting)
-                .arg(assignedPatchArchives),
+                .arg(dupOverwriteEntries).arg(assignedPatchArchives),
             errors.isEmpty()
                 ? detailText
                 : detailText + QStringLiteral("\n\n")
@@ -1887,11 +1940,39 @@ void MainWindow::startImport(const QStringList &directories)
                         item->message != nullptr ? item->message : "");
                     QString line;
                     if (state == QLatin1String("imported")) {
-                        /* 成功条目显示导入后的文件名：源 → 目标。 */
-                        line = message.isEmpty()
-                            ? QStringLiteral("  %1  %2").arg(srcName, tr("imported"))
-                            : QStringLiteral("  %1 → %2  %3").arg(
-                                  srcName, message, tr("imported"));
+                        const QVector<WrittenMapping> mappings =
+                            parseWrittenMappings(message);
+                        if (!mappings.isEmpty()) {
+                            if (mappings.size() == 1
+                                && !mappings.at(0).src.isEmpty()) {
+                                line = QStringLiteral("  %1 → %2  %3").arg(
+                                    srcName, mappings.at(0).dst,
+                                    tr("imported"));
+                            } else {
+                                /* 多文件条目：先给条目名，再逐行源 → 入库名；
+                                 * 生成的 m3u 只有箭头和文件名。 */
+                                detail += QStringLiteral("  %1: %2\n")
+                                              .arg(srcName, tr("imported"));
+                                for (const WrittenMapping &mapping : mappings) {
+                                    if (mapping.src.isEmpty())
+                                        detail += QStringLiteral("    → %1\n")
+                                                      .arg(mapping.dst);
+                                    else
+                                        detail += QStringLiteral(
+                                                      "    %1 → %2\n")
+                                                      .arg(mapping.src,
+                                                           mapping.dst);
+                                }
+                                continue;
+                            }
+                        } else {
+                            /* 成功条目显示导入后的文件名：源 → 目标。 */
+                            line = message.isEmpty()
+                                ? QStringLiteral("  %1  %2").arg(
+                                      srcName, tr("imported"))
+                                : QStringLiteral("  %1 → %2  %3").arg(
+                                      srcName, message, tr("imported"));
+                        }
                     } else {
                         line = QStringLiteral("  %1  %2").arg(
                             srcName,
