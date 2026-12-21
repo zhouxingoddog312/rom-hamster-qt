@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontDatabase>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHash>
@@ -873,6 +874,8 @@ static void showImportResult(QWidget *parent, const QString &summary,
     if (!detail.isEmpty()) {
         view = new QPlainTextEdit(detail, &dialog);
         view->setReadOnly(true);
+        /* 固定宽字体保证逐行“源 → 目标”与空出来的 m3u 箭头对齐。 */
+        view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         view->setFixedHeight(240);
         view->setVisible(false);
         layout->addWidget(view);
@@ -1953,15 +1956,17 @@ void MainWindow::startImport(const QStringList &directories)
                                  * 生成的 m3u 只有箭头和文件名。 */
                                 detail += QStringLiteral("  %1: %2\n")
                                               .arg(srcName, tr("imported"));
+                                /* 按最长源名补空格，让 m3u 等生成物的箭头与
+                                 * 上面各行的箭头对齐（左侧留空）。 */
+                                int leftWidth = 0;
+                                for (const WrittenMapping &mapping : mappings)
+                                    leftWidth = qMax(leftWidth,
+                                                     mapping.src.size());
                                 for (const WrittenMapping &mapping : mappings) {
-                                    if (mapping.src.isEmpty())
-                                        detail += QStringLiteral("    → %1\n")
-                                                      .arg(mapping.dst);
-                                    else
-                                        detail += QStringLiteral(
-                                                      "    %1 → %2\n")
-                                                      .arg(mapping.src,
-                                                           mapping.dst);
+                                    detail += QStringLiteral("    %1 → %2\n")
+                                                  .arg(mapping.src.leftJustified(
+                                                           leftWidth),
+                                                       mapping.dst);
                                 }
                                 continue;
                             }
