@@ -25,7 +25,7 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root,
 
     m_rootEdit = new QLineEdit(root, this);
     m_rootEdit->setReadOnly(true);
-    auto *switchButton = new QPushButton(tr("Switch Library Directory…"), this);
+    auto *switchButton = new QPushButton(tr("Switch Library Directory"), this);
     auto *rootRow = new QHBoxLayout();
     rootRow->addWidget(m_rootEdit, 1);
     rootRow->addWidget(switchButton);
@@ -55,10 +55,10 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root,
     form->addRow(tr("Data directory:"), dataRow);
 
     auto *note = new QLabel(
-        tr("The library directory is switched from Manage Games ▸ Switch Library "
-           "Directory (Ctrl+O) and takes effect immediately; this dialog only "
-           "shows the current paths. Platform rules, DAT sources, and front-end "
-           "specs are edited from the Settings menu."),
+        tr("Use Switch Library Directory above to create or switch libraries; it "
+           "takes effect immediately. This dialog only shows the current paths. "
+           "Platform rules, DAT sources, and front-end specs are edited from the "
+           "Settings menu."),
         this);
     note->setWordWrap(true);
 

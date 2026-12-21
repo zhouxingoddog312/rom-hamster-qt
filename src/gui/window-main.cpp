@@ -173,7 +173,7 @@ void MainWindow::applyStoreState()
             m_libraryLabel->setText(tr("No library open"));
         if (m_statusLabel != nullptr)
             m_statusLabel->setText(
-                tr("No library open — use Manage Games ▸ Switch Library Directory to choose a library folder."));
+                tr("No library open — use Settings ▸ Program Settings ▸ Switch Library Directory to choose a library folder."));
         refreshPlatforms();
         return;
     }
@@ -210,11 +210,6 @@ void MainWindow::setLibraryActionsEnabled(bool enabled)
 
 void MainWindow::buildActions()
 {
-    m_openLibraryAction = new QAction(tr("Switch Library Directory"), this);
-    m_openLibraryAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+O")));
-    connect(m_openLibraryAction, &QAction::triggered, this,
-            &MainWindow::openLibraryRequested);
-
     m_importAction = new QAction(tr("Import Directory"), this);
     m_importAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
     connect(m_importAction, &QAction::triggered, this, &MainWindow::chooseAndImport);
@@ -359,15 +354,13 @@ void MainWindow::buildActions()
     m_libraryActions = { m_importAction, m_importFilesAction, m_refreshAction,
                          m_deleteAction, m_trashAction,
                          datSources, findDuplicates, openDir,
-                         exportManifest, programSettings };
+                         exportManifest };
 
     QMenu *importMenu = menuBar()->addMenu(tr("Import Games"));
     importMenu->addAction(m_importAction);
     importMenu->addAction(m_importFilesAction);
 
     QMenu *manageMenu = menuBar()->addMenu(tr("Manage Games"));
-    manageMenu->addAction(m_openLibraryAction);
-    manageMenu->addSeparator();
     manageMenu->addAction(m_refreshAction);
     manageMenu->addAction(m_detailAction);
     manageMenu->addAction(m_deleteAction);
@@ -493,7 +486,7 @@ void MainWindow::updateStatus()
         return;
     if (m_store == nullptr) {
         m_statusLabel->setText(
-            tr("No library open — use Manage Games ▸ Switch Library Directory to choose a library folder."));
+            tr("No library open — use Settings ▸ Program Settings ▸ Switch Library Directory to choose a library folder."));
         return;
     }
     m_statusLabel->setText(

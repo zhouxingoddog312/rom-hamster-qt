@@ -661,6 +661,8 @@ static void test_import_separate_unique_dir(void)
     RhGame *new_game = store_game_get_by_dir(store, "gb/GameA (2)", &err);
     g_assert_nonnull(new_game);
     g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpstr(new_game->name, ==, "GameA (2)");
+    g_assert_cmpstr(new_game->dir_path, ==, "gb/GameA (2)");
     rh_game_free(new_game);
     GPtrArray *orig_roms = store_roms_for_game(store, "aaaa0001", &err);
     g_assert_cmpuint(orig_roms->len, ==, 1);

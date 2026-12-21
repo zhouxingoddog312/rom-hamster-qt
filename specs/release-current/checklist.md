@@ -150,9 +150,11 @@ NES 头的同内容 ROM；三者应判为同一簇。
 
 ## 10. 功能走查 E：设置菜单与配置覆盖
 
-- [ ] `Settings → Program Settings` 只显示当前库目录（只读）；点「切换库目录…」走与
-      `Manage Games → Switch Library Directory` 相同的选目录流程，**立即生效，无需重启**；
-      启动时记住的目录存在但缺 `romhamster.db`，确认框说明路径来源，选「否」进入选择目录流程
+- [ ] 库目录入口只保留在 `Settings → Program Settings`：库目录只读，点「切换库目录」
+      （无省略号）选目录并**立即生效，无需重启**；`Manage Games` 菜单不再有切换库目录项；
+      Program Settings 在未打开库时可访问（无库启动、首启跳过后可从它新建/切换库）
+- [ ] 选到无 `romhamster.db` 的目录时弹新建确认框：启动时记住的路径说明“此路径来自上次运行”，
+      手动切换时只显示目录与“是新建空库/否重新选择”，选「否」保留原库（或回到空窗口）
 - [ ] 平台规则编辑器：保存后 `~/.config/rom-hamster/platforms.conf`（Windows
       `%APPDATA%\rom-hamster\platforms.conf`）出现，重启后生效
 - [ ] 故意写入非法语法并保存：保存前报错且不落盘

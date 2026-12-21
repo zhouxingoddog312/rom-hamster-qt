@@ -38,7 +38,7 @@ public:
     void activateFromSecondInstance(const QStringList &arguments);
 
 signals:
-    /* “切换库目录…”菜单动作；由 main 负责选目录并调用 openLibrary */
+    /* 程序设置里的“切换库目录”；由 main 负责选目录并调用 openLibrary */
     void openLibraryRequested();
 
 protected:
@@ -84,7 +84,6 @@ private:
     QAction        *m_detailAction = nullptr;
     QAction        *m_deleteAction = nullptr;
     QAction        *m_trashAction = nullptr;
-    QAction        *m_openLibraryAction = nullptr;
     QList<QAction *> m_libraryActions;
 };
 

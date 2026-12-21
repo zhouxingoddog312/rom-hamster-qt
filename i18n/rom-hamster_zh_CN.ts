@@ -1110,8 +1110,8 @@ Use “Open” below to play it with the system player.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>These source files have the same content as files in the library or elsewhere in this import batch. Identical content does not necessarily mean the same game: choose where each ROM should go.</source>
-        <translation>这些来源文件与库中已有文件或本次导入的其他来源文件内容相同。内容相同不代表一定是同一个游戏，请选择每个 ROM 的处置方式。</translation>
+        <source>These source files have the same content as files in the library or elsewhere in this import batch. Only duplicate copies that need a decision are listed; the original (or the first copy in this batch) is imported normally. Identical content does not necessarily mean the same game: choose where each ROM should go.</source>
+        <translation>这些来源文件与库中已有文件或本次导入的其他来源文件内容相同。列表只显示需要处置的重复副本；原件（或本批次中先出现的那份）会按普通文件照常导入。内容相同不代表一定是同一个游戏，请选择每个 ROM 的处置方式。</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1504,8 +1504,8 @@ Select an existing game to which the patches will be added.</source>
     <message>
         <location line="+92"/>
         <location line="+318"/>
-        <source>No library open — use Manage Games ▸ Switch Library Directory to choose a library folder.</source>
-        <translation>尚未打开库 —— 使用「管理游戏 ▸ 切换库目录」选择库目录。</translation>
+        <source>No library open — use Settings ▸ Program Settings ▸ Switch Library Directory to choose a library folder.</source>
+        <translation>尚未打开库 —— 使用「设置 ▸ 程序设置 ▸ 切换库目录」选择库目录。</translation>
     </message>
     <message>
         <location line="-281"/>
@@ -1973,13 +1973,13 @@ Error: %1</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Switch Library Directory…</source>
-        <translation>切换库目录…</translation>
+        <source>Switch Library Directory</source>
+        <translation>切换库目录</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>The library directory is switched from Manage Games ▸ Switch Library Directory (Ctrl+O) and takes effect immediately; this dialog only shows the current paths. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
-        <translation>库目录在「管理游戏 ▸ 切换库目录」（Ctrl+O）中切换并立即生效；此处只显示当前路径。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
+        <source>Use Switch Library Directory above to create or switch libraries; it takes effect immediately. This dialog only shows the current paths. Platform rules, DAT sources, and front-end specs are edited from the Settings menu.</source>
+        <translation>使用上方「切换库目录」新建或切换库目录，立即生效；此处只显示当前路径。平台规则、DAT 源和前端规格在「设置」菜单中编辑。</translation>
     </message>
     <message>
         <location line="+28"/>
@@ -2213,13 +2213,22 @@ Choose Yes to create a new empty library here, or No to choose another directory
 选择「是」在此新建空库；选择「否」重新选择目录。</translation>
     </message>
     <message>
+        <location line="+12"/>
+        <source>%1 does not contain a ROM library (no romhamster.db).
+
+Choose Yes to create a new empty library here, or No to choose another directory.</source>
+        <translation>%1 中没有 ROM 库（缺少 romhamster.db）。
+
+选择「是」在此新建空库；选择「否」重新选择目录。</translation>
+    </message>
+    <message>
         <location line="+115"/>
         <source>No ROM library is open yet.
 
-Choose a library directory to get started — rom-hamster will create its database (romhamster.db) there and import your ROMs into it. You can create or switch libraries anytime from 「管理游戏 ▸ 切换库目录」.</source>
+Choose a library directory to get started — rom-hamster will create its database (romhamster.db) there and import your ROMs into it. You can create or switch libraries anytime from 「设置 ▸ 程序设置 ▸ 切换库目录」.</source>
         <translation>尚未打开 ROM 库。
 
-请先选择库目录 —— rom-hamster 会在该目录创建数据库（romhamster.db），并把 ROM 导入其中。之后可随时从「管理游戏 ▸ 切换库目录」新建或切换库。</translation>
+请先选择库目录 —— rom-hamster 会在该目录创建数据库（romhamster.db），并把 ROM 导入其中。之后可随时从「设置 ▸ 程序设置 ▸ 切换库目录」新建或切换库。</translation>
     </message>
     <message>
         <location line="+10"/>

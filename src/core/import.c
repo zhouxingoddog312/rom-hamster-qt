@@ -2907,12 +2907,16 @@ static DestGroup *dest_group_find(GPtrArray *groups, const gchar *game_dir)
 }
 
 /* 「作为独立游戏」时，条目原目录已被占用就分配 "<name> (2)" 之类的新目录，
- * 保证不会因目录相同而被当成已有游戏合并。 */
+ * 并同步给游戏显示名加同样的后缀，避免主界面出现两个同名条目。
+ * out_name 可为 NULL；非 NULL 时返回新分配的游戏显示名。 */
 static gchar *unique_independent_dir(RhStore *store, const char *root,
-                                     const RhImportPlanEntry *entry)
+                                     const RhImportPlanEntry *entry,
+                                     gchar **out_name)
 {
-    gchar *safe = rh_str_sanitize_component(entry->name != NULL ? entry->name
-                                                                 : "");
+    if (out_name != NULL)
+        *out_name = NULL;
+    const gchar *base_name = entry->name != NULL ? entry->name : "";
+    gchar *safe = rh_str_sanitize_component(base_name);
     for (guint n = 1; n < 1000; n++) {
         gchar *candidate = n == 1
             ? g_strconcat(entry->platform, "/", safe, NULL)
@@ -2929,6 +2933,11 @@ static gchar *unique_independent_dir(RhStore *store, const char *root,
         gboolean occupied = g_file_test(abs, G_FILE_TEST_EXISTS);
         g_free(abs);
         if (!occupied) {
+            if (out_name != NULL) {
+                *out_name = n == 1
+                    ? g_strdup(base_name)
+                    : g_strdup_printf("%s (%u)", base_name, n);
+            }
             g_free(safe);
             return candidate;
         }
@@ -2972,7 +2981,7 @@ static DestGroup *dest_group_get(GPtrArray *groups, RhStore *store,
             return NULL;
         }
         const gchar *display_name = entry->name != NULL ? entry->name : "";
-        if (!is_own && fallback_name != NULL && fallback_name[0] != '\0')
+        if (fallback_name != NULL && fallback_name[0] != '\0')
             display_name = fallback_name;
         game->platform = g_strdup(entry->platform);
         game->name = g_strdup(display_name);
@@ -3089,8 +3098,9 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             }
         }
     }
+    gchar *own_name = NULL;
     gchar *own_dir = has_separate
-        ? unique_independent_dir(store, options->root, entry)
+        ? unique_independent_dir(store, options->root, entry, &own_name)
         : g_strdup(entry->game_dir);
 
     /* 冲突处理：用户选择“跳过”时，只要目标存在就整条跳过；选择“覆盖/共存”
@@ -3106,6 +3116,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_free(dst);
             if (exists) {
                 g_free(m3u_name);
+                g_free(own_name);
                 g_free(own_dir);
                 *out_message = g_strdup("目标文件已存在");
                 return ENTRY_SKIPPED;
@@ -3121,6 +3132,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_free(dst);
             if (exists) {
                 g_free(m3u_name);
+                g_free(own_name);
                 g_free(own_dir);
                 *out_message = g_strdup("目标补丁文件已存在");
                 return ENTRY_SKIPPED;
@@ -3177,14 +3189,17 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                 break;
             }
         }
-        const gchar *fallback_name = fill_merge
-            ? entry->dup_set_target_game_name
-            : (dup != NULL ? dup->existing_name : NULL);
+        const gchar *fallback_name = NULL;
+        if (fill_merge)
+            fallback_name = entry->dup_set_target_game_name;
+        else if (merge || overwrite)
+            fallback_name = dup != NULL ? dup->existing_name : NULL;
+        else if (g_strcmp0(dest_dir, own_dir) == 0 && own_name != NULL)
+            fallback_name = own_name;
         gboolean dest_is_own = g_strcmp0(dest_dir, own_dir) == 0;
         DestGroup *group = dest_group_get(
             groups, store, entry, dest_dir, dest_is_own, multi_disc,
-            (merge || overwrite) ? fallback_name : NULL,
-            &err, &error);
+            fallback_name, &err, &error);
         g_free(derived_dir);
         if (group == NULL) {
             if (err == RH_OK)
@@ -3654,6 +3669,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         }
         g_ptr_array_free(overwrites, TRUE);
         g_ptr_array_free(groups, TRUE);
+        g_free(own_name);
         g_free(own_dir);
         if (error == NULL)
             error = g_strdup(rh_err_str(err));
@@ -3669,6 +3685,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
     }
     g_ptr_array_free(overwrites, TRUE);
     g_ptr_array_free(groups, TRUE);
+    g_free(own_name);
     g_free(own_dir);
     g_free(error);
     *out_message = NULL;

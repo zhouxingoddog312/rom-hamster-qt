@@ -50,21 +50,14 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
 
     auto *hint = new QLabel(
         tr("These source files have the same content as files in the library "
-           "or elsewhere in this import batch. Identical content does not "
-           "necessarily mean the same game: choose where each ROM should go."),
+           "or elsewhere in this import batch. Only duplicate copies that need "
+           "a decision are listed; the original (or the first copy in this "
+           "batch) is imported normally. Identical content does not necessarily "
+           "mean the same game: choose where each ROM should go."),
         this);
     hint->setWordWrap(true);
 
     auto *bulk = new QComboBox(this);
-    bulk->addItem(tr("Skip"), static_cast<int>(RH_DUP_IGNORE));
-    bulk->addItem(tr("Import as separate game"),
-                  static_cast<int>(RH_DUP_SEPARATE));
-    bulk->addItem(tr("Merge into existing game"),
-                  static_cast<int>(RH_DUP_MERGE));
-    bulk->addItem(tr("Overwrite existing file"),
-                  static_cast<int>(RH_DUP_OVERWRITE));
-    bulk->addItem(tr("Fill in existing game"),
-                  static_cast<int>(RH_DUP_FILL));
     auto *applyAll = new QPushButton(tr("Apply to all"), this);
 
     auto *bulkRow = new QHBoxLayout();
@@ -199,6 +192,43 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
             }
         }
     }
+    /* 顶部批量选项只列出当前至少有一行支持的处置，避免和行内下拉不一致。 */
+    const RhDupAction bulkOrder[] = {
+        RH_DUP_IGNORE, RH_DUP_SEPARATE, RH_DUP_MERGE,
+        RH_DUP_OVERWRITE, RH_DUP_FILL
+    };
+    for (RhDupAction action : bulkOrder) {
+        bool supported = false;
+        for (const Row &row : m_rows) {
+            if (row.action->findData(static_cast<int>(action)) >= 0) {
+                supported = true;
+                break;
+            }
+        }
+        if (!supported)
+            continue;
+        QString label;
+        switch (action) {
+        case RH_DUP_IGNORE:
+            label = tr("Skip");
+            break;
+        case RH_DUP_SEPARATE:
+            label = tr("Import as separate game");
+            break;
+        case RH_DUP_MERGE:
+            label = tr("Merge into existing game");
+            break;
+        case RH_DUP_OVERWRITE:
+            label = tr("Overwrite existing file");
+            break;
+        case RH_DUP_FILL:
+            label = tr("Fill in existing game");
+            break;
+        }
+        bulk->addItem(label, static_cast<int>(action));
+    }
+    bulk->setEnabled(bulk->count() > 0);
+
     m_table->resizeColumnsToContents();
 
     connect(applyAll, &QPushButton::clicked, this, [this, bulk]() {

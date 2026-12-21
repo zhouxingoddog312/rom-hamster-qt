@@ -12,7 +12,7 @@ public:
     SettingsDialog(const QString &dbPath, const QString &root,
                    QWidget *parent = nullptr);
 
-    /* 用户点了「切换库目录…」：由调用方走与菜单项相同的选目录/生效流程。 */
+    /* 用户点了「切换库目录」：由调用方选目录并立即切换/新建库。 */
     bool switchRequested() const { return m_switchRequested; }
 
 private:
