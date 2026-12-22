@@ -1,5 +1,6 @@
 #include "dedup-dialog.h"
 #include "dialog-buttons.h"
+#include "table-utils.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -16,11 +17,6 @@
 #include <QVBoxLayout>
 
 #include "trash.h"
-
-static QString formatBytes(qint64 value)
-{
-    return QString::number(value);
-}
 
 DedupThread::DedupThread(const QString &dbPath, const QString &root,
                          const QString &platform, bool includeMedia,
@@ -120,13 +116,16 @@ DedupDialog::DedupDialog(const QString &dbPath, const QString &root,
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_table->verticalHeader()->setVisible(false);
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setStretchLastSection(false);
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
 
     m_summary = new QLabel(this);
     m_delete = new QPushButton(tr("Delete Selected"), this);
     m_delete->setEnabled(false);
+    m_permanent = new QCheckBox(tr("Delete permanently (skip recycle bin)"), this);
     auto *bottom = new QHBoxLayout();
     bottom->addWidget(m_delete);
+    bottom->addWidget(m_permanent);
     bottom->addStretch(1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     rh_ui::localizeStandardButtons(buttons);
@@ -269,18 +268,22 @@ void DedupDialog::showGroups(GPtrArray *groups, const RhDedupStats &stats)
                                         : tr("ROM")));
             m_table->setItem(row, 1, new QTableWidgetItem(
                 QString::fromUtf8(group->key).left(12)));
-            m_table->setItem(row, 2, new QTableWidgetItem(formatBytes(group->size)));
+            m_table->setItem(row, 2, new QTableWidgetItem(
+                rh_ui::formatSize(group->size)));
             m_table->setItem(row, 3, new QTableWidgetItem(
                 QStringLiteral("#%1").arg(i + 1)));
             m_table->setItem(row, 4, new QTableWidgetItem(path));
         }
     }
+    rh_ui::centerTableItems(m_table);
+    m_table->resizeColumnsToContents();
     m_table->resizeRowsToContents();
+    rh_ui::fitDialogWidth(this, m_table, 980);
 
-    QString summary = tr("%1 duplicate clusters, %2 extra copies, %3 bytes wasted.")
+    QString summary = tr("%1 duplicate clusters, %2 extra copies, %3 wasted.")
                           .arg(stats.clusters)
                           .arg(stats.extra_copies)
-                          .arg(stats.bytes_duplicated);
+                          .arg(rh_ui::formatSize(stats.bytes_duplicated));
     if (stats.hashed > 0 || stats.failed > 0) {
         summary += QStringLiteral(" ");
         summary += tr("Hashed %1, failed/missing %2.")
@@ -313,29 +316,33 @@ void DedupDialog::deleteSelected()
     if (paths.size() > 20)
         preview += QStringLiteral("\n…");
 
+    const bool permanent = m_permanent != nullptr && m_permanent->isChecked();
     QDialog confirm(this);
     confirm.setWindowTitle(tr("Delete Selected Files"));
     auto *layout = new QVBoxLayout(&confirm);
     layout->addWidget(new QLabel(
-        tr("The following %1 file(s) will be moved to the library's recycle bin "
-           "and removed from the library:").arg(paths.size()), &confirm));
+        permanent
+            ? tr("The following %1 file(s) will be deleted permanently from disk "
+                 "and removed from the library:").arg(paths.size())
+            : tr("The following %1 file(s) will be moved to the library's recycle bin "
+                 "and removed from the library:").arg(paths.size()),
+        &confirm));
     auto *pathLabel = new QLabel(preview, &confirm);
     pathLabel->setWordWrap(true);
     layout->addWidget(pathLabel);
 
     auto *confirmCheck = new QCheckBox(
-        tr("I understand these files will be removed from the library and disk."),
-        &confirm);
-    auto *permanentCheck = new QCheckBox(
-        tr("Delete permanently instead of moving to the library's recycle bin (cannot be undone)"),
+        permanent
+            ? tr("I understand these files will be permanently deleted and cannot be recovered.")
+            : tr("I understand these files will be removed from the library and disk."),
         &confirm);
     layout->addWidget(confirmCheck);
-    layout->addWidget(permanentCheck);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &confirm);
     rh_ui::localizeStandardButtons(buttons);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Delete"));
+    buttons->button(QDialogButtonBox::Ok)->setText(
+        permanent ? tr("Delete Permanently") : tr("Delete"));
     buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
     connect(confirmCheck, &QCheckBox::toggled,
             buttons->button(QDialogButtonBox::Ok), &QPushButton::setEnabled);
@@ -344,15 +351,6 @@ void DedupDialog::deleteSelected()
     layout->addWidget(buttons);
 
     if (confirm.exec() != QDialog::Accepted)
-        return;
-
-    const bool permanent = permanentCheck->isChecked();
-    if (permanent &&
-        QMessageBox::warning(
-            this, tr("Delete Permanently"),
-            tr("Permanent deletion cannot be undone. Continue?"),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-            != QMessageBox::Yes)
         return;
 
     RhErr err = RH_OK;

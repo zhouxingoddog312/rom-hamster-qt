@@ -16,6 +16,8 @@
 
 #include <glib/gstdio.h>
 
+#include "table-utils.h"
+
 DatFetchThread::DatFetchThread(GPtrArray *sources, const QString &dir,
                                const QString &dbPath, bool checkOnly,
                                bool importAfter, QObject *parent)
@@ -57,11 +59,6 @@ gboolean fetch_progress(const gchar *url, guint64 done, guint64 total,
         ctx->thread->rowProgress(ctx->row, percent);
     }
     return TRUE;
-}
-
-QString formatBytes(guint64 bytes)
-{
-    return QLocale::system().formattedDataSize(static_cast<qint64>(bytes));
 }
 
 } // namespace
@@ -126,14 +123,16 @@ void DatFetchThread::run()
             if (result.changed) {
                 available++;
                 emit rowStatus(row, tr("Update available (%1)")
-                                        .arg(formatBytes(result.bytes)));
+                                        .arg(rh_ui::formatSize(
+                                            static_cast<qint64>(result.bytes))));
             } else {
                 unchanged++;
                 emit rowStatus(row, tr("Up to date"));
             }
         } else if (result.installed) {
             updated++;
-            emit rowStatus(row, tr("Updated (%1)").arg(formatBytes(result.bytes)));
+            emit rowStatus(row, tr("Updated (%1)").arg(
+                rh_ui::formatSize(static_cast<qint64>(result.bytes))));
         } else {
             unchanged++;
             emit rowStatus(row, tr("Up to date"));
@@ -189,11 +188,8 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->verticalHeader()->setVisible(false);
-    m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_table->horizontalHeader()->setStretchLastSection(false);
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
 
     m_progress = new QProgressBar(this);
     m_progress->setRange(0, 1);
@@ -282,7 +278,7 @@ void DatDialog::populate()
         QString local = tr("Not downloaded");
         GStatBuf st;
         if (g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0)
-            local = formatBytes(static_cast<guint64>(st.st_size));
+            local = rh_ui::formatSize(static_cast<qint64>(st.st_size));
         g_free(path);
 
         m_table->setItem(row, 0, new QTableWidgetItem(platform));
@@ -290,6 +286,9 @@ void DatDialog::populate()
         m_table->setItem(row, 2, new QTableWidgetItem(local));
         m_table->setItem(row, 3, new QTableWidgetItem(QString()));
     }
+    rh_ui::centerTableItems(m_table);
+    m_table->resizeColumnsToContents();
+    rh_ui::fitDialogWidth(this, m_table, 820);
 }
 
 void DatDialog::checkAll()
@@ -341,8 +340,12 @@ void DatDialog::cancel()
 
 void DatDialog::rowStatus(int row, const QString &text)
 {
-    if (row >= 0 && row < m_table->rowCount() && m_table->item(row, 3) != nullptr)
+    if (row >= 0 && row < m_table->rowCount() && m_table->item(row, 3) != nullptr) {
         m_table->item(row, 3)->setText(text);
+        m_table->item(row, 3)->setTextAlignment(Qt::AlignCenter);
+        m_table->resizeColumnToContents(3);
+        rh_ui::fitDialogWidth(this, m_table, 820);
+    }
 }
 
 void DatDialog::rowProgress(int row, int percent)

@@ -1,5 +1,6 @@
 #include "import-dups-dialog.h"
 #include "dialog-buttons.h"
+#include "table-utils.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -77,7 +78,19 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setWordWrap(true);
     m_table->verticalHeader()->setVisible(false);
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setStretchLastSection(false);
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+
+    /* 处置下拉框放进居中容器，单元格宽度不够时由列宽按内容撑开。 */
+    auto setActionWidget = [this](int row, QComboBox *action) {
+        auto *wrap = new QWidget(m_table);
+        auto *box = new QHBoxLayout(wrap);
+        box->setContentsMargins(4, 0, 4, 0);
+        box->addStretch(1);
+        box->addWidget(action, 0, Qt::AlignCenter);
+        box->addStretch(1);
+        m_table->setCellWidget(row, 4, wrap);
+    };
 
     for (RhImportPlan *plan : m_plans) {
         if (plan == nullptr)
@@ -143,7 +156,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                 m_table->setItem(row, 1, new QTableWidgetItem(
                     existingLines.join(QLatin1Char('\n'))));
                 m_table->setItem(row, 2, new QTableWidgetItem(
-                    QString::number(dupSize)));
+                    rh_ui::formatSize(dupSize)));
                 m_table->setItem(row, 3, new QTableWidgetItem(
                     similarityLines.join(QLatin1Char('\n'))));
 
@@ -165,7 +178,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                 const int current = action->findData(
                     static_cast<int>(entry->dup_set_action));
                 action->setCurrentIndex(current >= 0 ? current : 0);
-                m_table->setCellWidget(row, 4, action);
+                setActionWidget(row, action);
 
                 m_rows.append(Row{entry, 0, true, action});
                 rh_import_dup_set_clear(&set);
@@ -192,7 +205,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                 m_table->setItem(row, 0, new QTableWidgetItem(source));
                 m_table->setItem(row, 1, new QTableWidgetItem(existing));
                 m_table->setItem(row, 2, new QTableWidgetItem(
-                    QString::number(dup->size)));
+                    rh_ui::formatSize(dup->size)));
                 m_table->setItem(row, 3, new QTableWidgetItem(
                     dup->same_name
                         ? tr("Same name (%1%)").arg(dup->similarity)
@@ -211,7 +224,7 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
                 const int current = action->findData(
                     static_cast<int>(dup->action));
                 action->setCurrentIndex(current >= 0 ? current : 0);
-                m_table->setCellWidget(row, 4, action);
+                setActionWidget(row, action);
 
                 m_rows.append(Row{entry, dup->rom_index, false, action});
             }
@@ -254,8 +267,18 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     }
     bulk->setEnabled(bulk->count() > 0);
 
+    /* 列宽按内容决定；处置列还要容纳下拉框的完整宽度。 */
+    rh_ui::centerTableItems(m_table);
     m_table->resizeColumnsToContents();
+    int actionWidth = m_table->horizontalHeader()->sectionSizeHint(4);
+    for (const Row &row : m_rows)
+        actionWidth = qMax(actionWidth, row.action->sizeHint().width() + 20);
+    if (m_table->columnWidth(4) < actionWidth)
+        m_table->setColumnWidth(4, actionWidth);
     m_table->resizeRowsToContents();
+    for (int r = 0; r < m_table->rowCount(); r++)
+        m_table->setRowHeight(r, qMax(m_table->rowHeight(r), 34));
+    rh_ui::fitDialogWidth(this, m_table, 900);
 
     connect(applyAll, &QPushButton::clicked, this, [this, bulk]() {
         const int value = bulk->currentData().toInt();

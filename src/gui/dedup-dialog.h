@@ -79,6 +79,7 @@ private:
     QComboBox *m_platform = nullptr;
     QCheckBox *m_media = nullptr;
     QCheckBox *m_backfill = nullptr;
+    QCheckBox *m_permanent = nullptr;
     QComboBox *m_minSize = nullptr;
     QTableWidget *m_table = nullptr;
     QLabel *m_summary = nullptr;

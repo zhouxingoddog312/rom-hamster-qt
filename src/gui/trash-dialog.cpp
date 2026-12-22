@@ -1,5 +1,6 @@
 #include "trash-dialog.h"
 #include "dialog-buttons.h"
+#include "table-utils.h"
 
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -12,22 +13,6 @@
 #include "trash.h"
 
 namespace {
-
-QString formatSize(qint64 bytes)
-{
-    if (bytes <= 0)
-        return QStringLiteral("0 B");
-    const char *units[] = {"B", "KB", "MB", "GB", "TB"};
-    double value = static_cast<double>(bytes);
-    int unit = 0;
-    while (value >= 1024.0 && unit < 4) {
-        value /= 1024.0;
-        unit++;
-    }
-    return QStringLiteral("%1 %2")
-        .arg(value, 0, 'f', unit == 0 ? 0 : 1)
-        .arg(QString::fromLatin1(units[unit]));
-}
 
 QString itemTitle(const RhTrashItem *item)
 {
@@ -83,7 +68,8 @@ TrashDialog::TrashDialog(RhStore *store, const QString &root, QWidget *parent)
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setAlternatingRowColors(true);
     m_table->verticalHeader()->setVisible(false);
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setStretchLastSection(false);
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
     layout->addWidget(m_table, 1);
 
     auto *buttons = new QDialogButtonBox(this);
@@ -142,14 +128,15 @@ void TrashDialog::reload()
         m_table->setItem(row, 4,
                          new QTableWidgetItem(QString::fromUtf8(
                              item->deleted_at != nullptr ? item->deleted_at : "")));
-        m_table->setItem(row, 5, new QTableWidgetItem(formatSize(item->size)));
+        m_table->setItem(row, 5, new QTableWidgetItem(
+            rh_ui::formatSize(item->size)));
     }
     g_ptr_array_unref(items);
 
-    if (!m_columnsSized && m_table->rowCount() > 0) {
+    if (m_table->rowCount() > 0) {
+        rh_ui::centerTableItems(m_table);
         m_table->resizeColumnsToContents();
-        m_table->horizontalHeader()->setStretchLastSection(true);
-        m_columnsSized = true;
+        rh_ui::fitDialogWidth(this, m_table, 860);
     }
     updateButtons();
 }

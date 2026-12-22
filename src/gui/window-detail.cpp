@@ -41,6 +41,7 @@
 #include <shobjidl.h>
 #endif
 
+#include "table-utils.h"
 #include "trash.h"
 
 namespace {
@@ -72,68 +73,25 @@ QImage shellThumbnail(const QString &path, int edge)
 
 QString formatBytes(qint64 bytes)
 {
-    if (bytes < 0)
-        return QString();
-    if (bytes == 0)
-        return QStringLiteral("0 B");
-    const char *units[] = {"B", "KB", "MB", "GB", "TB"};
-    double value = static_cast<double>(bytes);
-    int unit = 0;
-    while (value >= 1024.0 && unit < 4) {
-        value /= 1024.0;
-        unit++;
-    }
-    return QStringLiteral("%1 %2").arg(value, 0, 'f', unit == 0 ? 0 : 1)
-        .arg(QString::fromLatin1(units[unit]));
+    return rh_ui::formatSize(bytes);
 }
 
-/* 表格列宽：首次按内容自适应（前几列至少 60px），最后一列拉伸填满；
- * 用户手动拖过之后记住宽度，重建页面/执行文件操作时不再被重置。 */
+/* 表格列宽：每次重建都按当前内容自适应（前几列至少 60px），最后一列
+ * 拉伸填满；表头与单元格统一居中。 */
 void setupTableColumns(QTableWidget *table, const QString &settingsKey)
 {
+    Q_UNUSED(settingsKey);
     const int columns = table->columnCount();
     if (columns <= 0)
         return;
     QHeaderView *header = table->horizontalHeader();
     header->setStretchLastSection(true);
-
-    QSettings settings;
-    const QString stored = settings.value(settingsKey).toString();
-    QList<int> widths;
-    if (!stored.isEmpty()) {
-        const QStringList parts = stored.split(QLatin1Char(','));
-        for (const QString &part : parts)
-            widths.append(part.toInt());
+    rh_ui::centerTableItems(table);
+    table->resizeColumnsToContents();
+    for (int c = 0; c < columns - 1; c++) {
+        if (table->columnWidth(c) < 60)
+            table->setColumnWidth(c, 60);
     }
-    bool valid = widths.size() == columns - 1;
-    if (valid) {
-        for (int width : widths) {
-            if (width <= 0) {
-                valid = false;
-                break;
-            }
-        }
-    }
-    if (valid) {
-        for (int c = 0; c < columns - 1; c++)
-            table->setColumnWidth(c, widths.at(c));
-    } else {
-        table->resizeColumnsToContents();
-        for (int c = 0; c < columns - 1; c++) {
-            if (table->columnWidth(c) < 60)
-                table->setColumnWidth(c, 60);
-        }
-    }
-    QObject::connect(header, &QHeaderView::sectionResized, table,
-                     [settingsKey, table, columns](int logical, int, int) {
-                         if (logical >= columns - 1)
-                             return;
-                         QStringList parts;
-                         for (int c = 0; c < columns - 1; c++)
-                             parts << QString::number(table->columnWidth(c));
-                         QSettings s;
-                         s.setValue(settingsKey, parts.join(QLatin1Char(',')));
-                     });
 }
 
 bool isVideoFile(const QString &filename)
@@ -489,7 +447,8 @@ QWidget *DetailWindow::buildRomTab()
     };
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
+    QPushButton *install = new QPushButton(tr("Install"), page);
+    install->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
@@ -534,8 +493,26 @@ QWidget *DetailWindow::buildRomTab()
         const QString name = currentName();
         park->setEnabled(!name.isEmpty() && fileStatus(name, -1) != 1);
     };
-    connect(table, &QTableWidget::itemSelectionChanged, this, updateParkEnabled);
+    /* 补入与替换共用入口：选中行缺失时按钮叫“补入”，存在时叫“替换”；
+     * 未选中时禁用，避免误以为会对某一行操作。 */
+    auto updateInstallState = [this, install, currentName]() {
+        const QString name = currentName();
+        if (name.isEmpty()) {
+            install->setText(tr("Install"));
+            install->setEnabled(false);
+            return;
+        }
+        const bool missing = fileStatus(name, -1) == 1;
+        install->setText(missing ? tr("Install") : tr("Replace"));
+        install->setEnabled(true);
+    };
+    connect(table, &QTableWidget::itemSelectionChanged, this,
+            [updateParkEnabled, updateInstallState]() {
+                updateParkEnabled();
+                updateInstallState();
+            });
     updateParkEnabled();
+    updateInstallState();
     connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int column) {
         if (column != 6)
             return;
@@ -543,6 +520,18 @@ QWidget *DetailWindow::buildRomTab()
         if (item != nullptr && fileStatus(item->text(), -1) == 1)
             installFile(QString(), item->text(), false);
     });
+    /* 默认优先选中第一个缺失的文件，打开分页即可直接点“补入”。 */
+    for (int r = 0; r < table->rowCount(); r++) {
+        QTableWidgetItem *item = table->item(r, 0);
+        if (item != nullptr && fileStatus(item->text(), -1) == 1) {
+            table->selectRow(r);
+            break;
+        }
+    }
+    if (table->currentRow() < 0 && table->rowCount() > 0)
+        table->selectRow(0);
+    updateParkEnabled();
+    updateInstallState();
     return page;
 }
 
@@ -618,7 +607,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     open->setEnabled(false);
 
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
+    QPushButton *install = new QPushButton(tr("Install"), page);
+    install->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
@@ -646,13 +636,26 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         return item != nullptr ? item->text() : QString();
     };
 
+    auto updateInstallState = [this, install, currentName]() {
+        const QString filename = currentName();
+        if (filename.isEmpty()) {
+            install->setText(tr("Install"));
+            install->setEnabled(false);
+            return;
+        }
+        const bool missing = fileStatus(filename, -1) == 1;
+        install->setText(missing ? tr("Install") : tr("Replace"));
+        install->setEnabled(true);
+    };
+
     QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
-                     [this, preview, open, park, currentName]() {
+                     [this, preview, open, park, currentName, updateInstallState]() {
                          const QString filename = currentName();
                          open->setEnabled(!filename.isEmpty());
                          /* A 只在文件确实在磁盘上时有意义；缺失/未选中时禁用，B 始终可用。 */
                          park->setEnabled(!filename.isEmpty()
                                           && fileStatus(filename, -1) != 1);
+                         updateInstallState();
                          if (filename.isEmpty() || preview == nullptr)
                              return;
                          const QString path = filePath(filename);
@@ -671,7 +674,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                                  tr("Video: %1\nSize: %2\nUse “Open” below to play "
                                     "it with the system player.")
                                      .arg(filename)
-                                     .arg(QLocale().formattedDataSize(info.size())));
+                                     .arg(rh_ui::formatSize(info.size())));
                              return;
                          }
                          if (!isImageFile(filename)) {
@@ -747,8 +750,11 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     });
     /* 打开这一页就先预览第一条，省去多点一次。 */
     park->setEnabled(false);
+    updateInstallState();
     if (table->rowCount() > 0)
         table->selectRow(0);
+    else
+        updateInstallState();
 
     return page;
 }
@@ -821,7 +827,8 @@ QWidget *DetailWindow::buildDescriptionTab()
     QPushButton *open = new QPushButton(tr("Open with System Application"), page);
     open->setEnabled(false);
     QHBoxLayout *ops = new QHBoxLayout();
-    QPushButton *install = new QPushButton(tr("Install / Replace"), page);
+    QPushButton *install = new QPushButton(tr("Install"), page);
+    install->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
@@ -839,14 +846,27 @@ QWidget *DetailWindow::buildDescriptionTab()
             currentRow >= 0 ? table->item(currentRow, 0) : nullptr;
         return item != nullptr ? item->text() : QString();
     };
+    auto updateInstallState = [this, install, currentName]() {
+        const QString filename = currentName();
+        if (filename.isEmpty()) {
+            install->setText(tr("Install"));
+            install->setEnabled(false);
+            return;
+        }
+        const bool missing = fileStatus(filename, -1) == 1;
+        install->setText(missing ? tr("Install") : tr("Replace"));
+        install->setEnabled(true);
+    };
     QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
-                     [this, open, park, currentName]() {
+                     [this, open, park, currentName, updateInstallState]() {
                          const QString filename = currentName();
                          open->setEnabled(!filename.isEmpty());
                          park->setEnabled(!filename.isEmpty()
                                           && fileStatus(filename, -1) != 1);
+                         updateInstallState();
                      });
     park->setEnabled(false);
+    updateInstallState();
     QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
                      [this, table](int row, int) {
                          QTableWidgetItem *item = table->item(row, 0);
@@ -885,6 +905,16 @@ QWidget *DetailWindow::buildDescriptionTab()
         if (!filename.isEmpty())
             removeFile(QStringLiteral("intro"), filename);
     });
+    for (int r = 0; r < table->rowCount(); r++) {
+        QTableWidgetItem *item = table->item(r, 0);
+        if (item != nullptr && fileStatus(item->text(), -1) == 1) {
+            table->selectRow(r);
+            break;
+        }
+    }
+    if (table->currentRow() < 0 && table->rowCount() > 0)
+        table->selectRow(0);
+    updateInstallState();
 
     return page;
 }
@@ -922,10 +952,14 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
                       QFileInfo(source).absolutePath());
 
     if (replace && QFileInfo::exists(target)) {
+        const QString newSourceName = QFileInfo(source).fileName();
+        const QString oldAbsolutePath = QDir::toNativeSeparators(
+            QFileInfo(target).absoluteFilePath());
         if (QMessageBox::question(
                 this, tr("Replace File"),
-                tr("The existing file will be moved to the library's recycle bin:\n%1")
-                    .arg(target),
+                tr("New file will replace into the library: %1 → %2\n"
+                   "The old file will be moved to the library's recycle bin: %3")
+                    .arg(newSourceName, filename, oldAbsolutePath),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             != QMessageBox::Yes)
             return;
