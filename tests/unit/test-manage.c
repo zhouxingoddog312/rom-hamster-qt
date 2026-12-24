@@ -504,10 +504,24 @@ static void test_add_file(void)
     g_assert_cmpstr(m3u_text, ==, "Tetris.gb\nlost.gb\nExtra Disc 2.gb\n");
     g_free(m3u_text);
 
-    /* 同名文件重复追加被拒绝。 */
+    /* 同名文件再次追加按导入共存规则编号为 “ (2)”，不覆盖也不报错。 */
     g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", NULL,
                                        rom_src, &result),
-                    ==, RH_ERR_EXISTS);
+                    ==, RH_OK);
+    gchar *dup_dst = g_build_filename(game_dir, "Extra Disc 2 (2).gb", NULL);
+    g_assert_true(g_file_test(dup_dst, G_FILE_TEST_IS_REGULAR));
+    g_free(dup_dst);
+    rh_manage_file_result_clear(&result);
+    roms = store_roms_for_game(store, "f0000001", &err);
+    g_assert_cmpuint(roms->len, ==, 4);
+    gboolean dup_found = FALSE;
+    for (guint i = 0; i < roms->len; i++) {
+        RhRomFile *rom = g_ptr_array_index(roms, i);
+        if (g_strcmp0(rom->filename, "Extra Disc 2 (2).gb") == 0)
+            dup_found = TRUE;
+    }
+    g_assert_true(dup_found);
+    g_ptr_array_unref(roms);
 
     /* 媒体分页同理：记录名带 kind 前缀，文件落到 kind 子目录。 */
     gchar *cover_src = g_build_filename(root, "新封面.png", NULL);

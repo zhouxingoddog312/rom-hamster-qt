@@ -51,9 +51,9 @@ RhErr rh_manage_install_file(RhStore *store, const char *library_root,
 
 /*
  * 追加一个新文件记录：用于该分页原本没有这个文件时（未选中任何行点“补入”）。
- * 文件名取源文件基本名（媒体记录名带 "<kind>/" 前缀），源必须是普通文件。
- * 目标位置或同名记录已存在时返回 RH_ERR_EXISTS；ROM 追加成功且游戏目录已有
- * m3u 时按碟号重写该 m3u。
+ * 命名沿用导入逻辑：源文件名做非法字符清洗；ROM 唯一命中 DAT 时改用 DAT 标准名；
+ * 与已有记录或磁盘文件重名时按 “ (2)”“ (3)” 编号共存，不覆盖。媒体记录名带
+ * "<kind>/" 前缀。ROM 追加成功且游戏目录已有 m3u 时按磁盘顺序重写该 m3u。
  */
 RhErr rh_manage_add_file(RhStore *store, const char *library_root,
                          const char *game_id, const char *kind,

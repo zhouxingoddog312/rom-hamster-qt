@@ -468,22 +468,26 @@ QWidget *DetailWindow::buildRomTab()
 
     QHBoxLayout *ops = new QHBoxLayout();
     QPushButton *install = new QPushButton(tr("Install"), page);
+    QPushButton *replace = new QPushButton(tr("Replace"), page);
     install->setEnabled(false);
+    replace->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
-    install->setToolTip(tr("Install a file for the selected entry when it is missing, "
-                           "or replace the existing one; the old file goes to the recycle bin. "
-                           "With no row selected, add a new file of this page's type."));
+    install->setToolTip(tr("Fill a missing entry with a file, or — with no row selected — "
+                           "add a new file of this page's type."));
+    replace->setToolTip(tr("Replace the selected existing file; the old file goes to "
+                           "the recycle bin."));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
-                        "bin or use Import / Replace later."));
+                        "bin or use Install later."));
     remove->setToolTip(tr("Move the file to the recycle bin and delete its record (the "
                           "row disappears). Also works on a Missing entry — it just "
                           "drops the record."));
     ops->addStretch(1);
     ops->addWidget(install);
+    ops->addWidget(replace);
     ops->addWidget(rename);
     ops->addWidget(park);
     ops->addWidget(remove);
@@ -494,7 +498,12 @@ QWidget *DetailWindow::buildRomTab()
         if (name.isEmpty())
             addFile(QString());
         else
-            installFile(QString(), name, QFileInfo::exists(filePath(name)));
+            installFile(QString(), name, false);
+    });
+    connect(replace, &QPushButton::clicked, this, [this, currentName]() {
+        const QString name = currentName();
+        if (!name.isEmpty())
+            installFile(QString(), name, true);
     });
     connect(rename, &QPushButton::clicked, this, [this, currentName]() {
         const QString name = currentName();
@@ -516,18 +525,13 @@ QWidget *DetailWindow::buildRomTab()
         const QString name = currentName();
         park->setEnabled(!name.isEmpty() && fileStatus(name, -1) != 1);
     };
-    /* 补入与替换共用入口：选中行缺失时按钮叫“补入”，存在时叫“替换”；
-     * 未选中任何行时表示“该分页这一类型还没有文件”，点一下追加一个新文件。 */
-    auto updateInstallState = [this, install, currentName]() {
+    /* 补入负责“缺文件”：选中缺失行补到该条；未选中任何行时表示该分页这一
+     * 类型还没有文件，追加一条新记录。替换只负责已有的文件。 */
+    auto updateInstallState = [this, install, replace, currentName]() {
         const QString name = currentName();
-        if (name.isEmpty()) {
-            install->setText(tr("Install"));
-            install->setEnabled(true);
-            return;
-        }
-        const bool missing = fileStatus(name, -1) == 1;
-        install->setText(missing ? tr("Install") : tr("Replace"));
-        install->setEnabled(true);
+        const bool missing = !name.isEmpty() && fileStatus(name, -1) == 1;
+        install->setEnabled(name.isEmpty() || missing);
+        replace->setEnabled(!name.isEmpty() && !missing);
     };
     connect(table, &QTableWidget::itemSelectionChanged, this,
             [updateParkEnabled, updateInstallState]() {
@@ -631,23 +635,27 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
 
     QHBoxLayout *ops = new QHBoxLayout();
     QPushButton *install = new QPushButton(tr("Install"), page);
+    QPushButton *replace = new QPushButton(tr("Replace"), page);
     install->setEnabled(false);
+    replace->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
-    install->setToolTip(tr("Install a file for the selected entry when it is missing, "
-                           "or replace the existing one; the old file goes to the recycle bin. "
-                           "With no row selected, add a new file of this page's type."));
+    install->setToolTip(tr("Fill a missing entry with a file, or — with no row selected — "
+                           "add a new file of this page's type."));
+    replace->setToolTip(tr("Replace the selected existing file; the old file goes to "
+                           "the recycle bin."));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
-                        "bin or use Import / Replace later."));
+                        "bin or use Install later."));
     remove->setToolTip(tr("Move the file to the recycle bin and delete its record (the "
                           "row disappears). Also works on a Missing entry — it just "
                           "drops the record."));
     ops->addWidget(open);
     ops->addStretch(1);
     ops->addWidget(install);
+    ops->addWidget(replace);
     ops->addWidget(rename);
     ops->addWidget(park);
     ops->addWidget(remove);
@@ -660,16 +668,11 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         return item != nullptr ? item->text() : QString();
     };
 
-    auto updateInstallState = [this, install, currentName]() {
+    auto updateInstallState = [this, install, replace, currentName]() {
         const QString filename = currentName();
-        if (filename.isEmpty()) {
-            install->setText(tr("Install"));
-            install->setEnabled(true);
-            return;
-        }
-        const bool missing = fileStatus(filename, -1) == 1;
-        install->setText(missing ? tr("Install") : tr("Replace"));
-        install->setEnabled(true);
+        const bool missing = !filename.isEmpty() && fileStatus(filename, -1) == 1;
+        install->setEnabled(filename.isEmpty() || missing);
+        replace->setEnabled(!filename.isEmpty() && !missing);
     };
 
     QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
@@ -757,7 +760,12 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         if (filename.isEmpty())
             addFile(kind);
         else
-            installFile(kind, filename, QFileInfo::exists(filePath(filename)));
+            installFile(kind, filename, false);
+    });
+    QObject::connect(replace, &QPushButton::clicked, this, [this, kind, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            installFile(kind, filename, true);
     });
     QObject::connect(rename, &QPushButton::clicked, this, [this, kind, currentName]() {
         const QString filename = currentName();
@@ -854,13 +862,20 @@ QWidget *DetailWindow::buildDescriptionTab()
     open->setEnabled(false);
     QHBoxLayout *ops = new QHBoxLayout();
     QPushButton *install = new QPushButton(tr("Install"), page);
+    QPushButton *replace = new QPushButton(tr("Replace"), page);
     install->setEnabled(false);
+    replace->setEnabled(false);
     QPushButton *rename = new QPushButton(tr("Rename"), page);
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
+    install->setToolTip(tr("Fill a missing entry with a file, or — with no row selected — "
+                           "add a new file of this page's type."));
+    replace->setToolTip(tr("Replace the selected existing file; the old file goes to "
+                           "the recycle bin."));
     ops->addWidget(open);
     ops->addStretch(1);
     ops->addWidget(install);
+    ops->addWidget(replace);
     ops->addWidget(rename);
     ops->addWidget(park);
     ops->addWidget(remove);
@@ -872,16 +887,11 @@ QWidget *DetailWindow::buildDescriptionTab()
             currentRow >= 0 ? table->item(currentRow, 0) : nullptr;
         return item != nullptr ? item->text() : QString();
     };
-    auto updateInstallState = [this, install, currentName]() {
+    auto updateInstallState = [this, install, replace, currentName]() {
         const QString filename = currentName();
-        if (filename.isEmpty()) {
-            install->setText(tr("Install"));
-            install->setEnabled(true);
-            return;
-        }
-        const bool missing = fileStatus(filename, -1) == 1;
-        install->setText(missing ? tr("Install") : tr("Replace"));
-        install->setEnabled(true);
+        const bool missing = !filename.isEmpty() && fileStatus(filename, -1) == 1;
+        install->setEnabled(filename.isEmpty() || missing);
+        replace->setEnabled(!filename.isEmpty() && !missing);
     };
     QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
                      [this, open, park, currentName, updateInstallState]() {
@@ -915,8 +925,12 @@ QWidget *DetailWindow::buildDescriptionTab()
         if (filename.isEmpty())
             addFile(QStringLiteral("intro"));
         else
-            installFile(QStringLiteral("intro"), filename,
-                        QFileInfo::exists(filePath(filename)));
+            installFile(QStringLiteral("intro"), filename, false);
+    });
+    QObject::connect(replace, &QPushButton::clicked, this, [this, currentName]() {
+        const QString filename = currentName();
+        if (!filename.isEmpty())
+            installFile(QStringLiteral("intro"), filename, true);
     });
     QObject::connect(rename, &QPushButton::clicked, this, [this, currentName]() {
         const QString filename = currentName();
@@ -1069,8 +1083,8 @@ void DetailWindow::addFile(const QString &kind)
     if (err == RH_ERR_EXISTS) {
         QMessageBox::warning(
             this, tr("Add Failed"),
-            tr("A file with the same name already exists in this page. "
-               "Select that entry and use Replace instead."));
+            tr("Too many files with a similar name in this page; rename the source "
+               "file and try again."));
         return;
     }
     if (err != RH_OK) {

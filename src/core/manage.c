@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "dat.h"
 #include "rh-hash.h"
 #include "rh-str.h"
 #include "trash.h"
@@ -343,10 +344,20 @@ static void refresh_existing_playlists(RhStore *store, const char *library_root,
     g_free(dir);
 }
 
+/* 在文件名后加“ (N)”后缀（保留扩展名），与导入共存时的编号规则一致。 */
+static gchar *suffix_name(const gchar *name, gint index)
+{
+    const gchar *dot = strrchr(name, '.');
+    if (dot == NULL || dot == name)
+        return g_strdup_printf("%s (%d)", name, index);
+    return g_strdup_printf("%.*s (%d)%s", (gint)(dot - name), name, index, dot);
+}
+
 /*
  * 追加一个新文件记录：该分页该类型原本没有这个文件（未选中任何行时点“补入”）。
- * 文件名取源文件基本名；媒体记录名自动带 "<kind>/" 前缀。目标文件或同名记录
- * 已存在时返回 RH_ERR_EXISTS。成功后可选择重写该游戏已有的 m3u（多碟补碟）。
+ * 命名沿用导入逻辑：文件名先做非法字符清洗；ROM 唯一命中 DAT 时改用 DAT 标准名；
+ * 与已有记录或磁盘文件重名时按 “ (2)”“ (3)” 编号共存，绝不覆盖。媒体记录名
+ * 自动带 "<kind>/" 前缀。ROM 追加成功且游戏目录已有 m3u 时按碟号重写该 m3u。
  */
 RhErr rh_manage_add_file(RhStore *store, const char *library_root,
                          const char *game_id, const char *kind,
@@ -371,69 +382,88 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
         return RH_ERR_INVALID;
     }
 
-    gchar *base = g_path_get_basename(source_path);
-    if (base[0] == '\0' || strcmp(base, ".") == 0 || strcmp(base, "..") == 0 ||
-        strchr(base, '/') != NULL || strchr(base, '\\') != NULL) {
-        g_free(base);
+    gchar *raw_base = g_path_get_basename(source_path);
+    gchar *name = rh_str_sanitize_component(raw_base);
+    g_free(raw_base);
+    if (name[0] == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+        g_free(name);
         rh_game_free(game);
         return RH_ERR_INVALID;
     }
-    gchar *record = kind != NULL ? g_strdup_printf("%s/%s", kind, base)
-                                 : g_strdup(base);
 
-    /* 同名记录已存在：交给“补入/替换已有条目”，这里不重复追加。 */
-    gint next_sort = 0;
-    if (kind == NULL) {
-        GPtrArray *existing = store_roms_for_game(store, game_id, &err);
-        if (err != RH_OK) {
-            g_ptr_array_unref(existing);
-            g_free(record);
-            g_free(base);
-            rh_game_free(game);
-            return err;
-        }
-        for (guint i = 0; i < existing->len; i++) {
-            const RhRomFile *rom = g_ptr_array_index(existing, i);
-            if (g_strcmp0(rom->filename, base) == 0) {
-                err = RH_ERR_EXISTS;
-                break;
+    /* 先算哈希：ROM 唯一命中 DAT 时按导入逻辑改用标准文件名。 */
+    RhHashResult hash;
+    rh_hash_result_clear(&hash);
+    err = rh_hash_file(source_path, NULL, &hash);
+    gint64 dat_id = 0;
+    gchar *dat_name = NULL;
+    if (err == RH_OK && kind == NULL) {
+        GPtrArray *matches = NULL;
+        RhErr dat_err = RH_OK;
+        RhDatMatchKind match = rh_dat_match(store, &hash, game->platform,
+                                            &matches, &dat_err);
+        if (dat_err == RH_OK && match == RH_DAT_MATCH_UNIQUE && matches != NULL &&
+            matches->len == 1) {
+            RhDatMatch *item = g_ptr_array_index(matches, 0);
+            if (item->entry->rom_name != NULL) {
+                gchar *safe = rh_str_sanitize_component(item->entry->rom_name);
+                if (safe[0] != '\0') {
+                    g_free(name);
+                    name = safe;
+                    safe = NULL;
+                    dat_id = item->dat_id;
+                    dat_name = g_strdup(item->entry->rom_name);
+                }
+                g_free(safe);
             }
         }
-        next_sort = (gint)existing->len;
-        g_ptr_array_unref(existing);
-    } else {
-        GPtrArray *existing = store_media_for_game(store, game_id, kind, &err);
-        if (err != RH_OK) {
-            g_ptr_array_unref(existing);
-            g_free(record);
-            g_free(base);
-            rh_game_free(game);
-            return err;
-        }
-        for (guint i = 0; i < existing->len; i++) {
-            const RhMediaFile *item = g_ptr_array_index(existing, i);
-            if (g_strcmp0(item->filename, record) == 0) {
-                err = RH_ERR_EXISTS;
-                break;
-            }
-        }
-        next_sort = (gint)existing->len;
-        g_ptr_array_unref(existing);
+        if (matches != NULL)
+            g_ptr_array_unref(matches);
     }
+
+    /* 现有记录：用于重名检测与追加排序号。 */
+    GPtrArray *existing = kind == NULL
+        ? store_roms_for_game(store, game_id, &err)
+        : store_media_for_game(store, game_id, kind, &err);
     if (err != RH_OK) {
-        g_free(record);
-        g_free(base);
+        g_ptr_array_unref(existing);
+        g_free(dat_name);
+        g_free(name);
         rh_game_free(game);
         return err;
     }
+    const gint next_sort = (gint)existing->len;
 
-    gchar *target = g_build_filename(library_root, game->dir_path, record, NULL);
-    if (g_file_test(target, G_FILE_TEST_EXISTS)) {
-        g_free(target);
-        g_free(record);
-        g_free(base);
-        rh_game_free(game);
-        return RH_ERR_EXISTS;
+    gchar *record = NULL;
+    gchar *target = NULL;
+    for (gint attempt = 0; attempt < 100 && record == NULL; attempt++) {
+        gchar *candidate = attempt == 0 ? g_strdup(name)
+                                        : suffix_name(name, attempt + 1);
+        gchar *cand_record = kind != NULL
+            ? g_strdup_printf("%s/%s", kind, candidate) : g_strdup(candidate);
+        gboolean clash = FALSE;
+        for (guint i = 0; i < existing->len && !clash; i++) {
+            const gchar *have = kind == NULL
+                ? ((const RhRomFile *)g_ptr_array_index(existing, i))->filename
+                : ((const RhMediaFile *)g_ptr_array_index(existing, i))->filename;
+            clash = g_strcmp0(have, cand_record) == 0;
+        }
+        gchar *cand_target = g_build_filename(library_root, game->dir_path,
+                                              cand_record, NULL);
+        if (!clash && !g_file_test(cand_target, G_FILE_TEST_EXISTS)) {
+            record = cand_record;
+            target = cand_target;
+        } else {
+            g_free(cand_target);
+            g_free(cand_record);
+        }
+        g_free(candidate);
+    }
+    g_ptr_array_unref(existing);
+
+    if (record == NULL) {
+        err = RH_ERR_EXISTS;
+        goto done;
     }
 
     gchar *parent = g_path_get_dirname(target);
@@ -442,12 +472,8 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
     g_free(parent);
 
     gchar *tmp = g_strdup_printf("%s.rh-tmp-%u", target, g_random_int());
-    RhHashResult hash;
-    rh_hash_result_clear(&hash);
     if (err == RH_OK)
         err = copy_file_stream(source_path, tmp);
-    if (err == RH_OK)
-        err = rh_hash_file(tmp, NULL, &hash);
     if (err == RH_OK && g_rename(tmp, target) != 0)
         err = RH_ERR_IO;
     if (err != RH_OK)
@@ -456,19 +482,23 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
     if (err == RH_OK) {
         gchar crc[9];
         g_snprintf(crc, sizeof crc, "%08x", hash.crc32);
+        const gchar *stored = kind == NULL
+            ? record : record + strlen(kind) + 1;
         GPtrArray *roms = NULL;
         GPtrArray *media = NULL;
         if (kind == NULL) {
             RhRomFile *rom = rh_rom_file_new();
-            rom->filename = g_strdup(base);
+            rom->filename = g_strdup(stored);
             rom->has_size = TRUE;
             rom->size = (gint64)hash.size;
             rom->crc32 = g_strdup(crc);
             rom->md5 = g_strdup(hash.md5);
             rom->sha1 = g_strdup(hash.sha1);
             rom->sort = next_sort;
+            rom->dat_id = dat_id;
+            rom->dat_name = g_strdup(dat_name);
             int disc = 0;
-            if (rh_str_parse_disc(base, &disc) && disc > 0 && disc < 100)
+            if (rh_str_parse_disc(stored, &disc) && disc > 0 && disc < 100)
                 rom->disc_no = disc;
             roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
             g_ptr_array_add(roms, rom);
@@ -500,10 +530,11 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
         out->hash_changed = FALSE;
     }
 
-    g_free(tmp);
+done:
     g_free(target);
     g_free(record);
-    g_free(base);
+    g_free(dat_name);
+    g_free(name);
     rh_game_free(game);
     return err;
 }
