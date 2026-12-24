@@ -40,6 +40,8 @@ private:
     /* 0=正常 1=缺失 2=大小不符 */
     int      fileStatus(const QString &filename, qint64 expectedSize) const;
     void     installFile(const QString &kind, const QString &filename, bool replace);
+    /* 该分页该类型原本没有这个文件时追加一条记录（未选中任何行点“补入”） */
+    void     addFile(const QString &kind);
     void     renameFile(const QString &kind, const QString &filename);
     /* A：文件移入回收库，保留记录（状态变缺失，可还原/补入） */
     void     parkFile(const QString &kind, const QString &filename);

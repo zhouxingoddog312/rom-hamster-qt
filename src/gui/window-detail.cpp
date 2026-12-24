@@ -76,8 +76,29 @@ QString formatBytes(qint64 bytes)
     return rh_ui::formatSize(bytes);
 }
 
-/* 表格列宽：每次重建都按当前内容自适应（前几列至少 60px），最后一列
- * 拉伸填满；表头与单元格统一居中。 */
+/* 按媒体类型给“补入新文件”的文件选择框一个合适的过滤器。 */
+QString addFileFilters(const QString &kind)
+{
+    const QString all = QObject::tr("All Files") + QStringLiteral(" (*)");
+    if (kind == QStringLiteral("covers") || kind == QStringLiteral("banners")
+        || kind == QStringLiteral("composites")
+        || kind == QStringLiteral("screenshots")) {
+        return QObject::tr("Images") +
+               QStringLiteral(" (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;") + all;
+    }
+    if (kind == QStringLiteral("videos")) {
+        return QObject::tr("Videos") +
+               QStringLiteral(" (*.mp4 *.mkv *.webm *.avi *.mov *.m4v);;") + all;
+    }
+    if (kind == QStringLiteral("patcher")) {
+        return QObject::tr("Patches") +
+               QStringLiteral(" (*.ips *.bps *.ups *.ppf *.xdelta *.xdelta3);;") + all;
+    }
+    return all;
+}
+
+/* 表格列宽：按当前内容自适应但设上限（超长内容省略显示，不撑大窗口），
+ * 前几列至少 60px，最后一列拉伸填满；表头与单元格统一居中。 */
 void setupTableColumns(QTableWidget *table, const QString &settingsKey)
 {
     Q_UNUSED(settingsKey);
@@ -86,8 +107,7 @@ void setupTableColumns(QTableWidget *table, const QString &settingsKey)
         return;
     QHeaderView *header = table->horizontalHeader();
     header->setStretchLastSection(true);
-    rh_ui::centerTableItems(table);
-    table->resizeColumnsToContents();
+    rh_ui::applyTableLayout(table, 360);
     for (int c = 0; c < columns - 1; c++) {
         if (table->columnWidth(c) < 60)
             table->setColumnWidth(c, 60);
@@ -453,7 +473,8 @@ QWidget *DetailWindow::buildRomTab()
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
     install->setToolTip(tr("Install a file for the selected entry when it is missing, "
-                           "or replace the existing one; the old file goes to the recycle bin"));
+                           "or replace the existing one; the old file goes to the recycle bin. "
+                           "With no row selected, add a new file of this page's type."));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
@@ -470,7 +491,9 @@ QWidget *DetailWindow::buildRomTab()
 
     connect(install, &QPushButton::clicked, this, [this, currentName]() {
         const QString name = currentName();
-        if (!name.isEmpty())
+        if (name.isEmpty())
+            addFile(QString());
+        else
             installFile(QString(), name, QFileInfo::exists(filePath(name)));
     });
     connect(rename, &QPushButton::clicked, this, [this, currentName]() {
@@ -494,12 +517,12 @@ QWidget *DetailWindow::buildRomTab()
         park->setEnabled(!name.isEmpty() && fileStatus(name, -1) != 1);
     };
     /* 补入与替换共用入口：选中行缺失时按钮叫“补入”，存在时叫“替换”；
-     * 未选中时禁用，避免误以为会对某一行操作。 */
+     * 未选中任何行时表示“该分页这一类型还没有文件”，点一下追加一个新文件。 */
     auto updateInstallState = [this, install, currentName]() {
         const QString name = currentName();
         if (name.isEmpty()) {
             install->setText(tr("Install"));
-            install->setEnabled(false);
+            install->setEnabled(true);
             return;
         }
         const bool missing = fileStatus(name, -1) == 1;
@@ -613,7 +636,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     QPushButton *park = new QPushButton(tr("Move File to Recycle Bin"), page);
     QPushButton *remove = new QPushButton(tr("Delete This Record (and File)"), page);
     install->setToolTip(tr("Install a file for the selected entry when it is missing, "
-                           "or replace the existing one; the old file goes to the recycle bin"));
+                           "or replace the existing one; the old file goes to the recycle bin. "
+                           "With no row selected, add a new file of this page's type."));
     rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
@@ -640,7 +664,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         const QString filename = currentName();
         if (filename.isEmpty()) {
             install->setText(tr("Install"));
-            install->setEnabled(false);
+            install->setEnabled(true);
             return;
         }
         const bool missing = fileStatus(filename, -1) == 1;
@@ -730,7 +754,9 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     });
     QObject::connect(install, &QPushButton::clicked, this, [this, kind, currentName]() {
         const QString filename = currentName();
-        if (!filename.isEmpty())
+        if (filename.isEmpty())
+            addFile(kind);
+        else
             installFile(kind, filename, QFileInfo::exists(filePath(filename)));
     });
     QObject::connect(rename, &QPushButton::clicked, this, [this, kind, currentName]() {
@@ -850,7 +876,7 @@ QWidget *DetailWindow::buildDescriptionTab()
         const QString filename = currentName();
         if (filename.isEmpty()) {
             install->setText(tr("Install"));
-            install->setEnabled(false);
+            install->setEnabled(true);
             return;
         }
         const bool missing = fileStatus(filename, -1) == 1;
@@ -886,7 +912,9 @@ QWidget *DetailWindow::buildDescriptionTab()
     });
     QObject::connect(install, &QPushButton::clicked, this, [this, currentName]() {
         const QString filename = currentName();
-        if (!filename.isEmpty())
+        if (filename.isEmpty())
+            addFile(QStringLiteral("intro"));
+        else
             installFile(QStringLiteral("intro"), filename,
                         QFileInfo::exists(filePath(filename)));
     });
@@ -1006,6 +1034,58 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
             tr("The new file's hash differs from the previous record; "
                "size and hashes have been updated."));
     }
+    rebuild();
+}
+
+void DetailWindow::addFile(const QString &kind)
+{
+    /* 未选中任何行 = 该分页这一类型还没有这个文件：直接选一个源文件追加记录，
+     * 文件名沿用源文件基本名。 */
+    QString startDir;
+    QSettings settings;
+    const QString last =
+        settings.value(QStringLiteral("import/lastSource")).toString();
+    if (!last.isEmpty() && QFileInfo(last).isDir())
+        startDir = last;
+
+    const QString source = QFileDialog::getOpenFileName(
+        this, tr("Add File"), startDir, addFileFilters(kind));
+    if (source.isEmpty())
+        return;
+    settings.setValue(QStringLiteral("import/lastSource"),
+                      QFileInfo(source).absolutePath());
+
+    const QByteArray root = m_root.toUtf8();
+    const QByteArray id = m_gameId.toUtf8();
+    const QByteArray src = QDir::toNativeSeparators(source).toUtf8();
+    const QByteArray kindUtf8 = kind.toUtf8();
+    RhManageFileResult result = {};
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const RhErr err = rh_manage_add_file(
+        m_store, root.constData(), id.constData(),
+        kind.isEmpty() ? nullptr : kindUtf8.constData(), src.constData(), &result);
+    QGuiApplication::restoreOverrideCursor();
+
+    if (err == RH_ERR_EXISTS) {
+        QMessageBox::warning(
+            this, tr("Add Failed"),
+            tr("A file with the same name already exists in this page. "
+               "Select that entry and use Replace instead."));
+        return;
+    }
+    if (err != RH_OK) {
+        QMessageBox::warning(
+            this, tr("Add Failed"),
+            tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+
+    const QString added = result.target_path != nullptr
+        ? QFileInfo(QString::fromUtf8(result.target_path)).fileName()
+        : QFileInfo(source).fileName();
+    rh_manage_file_result_clear(&result);
+    QMessageBox::information(this, tr("File Added"),
+                             tr("Added to the library: %1").arg(added));
     rebuild();
 }
 

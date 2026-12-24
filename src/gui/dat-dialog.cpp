@@ -286,9 +286,7 @@ void DatDialog::populate()
         m_table->setItem(row, 2, new QTableWidgetItem(local));
         m_table->setItem(row, 3, new QTableWidgetItem(QString()));
     }
-    rh_ui::centerTableItems(m_table);
-    m_table->resizeColumnsToContents();
-    rh_ui::fitDialogWidth(this, m_table, 820);
+    rh_ui::applyTableLayout(m_table, 360);
 }
 
 void DatDialog::checkAll()
@@ -344,7 +342,6 @@ void DatDialog::rowStatus(int row, const QString &text)
         m_table->item(row, 3)->setText(text);
         m_table->item(row, 3)->setTextAlignment(Qt::AlignCenter);
         m_table->resizeColumnToContents(3);
-        rh_ui::fitDialogWidth(this, m_table, 820);
     }
 }
 

@@ -133,11 +133,8 @@ void TrashDialog::reload()
     }
     g_ptr_array_unref(items);
 
-    if (m_table->rowCount() > 0) {
-        rh_ui::centerTableItems(m_table);
-        m_table->resizeColumnsToContents();
-        rh_ui::fitDialogWidth(this, m_table, 860);
-    }
+    if (m_table->rowCount() > 0)
+        rh_ui::applyTableLayout(m_table, 360);
     updateButtons();
 }
 

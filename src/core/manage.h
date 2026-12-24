@@ -50,6 +50,16 @@ RhErr rh_manage_install_file(RhStore *store, const char *library_root,
                              gboolean replace, RhManageFileResult *out);
 
 /*
+ * 追加一个新文件记录：用于该分页原本没有这个文件时（未选中任何行点“补入”）。
+ * 文件名取源文件基本名（媒体记录名带 "<kind>/" 前缀），源必须是普通文件。
+ * 目标位置或同名记录已存在时返回 RH_ERR_EXISTS；ROM 追加成功且游戏目录已有
+ * m3u 时按碟号重写该 m3u。
+ */
+RhErr rh_manage_add_file(RhStore *store, const char *library_root,
+                         const char *game_id, const char *kind,
+                         const char *source_path, RhManageFileResult *out);
+
+/*
  * 重命名单个文件：磁盘改名 + 库记录更新。new_name 只接受不含路径分隔符的
  * 基本文件名，且扩展名必须与原名一致；媒体的目录前缀保持不变。
  */

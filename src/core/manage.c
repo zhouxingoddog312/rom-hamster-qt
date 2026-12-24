@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "rh-hash.h"
+#include "rh-str.h"
 #include "trash.h"
 
 static gboolean path_is_relative_safe(const char *path)
@@ -280,6 +281,229 @@ RhErr rh_manage_install_file(RhStore *store, const char *library_root,
     g_free(tmp);
     g_free(target);
     g_free(old_sha1);
+    rh_game_free(game);
+    return err;
+}
+
+/* 多碟游戏新增碟后，若游戏目录里已有 m3u，按碟号顺序重写，保证播放列表
+ * 仍包含全部碟。没有 m3u 就不生成（m3u 只在导入时按设置生成）。 */
+static void refresh_existing_playlists(RhStore *store, const char *library_root,
+                                       const RhGame *game)
+{
+    gchar *dir = g_build_filename(library_root, game->dir_path, NULL);
+    GDir *handle = g_dir_open(dir, 0, NULL);
+    if (handle == NULL) {
+        g_free(dir);
+        return;
+    }
+    GPtrArray *playlists = g_ptr_array_new_with_free_func(g_free);
+    const gchar *name;
+    while ((name = g_dir_read_name(handle)) != NULL) {
+        if (g_str_has_suffix(name, ".m3u"))
+            g_ptr_array_add(playlists, g_strdup(name));
+    }
+    g_dir_close(handle);
+    if (playlists->len == 0) {
+        g_ptr_array_free(playlists, TRUE);
+        g_free(dir);
+        return;
+    }
+
+    RhErr err = RH_OK;
+    GPtrArray *roms = store_roms_for_game(store, game->id, &err);
+    if (err != RH_OK) {
+        g_ptr_array_free(playlists, TRUE);
+        g_free(dir);
+        return;
+    }
+
+    GString *text = g_string_new(NULL);
+    for (guint i = 0; i < roms->len; i++) {
+        const RhRomFile *rom = g_ptr_array_index(roms, i);
+        if (rom->filename != NULL && !g_str_has_suffix(rom->filename, ".m3u"))
+            g_string_append_printf(text, "%s\n", rom->filename);
+    }
+
+    for (guint i = 0; i < playlists->len; i++) {
+        gchar *path = g_build_filename(dir,
+                                       g_ptr_array_index(playlists, i), NULL);
+        gchar *tmp = g_strdup_printf("%s.rh-tmp-%u", path, g_random_int());
+        if (g_file_set_contents(tmp, text->str, (gssize)text->len, NULL)) {
+            g_remove(path);
+            g_rename(tmp, path);
+        } else {
+            g_remove(tmp);
+        }
+        g_free(tmp);
+        g_free(path);
+    }
+    g_string_free(text, TRUE);
+    g_ptr_array_unref(roms);
+    g_ptr_array_free(playlists, TRUE);
+    g_free(dir);
+}
+
+/*
+ * 追加一个新文件记录：该分页该类型原本没有这个文件（未选中任何行时点“补入”）。
+ * 文件名取源文件基本名；媒体记录名自动带 "<kind>/" 前缀。目标文件或同名记录
+ * 已存在时返回 RH_ERR_EXISTS。成功后可选择重写该游戏已有的 m3u（多碟补碟）。
+ */
+RhErr rh_manage_add_file(RhStore *store, const char *library_root,
+                         const char *game_id, const char *kind,
+                         const char *source_path, RhManageFileResult *out)
+{
+    if (store == NULL || library_root == NULL || game_id == NULL ||
+        source_path == NULL)
+        return RH_ERR_INVALID;
+    if (kind != NULL && !rh_media_kind_valid(kind))
+        return RH_ERR_INVALID;
+    if (!g_file_test(source_path, G_FILE_TEST_IS_REGULAR))
+        return RH_ERR_INVALID;
+
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get(store, game_id, &err);
+    if (err != RH_OK)
+        return err;
+    if (game == NULL)
+        return RH_ERR_NOT_FOUND;
+    if (!path_is_relative_safe(game->dir_path)) {
+        rh_game_free(game);
+        return RH_ERR_INVALID;
+    }
+
+    gchar *base = g_path_get_basename(source_path);
+    if (base[0] == '\0' || strcmp(base, ".") == 0 || strcmp(base, "..") == 0 ||
+        strchr(base, '/') != NULL || strchr(base, '\\') != NULL) {
+        g_free(base);
+        rh_game_free(game);
+        return RH_ERR_INVALID;
+    }
+    gchar *record = kind != NULL ? g_strdup_printf("%s/%s", kind, base)
+                                 : g_strdup(base);
+
+    /* 同名记录已存在：交给“补入/替换已有条目”，这里不重复追加。 */
+    gint next_sort = 0;
+    if (kind == NULL) {
+        GPtrArray *existing = store_roms_for_game(store, game_id, &err);
+        if (err != RH_OK) {
+            g_ptr_array_unref(existing);
+            g_free(record);
+            g_free(base);
+            rh_game_free(game);
+            return err;
+        }
+        for (guint i = 0; i < existing->len; i++) {
+            const RhRomFile *rom = g_ptr_array_index(existing, i);
+            if (g_strcmp0(rom->filename, base) == 0) {
+                err = RH_ERR_EXISTS;
+                break;
+            }
+        }
+        next_sort = (gint)existing->len;
+        g_ptr_array_unref(existing);
+    } else {
+        GPtrArray *existing = store_media_for_game(store, game_id, kind, &err);
+        if (err != RH_OK) {
+            g_ptr_array_unref(existing);
+            g_free(record);
+            g_free(base);
+            rh_game_free(game);
+            return err;
+        }
+        for (guint i = 0; i < existing->len; i++) {
+            const RhMediaFile *item = g_ptr_array_index(existing, i);
+            if (g_strcmp0(item->filename, record) == 0) {
+                err = RH_ERR_EXISTS;
+                break;
+            }
+        }
+        next_sort = (gint)existing->len;
+        g_ptr_array_unref(existing);
+    }
+    if (err != RH_OK) {
+        g_free(record);
+        g_free(base);
+        rh_game_free(game);
+        return err;
+    }
+
+    gchar *target = g_build_filename(library_root, game->dir_path, record, NULL);
+    if (g_file_test(target, G_FILE_TEST_EXISTS)) {
+        g_free(target);
+        g_free(record);
+        g_free(base);
+        rh_game_free(game);
+        return RH_ERR_EXISTS;
+    }
+
+    gchar *parent = g_path_get_dirname(target);
+    if (g_mkdir_with_parents(parent, 0755) != 0)
+        err = RH_ERR_IO;
+    g_free(parent);
+
+    gchar *tmp = g_strdup_printf("%s.rh-tmp-%u", target, g_random_int());
+    RhHashResult hash;
+    rh_hash_result_clear(&hash);
+    if (err == RH_OK)
+        err = copy_file_stream(source_path, tmp);
+    if (err == RH_OK)
+        err = rh_hash_file(tmp, NULL, &hash);
+    if (err == RH_OK && g_rename(tmp, target) != 0)
+        err = RH_ERR_IO;
+    if (err != RH_OK)
+        g_remove(tmp);
+
+    if (err == RH_OK) {
+        gchar crc[9];
+        g_snprintf(crc, sizeof crc, "%08x", hash.crc32);
+        GPtrArray *roms = NULL;
+        GPtrArray *media = NULL;
+        if (kind == NULL) {
+            RhRomFile *rom = rh_rom_file_new();
+            rom->filename = g_strdup(base);
+            rom->has_size = TRUE;
+            rom->size = (gint64)hash.size;
+            rom->crc32 = g_strdup(crc);
+            rom->md5 = g_strdup(hash.md5);
+            rom->sha1 = g_strdup(hash.sha1);
+            rom->sort = next_sort;
+            int disc = 0;
+            if (rh_str_parse_disc(base, &disc) && disc > 0 && disc < 100)
+                rom->disc_no = disc;
+            roms = g_ptr_array_new_with_free_func(rh_rom_file_free_func);
+            g_ptr_array_add(roms, rom);
+        } else {
+            RhMediaFile *item = rh_media_file_new();
+            item->kind = g_strdup(kind);
+            item->filename = g_strdup(record);
+            item->has_size = TRUE;
+            item->size = (gint64)hash.size;
+            item->crc32 = g_strdup(crc);
+            item->sha1 = g_strdup(hash.sha1);
+            item->sort = next_sort;
+            media = g_ptr_array_new_with_free_func(rh_media_file_free_func);
+            g_ptr_array_add(media, item);
+        }
+        err = store_game_append_roms(store, game_id, roms, media);
+        if (roms != NULL)
+            g_ptr_array_unref(roms);
+        if (media != NULL)
+            g_ptr_array_unref(media);
+        if (err == RH_OK && kind == NULL)
+            refresh_existing_playlists(store, library_root, game);
+    }
+
+    if (err == RH_OK && out != NULL) {
+        out->target_path = g_strdup(target);
+        out->size = (gint64)hash.size;
+        out->replaced = FALSE;
+        out->hash_changed = FALSE;
+    }
+
+    g_free(tmp);
+    g_free(target);
+    g_free(record);
+    g_free(base);
     rh_game_free(game);
     return err;
 }

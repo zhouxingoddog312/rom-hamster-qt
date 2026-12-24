@@ -267,9 +267,8 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     }
     bulk->setEnabled(bulk->count() > 0);
 
-    /* 列宽按内容决定；处置列还要容纳下拉框的完整宽度。 */
-    rh_ui::centerTableItems(m_table);
-    m_table->resizeColumnsToContents();
+    /* 列宽按内容决定（设上限），处置列还要容纳下拉框的完整宽度。 */
+    rh_ui::applyTableLayout(m_table, 420);
     int actionWidth = m_table->horizontalHeader()->sectionSizeHint(4);
     for (const Row &row : m_rows)
         actionWidth = qMax(actionWidth, row.action->sizeHint().width() + 20);
@@ -278,7 +277,6 @@ ImportDupsDialog::ImportDupsDialog(const QVector<RhImportPlan *> &plans,
     m_table->resizeRowsToContents();
     for (int r = 0; r < m_table->rowCount(); r++)
         m_table->setRowHeight(r, qMax(m_table->rowHeight(r), 34));
-    rh_ui::fitDialogWidth(this, m_table, 900);
 
     connect(applyAll, &QPushButton::clicked, this, [this, bulk]() {
         const int value = bulk->currentData().toInt();

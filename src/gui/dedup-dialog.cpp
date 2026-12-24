@@ -275,10 +275,8 @@ void DedupDialog::showGroups(GPtrArray *groups, const RhDedupStats &stats)
             m_table->setItem(row, 4, new QTableWidgetItem(path));
         }
     }
-    rh_ui::centerTableItems(m_table);
-    m_table->resizeColumnsToContents();
+    rh_ui::applyTableLayout(m_table, 420);
     m_table->resizeRowsToContents();
-    rh_ui::fitDialogWidth(this, m_table, 980);
 
     QString summary = tr("%1 duplicate clusters, %2 extra copies, %3 wasted.")
                           .arg(stats.clusters)

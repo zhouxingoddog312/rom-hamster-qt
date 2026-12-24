@@ -456,6 +456,96 @@ static void test_rename_file(void)
     close_temp_store(store, dir, path);
 }
 
+/* 未选中任何行时“补入”走追加：该分页原本没有这个文件，新增一条记录。 */
+static void test_add_file(void)
+{
+    gchar *dir = NULL, *path = NULL;
+    RhStore *store = open_temp_store(&dir, &path);
+    gchar *root = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+    gchar *game_dir = NULL;
+    setup_file_game(store, root, &game_dir);
+
+    write_source(root, "Extra Disc 2.gb", "DISC2");
+    write_source(root, "新封面.png", "NEWPNG");
+
+    /* 游戏目录已有 m3u：新增碟后应自动重写，包含全部 ROM。 */
+    gchar *m3u = g_build_filename(game_dir, "Tetris.m3u", NULL);
+    g_assert_true(g_file_set_contents(m3u, "Tetris.gb\n", -1, NULL));
+
+    gchar *rom_src = g_build_filename(root, "Extra Disc 2.gb", NULL);
+    RhManageFileResult result = {0};
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", NULL,
+                                       rom_src, &result),
+                    ==, RH_OK);
+    g_assert_false(result.replaced);
+    g_assert_cmpint(result.size, ==, 5);
+    gchar *rom_dst = g_build_filename(game_dir, "Extra Disc 2.gb", NULL);
+    g_assert_true(g_file_test(rom_dst, G_FILE_TEST_IS_REGULAR));
+    rh_manage_file_result_clear(&result);
+
+    RhErr err = RH_OK;
+    GPtrArray *roms = store_roms_for_game(store, "f0000001", &err);
+    g_assert_cmpuint(roms->len, ==, 3);
+    gboolean found = FALSE;
+    for (guint i = 0; i < roms->len; i++) {
+        RhRomFile *rom = g_ptr_array_index(roms, i);
+        if (g_strcmp0(rom->filename, "Extra Disc 2.gb") == 0) {
+            g_assert_cmpint(rom->size, ==, 5);
+            g_assert_nonnull(rom->sha1);
+            g_assert_cmpint(rom->sort, ==, 2);
+            found = TRUE;
+        }
+    }
+    g_assert_true(found);
+    g_ptr_array_unref(roms);
+
+    gchar *m3u_text = NULL;
+    g_assert_true(g_file_get_contents(m3u, &m3u_text, NULL, NULL));
+    g_assert_cmpstr(m3u_text, ==, "Tetris.gb\nlost.gb\nExtra Disc 2.gb\n");
+    g_free(m3u_text);
+
+    /* 同名文件重复追加被拒绝。 */
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", NULL,
+                                       rom_src, &result),
+                    ==, RH_ERR_EXISTS);
+
+    /* 媒体分页同理：记录名带 kind 前缀，文件落到 kind 子目录。 */
+    gchar *cover_src = g_build_filename(root, "新封面.png", NULL);
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", "covers",
+                                       cover_src, &result),
+                    ==, RH_OK);
+    gchar *cover_dst = g_build_filename(game_dir, "covers", "新封面.png", NULL);
+    g_assert_true(g_file_test(cover_dst, G_FILE_TEST_IS_REGULAR));
+    rh_manage_file_result_clear(&result);
+
+    GPtrArray *media = store_media_for_game(store, "f0000001", "covers", &err);
+    g_assert_cmpuint(media->len, ==, 2);
+    gboolean media_found = FALSE;
+    for (guint i = 0; i < media->len; i++) {
+        RhMediaFile *item = g_ptr_array_index(media, i);
+        if (g_strcmp0(item->filename, "covers/新封面.png") == 0) {
+            g_assert_cmpint(item->size, ==, 6);
+            media_found = TRUE;
+        }
+    }
+    g_assert_true(media_found);
+    g_ptr_array_unref(media);
+
+    /* 非普通文件被拒绝。 */
+    gchar *missing = g_build_filename(root, "no-such-file.gb", NULL);
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", NULL,
+                                       missing, &result),
+                    ==, RH_ERR_INVALID);
+
+    g_free(missing);
+    g_free(cover_dst);
+    g_free(cover_src);
+    g_free(rom_dst);
+    g_free(rom_src);
+    g_free(m3u);
+    close_temp_store(store, dir, path);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -465,5 +555,6 @@ int main(int argc, char **argv)
     g_test_add_func("/manage/integrity-and-delete", test_integrity_and_delete);
     g_test_add_func("/manage/install-file", test_install_file);
     g_test_add_func("/manage/rename-file", test_rename_file);
+    g_test_add_func("/manage/add-file", test_add_file);
     return g_test_run();
 }

@@ -1,18 +1,18 @@
 /*
  * table-utils.h —— 文件信息表格的共用显示规则
  *
- * 所有列出文件信息的表格统一：列宽按内容决定（尽量完整展示）、
- * 单元格与表头居中、大小列按 B/KB/MB/GB/TB 自动选单位。
+ * 所有列出文件信息的表格统一：列宽按内容决定但设上限、单元格与表头居中、
+ * 大小列按 B/KB/MB/GB/TB 自动选单位。对话框自身宽度不随内容变化，
+ * 超长内容交给列内省略与横向滚动条。
  */
 #ifndef RH_GUI_TABLE_UTILS_H
 #define RH_GUI_TABLE_UTILS_H
 
-#include <QGuiApplication>
+#include <QAbstractItemView>
+#include <QFontMetrics>
 #include <QHeaderView>
-#include <QScreen>
 #include <QTableWidget>
 #include <QTableWidgetItem>
-#include <QWidget>
 #include <QtGlobal>
 
 namespace rh_ui {
@@ -54,22 +54,21 @@ inline void centerTableItems(QTableWidget *table)
     }
 }
 
-/* 若内容总宽超过当前对话框宽度，就把对话框撑宽到内容宽（不超过屏幕），
- * 让信息尽量完整展示；超过屏幕时由表格横向滚动条兜底。 */
-inline void fitDialogWidth(QWidget *dialog, QTableWidget *table, int minWidth)
+/*
+ * 统一表格外观：按内容定列宽，但每列不超过 maxColumnWidth（默认 360px），
+ * 超出部分由省略号 + 悬停提示/横向滚动条处理；表头与内容居中。
+ * 不改变对话框尺寸。
+ */
+inline void applyTableLayout(QTableWidget *table, int maxColumnWidth = 360)
 {
-    if (dialog == nullptr || table == nullptr)
+    if (table == nullptr)
         return;
-    int total = table->frameWidth() * 2 + 4;
-    for (int c = 0; c < table->columnCount(); c++)
-        total += table->columnWidth(c) + 6;
-    QScreen *screen = QGuiApplication::primaryScreen();
-    const int available = screen != nullptr
-        ? screen->availableGeometry().width() - 80 : 1600;
-    const int target = qBound(qMax(minWidth, dialog->width()), total + 40,
-                              qMax(minWidth, available));
-    if (target > dialog->width())
-        dialog->resize(target, dialog->height());
+    centerTableItems(table);
+    table->resizeColumnsToContents();
+    for (int c = 0; c < table->columnCount(); c++) {
+        if (table->columnWidth(c) > maxColumnWidth)
+            table->setColumnWidth(c, maxColumnWidth);
+    }
 }
 
 } // namespace rh_ui
