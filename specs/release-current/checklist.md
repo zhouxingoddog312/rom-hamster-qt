@@ -115,14 +115,20 @@
       彻底删除与清空后文件从磁盘消失
 - [ ] 媒体分页（封面/截图/视频/横幅/合成图/补丁）重复上述四项同样成立
 - [ ] 说明分页的 intro 文件双击可用系统程序打开
-- [ ] 视频分页内嵌播放（构建时带 Qt Multimedia）：
-      - 选中磁盘上的视频后预览区直接播放，底部出现「播放/暂停」、进度条与 `mm:ss / mm:ss`
+- [ ] 视频分页内嵌播放（构建时带 Qt Multimedia），行为与图片分页一致：
+      - **切到视频分页时自动选中并播放第一条**（与图片分页进页即预览第一条相同）
+      - 点其它视频行立即切换到该视频播放，底部显示「播放/暂停」、进度条与 `mm:ss / mm:ss`
       - 拖动进度条可跳转；「暂停」后停止推进，再点「播放」继续
-      - 切到其它分页自动暂停；切回来不自动重播
+      - 切到其它分页自动暂停；切回视频分页时从当前位置继续播放当前选中项
       - 文件缺失或解码失败时退回可读提示（中文），不黑屏、不崩溃
       - 未带 Qt Multimedia 的构建：预览区显示系统首帧缩略图/提示，外部播放器按钮照常可用
+- [ ] Linux GUI deb / AppImage 内含 `libQt6Multimedia*.so` 与 `plugins/multimedia/` 后端
+      （deb 由 `make-gui-deb.sh` 显式打包并连同 Qt 自带 ffmpeg 运行库），
+      在未装发行版 Qt 的干净系统上视频可内嵌播放
 - [ ] Windows 打包产物包含 `Qt6Multimedia*.dll` 与 `multimedia/windowsmediaplugin.dll`，
-      在没有 MSYS2/Qt 的机器上视频仍可内嵌播放
+      在没有 MSYS2/Qt 的机器上视频仍可内嵌播放（`windeployqt` 自动收集；
+      当前 MSYS2 mingw64 仓库的 Qt Multimedia 版本落后于 qt6-base，CI 暂不启用，
+      等上游对齐后在 `.github/workflows/*.yml` 的 install 列表加上该包）
 
 ## 8. 功能走查 C：重复识别（方案 B）
 

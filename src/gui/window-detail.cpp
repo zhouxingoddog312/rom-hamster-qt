@@ -713,11 +713,33 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                                  preview->setText(
                                      tr("Unable to play this video: %1").arg(message));
                              });
-            /* 切到别的分页时暂停，避免后台继续出声音。 */
+            /* 切走时暂停；切回视频分页时按当前选中行重新播放（和图片分页一样，
+             * 进入分页就看到/听到第一个文件的预览）。 */
             QObject::connect(m_tabs, &QTabWidget::currentChanged, previewHost,
-                             [this, page, videoPlayer](int index) {
-                                 if (m_tabs->widget(index) != page)
+                             [this, page, table, videoPlayer, previewStack,
+                              videoOut, transport, preview](int index) {
+                                 if (m_tabs->widget(index) != page) {
                                      videoPlayer->pause();
+                                     return;
+                                 }
+                                 const int row = table->currentRow();
+                                 QTableWidgetItem *item =
+                                     row >= 0 ? table->item(row, 0) : nullptr;
+                                 if (item == nullptr)
+                                     return;
+                                 const QString name = item->text();
+                                 const QString path = filePath(name);
+                                 if (isVideoFile(name) && QFileInfo::exists(path)) {
+                                     const QUrl source = QUrl::fromLocalFile(path);
+                                     if (videoPlayer->source() != source)
+                                         videoPlayer->setSource(source);
+                                     videoPlayer->play();
+                                     previewStack->setCurrentWidget(videoOut);
+                                     transport->setVisible(true);
+                                 } else {
+                                     previewStack->setCurrentWidget(preview);
+                                     transport->setVisible(false);
+                                 }
                              });
 
             /* 记录到成员，供条目选中回调使用。 */
@@ -817,7 +839,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     };
 
     QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
-                     [this, preview, open, park, currentName, updateInstallState]() {
+                     [this, page, preview, open, park, currentName,
+                      updateInstallState]() {
                          const QString filename = currentName();
                          open->setEnabled(!filename.isEmpty());
                          /* A 只在文件确实在磁盘上时有意义；缺失/未选中时禁用，B 始终可用。 */
@@ -843,10 +866,15 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                                  && m_videoStack->indexOf(preview) >= 0;
                              if (videoPage && isVideoFile(filename) && info.exists()) {
                                  const QUrl source = QUrl::fromLocalFile(path);
-                                 if (m_videoPlayer->source() != source) {
+                                 if (m_videoPlayer->source() != source)
                                      m_videoPlayer->setSource(source);
+                                 /* 构建期自动选中第一条时分页还没显示：只预载，
+                                  * 真正切到视频分页时再开始播放。 */
+                                 if (m_tabs != nullptr
+                                     && m_tabs->currentWidget() == page)
                                      m_videoPlayer->play();
-                                 }
+                                 else
+                                     m_videoPlayer->pause();
                                  m_videoStack->setCurrentWidget(m_videoOut);
                                  m_videoTransport->setVisible(true);
                                  return;

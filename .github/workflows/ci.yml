@@ -51,10 +51,12 @@ jobs:
             libglib2.0-dev libsqlite3-dev libarchive-dev libxml2-dev zlib1g-dev \
             libcurl4-openssl-dev \
             libgl1-mesa-dev libxkbcommon-x11-0
-      # 发行版 Qt 低于 6.8，用 aqt 装与本地一致的版本
+      # 发行版 Qt 低于 6.8，用 aqt 装与本地一致的版本；qtmultimedia 让详情页
+      # 视频分页可以内嵌播放（aqt 自带 ffmpeg 运行库，打包脚本会一并收进 deb）
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.*'
+          modules: 'qtmultimedia'
           cache: true
       # CMake 找不到 lrelease 时会静默跳过 GUI 翻译编译，这里显式检查，
       # 避免 .ts 写坏后 CI 仍然全绿。
@@ -189,6 +191,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.*'
+          modules: 'qtmultimedia'
           cache: true
       - name: Configure
         run: >

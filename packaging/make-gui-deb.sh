@@ -112,6 +112,12 @@ printf '%s\n' "$plugin_list" | while IFS= read -r p; do
         cp -L "$qt_plugins/$p" "$qt_dir/plugins/$p"
     fi
 done
+# 视频后端插件名随 Qt 版本/发行版变化（ffmpeg / gstreamer / vlc / windows），
+# 整体复制它所在的目录，避免写死文件名后漏打包。
+if [ -d "$qt_plugins/multimedia" ]; then
+    mkdir -p "$qt_dir/plugins/multimedia"
+    cp -L "$qt_plugins/multimedia"/*.so "$qt_dir/plugins/multimedia/" 2>/dev/null || true
+fi
 elfs="$elfs $(find "$qt_dir/plugins" -type f -name '*.so*' | tr '\n' ' ')"
 
 # 收集位于构建时 Qt 目录里的传递依赖（Qt6XcbQpa 等），非 Qt 库留给发行版
@@ -131,7 +137,9 @@ while [ -s "$todo" ]; do
             sed -n 's/.*=> \(\/[^ ]*\).*/\1/p' |
             while IFS= read -r dep; do
                 case "$dep" in
-                "$qt_libs"/libQt6*.so.*)
+                # Qt 库和 Qt 自带的第三方运行库（如 aqt 版 QtMultimedia 依赖的
+                # libav*）都在 Qt 目录里：一并打进包，保证老基线发行版也能播视频。
+                "$qt_libs"/*.so*)
                     name=$(basename "$dep")
                     if [ ! -f "$qt_dir/$name" ]; then
                         cp -L "$dep" "$qt_dir/$name"
@@ -233,6 +241,7 @@ if command -v dpkg-shlibdeps >/dev/null 2>&1; then
         shlibs=$(printf '%s\n' "$shlibs" | tr ',' '\n' |
             sed 's/^ *//;s/ *$//' |
             grep -v -E '^libqt6|^qt6-' |
+            grep -v -E '^libav(codec|format|util)|^libsw(scale|resample)|^libpostproc' |
             grep -v '^$' | paste -sd, - | sed 's/,/, /g')
         [ -n "$shlibs" ] || shlibs="libc6, libstdc++6, libgcc-s1"
     fi
