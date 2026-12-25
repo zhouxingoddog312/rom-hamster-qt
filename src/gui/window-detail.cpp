@@ -126,6 +126,76 @@ QIcon speakerIcon(bool muted)
     return QIcon(pix);
 }
 
+/* 补入/替换的默认类型过滤：按当前分页（和 ROM 页的平台）限定后缀，
+ * 末尾始终保留「所有文件」，需要时随时切换。 */
+QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
+                        const char *platformId)
+{
+    const QString all = QObject::tr("All Files") + QStringLiteral(" (*)");
+    QStringList patterns;
+
+    if (kind.isEmpty()) {
+        const RhPlatform *platform = (rules != nullptr && platformId != nullptr)
+            ? rh_platform_by_id(rules, platformId)
+            : nullptr;
+        if (platform != nullptr) {
+            auto append = [&patterns](const GPtrArray *list) {
+                for (guint i = 0; list != nullptr && i < list->len; i++)
+                    patterns << QStringLiteral("*%1").arg(QString::fromUtf8(
+                        static_cast<const char *>(g_ptr_array_index(list, i))));
+            };
+            append(platform->suffixes);
+            append(platform->patch_formats);
+        }
+        if (patterns.isEmpty())
+            return all;
+        return QObject::tr("Platform ROM files") + QStringLiteral(" (")
+               + patterns.join(QLatin1Char(' ')) + QStringLiteral(");;") + all;
+    }
+
+    if (kind == QStringLiteral("covers") || kind == QStringLiteral("screenshots")
+        || kind == QStringLiteral("marquees") || kind == QStringLiteral("miximages")) {
+        return QObject::tr("Images")
+               + QStringLiteral(" (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;") + all;
+    }
+    if (kind == QStringLiteral("videos"))
+        return QObject::tr("Videos")
+               + QStringLiteral(" (*.mp4 *.mkv *.webm *.avi *.mov *.m4v);;") + all;
+    if (kind == QStringLiteral("intro"))
+        return QObject::tr("Text files")
+               + QStringLiteral(" (*.txt *.md *.nfo *.htm *.html);;") + all;
+    if (kind == QStringLiteral("patcher"))
+        return QObject::tr("Patches")
+               + QStringLiteral(" (*.ips *.ips32 *.bps *.ups *.ppf *.xdelta *.xdelta3 "
+                                "*.patch *.pkg *.cia *.3dsx);;") + all;
+    return all;
+}
+
+/* 分页里文件列表默认只留 4 行的高度，其余给预览；分隔条仍可拖动。 */
+void setListRowHeights(QSplitter *splitter, QTableWidget *table)
+{
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+    auto apply = [splitter, table]() {
+        const int available = splitter->height();
+        if (available <= 0)
+            return;
+        const int rows = table->rowCount() > 0 ? qMin(4, table->rowCount()) : 4;
+        int height = table->horizontalHeader()->sizeHint().height()
+                     + 2 * table->frameWidth();
+        if (table->rowCount() > 0) {
+            for (int r = 0; r < rows; r++)
+                height += table->rowHeight(r);
+        } else {
+            height += rows * table->verticalHeader()->defaultSectionSize();
+        }
+        height = qBound(80, height, available / 2);
+        splitter->setSizes({height, available - height});
+    };
+    QTimer::singleShot(0, splitter, [apply]() { apply(); });
+}
+
+
 /* 表格列宽：按当前内容自适应但设上限（超长内容省略显示，不撑大窗口），
  * 前几列至少 60px，最后一列拉伸填满；表头与单元格统一居中。 */
 void setupTableColumns(QTableWidget *table, const QString &settingsKey)
@@ -221,9 +291,10 @@ private:
 
 } // namespace
 
-DetailWindow::DetailWindow(RhStore *store, const QString &root, const QString &gameId,
+DetailWindow::DetailWindow(RhStore *store, const RhPlatformRules *rules,
+                           const QString &root, const QString &gameId,
                            QWidget *parent)
-    : QDialog(parent), m_store(store), m_root(root), m_gameId(gameId)
+    : QDialog(parent), m_store(store), m_rules(rules), m_root(root), m_gameId(gameId)
 {
     setWindowTitle(tr("Game Details"));
     resize(980, 760);
@@ -1065,6 +1136,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         table->selectRow(0);
     else
         updateInstallState();
+    setListRowHeights(splitter, table);
 
     return page;
 }
@@ -1236,6 +1308,7 @@ QWidget *DetailWindow::buildDescriptionTab()
     if (table->currentRow() < 0 && table->rowCount() > 0)
         table->selectRow(0);
     updateInstallState();
+    setListRowHeights(splitter, table);
 
     return page;
 }
@@ -1259,8 +1332,10 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
             startDir = parent;
     }
     const QString source = QFileDialog::getOpenFileName(
-        this, replace ? tr("Replace File") : tr("Import Missing File"),
-        startDir, tr("All Files") + QStringLiteral(" (*)"));
+        this, replace ? tr("Replace File") : tr("Import Missing File"), startDir,
+        fileTypeFilters(kind, m_rules,
+                        m_detail != nullptr && m_detail->game != nullptr
+                            ? m_detail->game->platform : nullptr));
     if (source.isEmpty())
         return;
     settings.setValue(QStringLiteral("import/lastSource"),
@@ -1340,7 +1415,9 @@ void DetailWindow::addFile(const QString &kind)
 
     const QString source = QFileDialog::getOpenFileName(
         this, tr("Add File"), startDir,
-        tr("All Files") + QStringLiteral(" (*)"));
+        fileTypeFilters(kind, m_rules,
+                        m_detail != nullptr && m_detail->game != nullptr
+                            ? m_detail->game->platform : nullptr));
     if (source.isEmpty())
         return;
     settings.setValue(QStringLiteral("import/lastSource"),

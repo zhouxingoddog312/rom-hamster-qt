@@ -860,10 +860,6 @@ Use “Open” below to play it with the system player.</source>
         <translation>在文件管理器中打开该游戏的文件夹</translation>
     </message>
     <message>
-        <source>All files (*)</source>
-        <translation>所有文件 (*)</translation>
-    </message>
-    <message>
         <source>Change Extension</source>
         <translation>修改扩展名</translation>
     </message>
@@ -1348,6 +1344,10 @@ Use “Open” below to play it with the system player.</source>
         <location line="+446"/>
         <source>Select Files to Import</source>
         <translation>选择要导入的文件</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
     </message>
     <message>
         <location line="-366"/>
@@ -1999,6 +1999,14 @@ Error: %1</source>
         <location line="+4"/>
         <source>Patches</source>
         <translation>补丁</translation>
+    </message>
+    <message>
+        <source>Platform ROM files</source>
+        <translation>该平台 ROM 文件</translation>
+    </message>
+    <message>
+        <source>Text files</source>
+        <translation>文本文件</translation>
     </message>
 </context>
 <context>

@@ -27,8 +27,9 @@ class QVideoWidget;
 class DetailWindow : public QDialog {
     Q_OBJECT
 public:
-    DetailWindow(RhStore *store, const QString &root, const QString &gameId,
-                 QWidget *parent = nullptr);
+    /* rules 用于「补入/替换」按平台后缀过滤，可为 NULL（此时只给所有文件）。 */
+    DetailWindow(RhStore *store, const RhPlatformRules *rules, const QString &root,
+                 const QString &gameId, QWidget *parent = nullptr);
     ~DetailWindow() override;
 
 protected:
@@ -61,6 +62,8 @@ private:
 #endif
 
     RhStore      *m_store = nullptr;
+    /* 只读引用，由主窗口持有并保证生命周期长于详情页。 */
+    const RhPlatformRules *m_rules = nullptr;
     RhGameDetail *m_detail = nullptr;
     QString       m_root;
     QString       m_gameId;

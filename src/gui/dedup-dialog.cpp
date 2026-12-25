@@ -4,6 +4,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStringList>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -308,9 +310,44 @@ void DedupDialog::deleteSelected()
     if (rows.isEmpty())
         return;
 
-    /* 不再二次确认：底栏「直接永久删除」的勾选状态已经表达了用户意图
-     * （勾选=不进回收库直接删，不勾选=进回收库）。 */
+    /* 仍要二次确认：文案与去向由底栏「直接永久删除」的勾选决定
+     * （勾选=从磁盘永久删除，不勾选=进回收库），但不再要求额外勾一次“我明白”。 */
     const bool permanent = m_permanent != nullptr && m_permanent->isChecked();
+
+    QStringList paths;
+    for (int row : rows)
+        paths.append(m_rows.at(row).path);
+    QString preview = paths.mid(0, 20).join(QLatin1Char('\n'));
+    if (paths.size() > 20)
+        preview += QStringLiteral("\n…");
+
+    QDialog confirm(this);
+    confirm.setWindowTitle(tr("Delete Selected Files"));
+    auto *layout = new QVBoxLayout(&confirm);
+    auto *summary = new QLabel(
+        permanent
+            ? tr("The following %1 file(s) will be deleted permanently from disk "
+                 "and removed from the library:").arg(paths.size())
+            : tr("The following %1 file(s) will be moved to the library's recycle bin "
+                 "and removed from the library:").arg(paths.size()),
+        &confirm);
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
+    auto *pathLabel = new QLabel(preview, &confirm);
+    pathLabel->setWordWrap(true);
+    layout->addWidget(pathLabel);
+
+    auto *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &confirm);
+    rh_ui::localizeStandardButtons(buttons);
+    buttons->button(QDialogButtonBox::Ok)->setText(
+        permanent ? tr("Delete Permanently") : tr("Delete"));
+    connect(buttons, &QDialogButtonBox::accepted, &confirm, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &confirm, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    if (confirm.exec() != QDialog::Accepted)
+        return;
 
     RhErr err = RH_OK;
     const QByteArray db = m_dbPath.toUtf8();

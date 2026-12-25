@@ -505,7 +505,7 @@ void MainWindow::openCurrentDetail()
     if (game == nullptr || game->id == nullptr)
         return;
 
-    DetailWindow window(m_store, m_root, QString::fromUtf8(game->id), this);
+    DetailWindow window(m_store, m_rules, m_root, QString::fromUtf8(game->id), this);
     window.exec();
     /* 详情页可删除/重命名文件，空游戏会被清理，返回后刷新列表。 */
     m_model->reload();
