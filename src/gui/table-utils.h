@@ -212,8 +212,10 @@ public:
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton
                 && !m_table->indexAt(mouse->position().toPoint()).isValid()) {
-                m_table->clearSelection();
+                /* 先清当前行再清选中：clearSelection() 不会改当前行，若顺序反了，
+                 * 补入/替换的状态更新读到的还是旧行名字，按钮会保持禁用。 */
                 m_table->setCurrentCell(-1, -1);
+                m_table->clearSelection();
                 return true;
             }
         }

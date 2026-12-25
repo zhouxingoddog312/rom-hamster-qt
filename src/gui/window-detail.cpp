@@ -564,11 +564,15 @@ QWidget *DetailWindow::buildRomTab()
         install->setEnabled(name.isEmpty() || missing);
         replace->setEnabled(!name.isEmpty() && !missing);
     };
-    connect(table, &QTableWidget::itemSelectionChanged, this,
-            [updateParkEnabled, updateInstallState]() {
-                updateParkEnabled();
-                updateInstallState();
-            });
+    /* 点击表格空白处会清空当前行：currentCellChanged 与 itemSelectionChanged
+     * 都要刷新按钮状态，否则「补入」会停在禁用。 */
+    auto syncButtons = [updateParkEnabled, updateInstallState]() {
+        updateParkEnabled();
+        updateInstallState();
+    };
+    connect(table, &QTableWidget::itemSelectionChanged, this, syncButtons);
+    connect(table, &QTableWidget::currentCellChanged, this,
+            [syncButtons](int, int, int, int) { syncButtons(); });
     updateParkEnabled();
     updateInstallState();
     connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int column) {
@@ -960,6 +964,18 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                          QThreadPool::globalInstance()->start(task);
                      });
 
+    /* 点空白处清空当前行时选中未必变化；单独刷新按钮状态，让「补入」回到
+     * 追加语义（不重复触发预览加载）。 */
+    QObject::connect(table, &QTableWidget::currentCellChanged, this,
+                     [this, open, park, currentName,
+                      updateInstallState](int, int, int, int) {
+                         const QString filename = currentName();
+                         open->setEnabled(!filename.isEmpty());
+                         park->setEnabled(!filename.isEmpty()
+                                          && fileStatus(filename, -1) != 1);
+                         updateInstallState();
+                     });
+
     QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
                      [this, kind, table](int row, int) {
                          QTableWidgetItem *item = table->item(row, 0);
@@ -1112,14 +1128,16 @@ QWidget *DetailWindow::buildDescriptionTab()
         install->setEnabled(filename.isEmpty() || missing);
         replace->setEnabled(!filename.isEmpty() && !missing);
     };
-    QObject::connect(table, &QTableWidget::itemSelectionChanged, this,
-                     [this, open, park, currentName, updateInstallState]() {
-                         const QString filename = currentName();
-                         open->setEnabled(!filename.isEmpty());
-                         park->setEnabled(!filename.isEmpty()
-                                          && fileStatus(filename, -1) != 1);
-                         updateInstallState();
-                     });
+    auto syncButtons = [this, open, park, currentName, updateInstallState]() {
+        const QString filename = currentName();
+        open->setEnabled(!filename.isEmpty());
+        park->setEnabled(!filename.isEmpty() && fileStatus(filename, -1) != 1);
+        updateInstallState();
+    };
+    QObject::connect(table, &QTableWidget::itemSelectionChanged, this, syncButtons);
+    /* 点空白处清空当前行时要同样刷新，否则「补入」停在禁用。 */
+    QObject::connect(table, &QTableWidget::currentCellChanged, this,
+                     [syncButtons](int, int, int, int) { syncButtons(); });
     park->setEnabled(false);
     updateInstallState();
     QObject::connect(table, &QTableWidget::cellDoubleClicked, this,
