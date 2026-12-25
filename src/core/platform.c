@@ -440,6 +440,14 @@ const gchar *rh_platform_media_dir(const RhPlatformRules *rules, const char *kin
     return g_hash_table_lookup(rules->media_dirs, kind);
 }
 
+const GPtrArray *rh_platform_media_suffixes(const RhPlatformRules *rules,
+                                            const char *kind)
+{
+    if (rules == NULL || kind == NULL)
+        return NULL;
+    return g_hash_table_lookup(rules->media_suffixes, kind);
+}
+
 gboolean rh_platform_media_suffix_allowed(const RhPlatformRules *rules,
                                           const char *kind, const char *filename)
 {

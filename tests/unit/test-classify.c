@@ -187,11 +187,36 @@ static void test_archive_branches(void)
     rh_platform_rules_free(rules);
 }
 
+static void test_media_suffix_table(void)
+{
+    RhPlatformRules *rules = load();
+
+    /* 后缀表同时喂给导入分类与详情页文件过滤器：覆盖常见格式 */
+    const GPtrArray *covers = rh_platform_media_suffixes(rules, "covers");
+    g_assert_nonnull(covers);
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "covers", "a.png"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "covers", "a.gif"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "screenshots", "a.bmp"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "videos", "a.mkv"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "videos", "a.m4v"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "intro", "a.txt"));
+    g_assert_true(rh_platform_media_suffix_allowed(rules, "patcher_generic", "a.ips"));
+    g_assert_false(rh_platform_media_suffix_allowed(rules, "videos", "a.png"));
+    g_assert_null(rh_platform_media_suffixes(rules, "no-such-kind"));
+
+    RhClassifyResult *r = rh_classify_file(rules, "cover.gif");
+    g_assert_cmpint(r->kind, ==, RH_CLASSIFY_MEDIA);
+    rh_classify_result_free(r);
+
+    rh_platform_rules_free(rules);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
     g_test_add_func("/classify/rom", test_rom);
     g_test_add_func("/classify/archive-patch-media", test_archive_patch_media);
     g_test_add_func("/classify/archive-branches", test_archive_branches);
+    g_test_add_func("/classify/media-suffix-table", test_media_suffix_table);
     return g_test_run();
 }

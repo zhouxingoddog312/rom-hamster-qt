@@ -57,5 +57,13 @@ gboolean rh_platform_is_arcade_rom_member(const RhPlatformRules *rules, const ch
 const gchar *rh_platform_media_dir(const RhPlatformRules *rules, const char *kind);
 gboolean rh_platform_media_suffix_allowed(const RhPlatformRules *rules,
                                           const char *kind, const char *filename);
+/*
+ * 该类媒体允许的后缀列表（元素为含点的 gchar*，如 ".png"），数据来自
+ * platforms.conf 的 [media_suffix_rules]；patcher_generic 是通用补丁后缀。
+ * 返回内部数组，调用方不要释放；无该 kind 的规则时返回 NULL。
+ * GUI 的文件过滤器也用它，保证导入与补入认的是同一张后缀表。
+ */
+const GPtrArray *rh_platform_media_suffixes(const RhPlatformRules *rules,
+                                            const char *kind);
 
 #endif /* RH_PLATFORM_H */

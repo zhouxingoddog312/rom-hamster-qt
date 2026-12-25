@@ -128,47 +128,64 @@ QIcon speakerIcon(bool muted)
 
 /* 补入/替换的默认类型过滤：按当前分页（和 ROM 页的平台）限定后缀。
  * ROM 与补丁分页保留「所有文件」兜底；图片/视频/说明分页只给该类型的后缀，
- * 不允许塞进别类文件。 */
+ * 不允许塞进别类文件。后缀一律取自 platforms.conf（[media_suffix_rules]、
+ * 各平台的 ROM/补丁后缀），与导入判定共用同一张表，不再在 GUI 里另写一份。 */
 QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
                         const char *platformId)
 {
     const QString all = QObject::tr("All Files") + QStringLiteral(" (*)");
     QStringList patterns;
+    auto append = [&patterns](const GPtrArray *list) {
+        for (guint i = 0; list != nullptr && i < list->len; i++) {
+            const QString pattern = QStringLiteral("*%1").arg(QString::fromUtf8(
+                static_cast<const char *>(g_ptr_array_index(list, i))));
+            if (!patterns.contains(pattern))
+                patterns << pattern;
+        }
+    };
 
     if (kind.isEmpty()) {
         const RhPlatform *platform = (rules != nullptr && platformId != nullptr)
             ? rh_platform_by_id(rules, platformId)
             : nullptr;
-        if (platform != nullptr) {
-            for (guint i = 0; i < platform->suffixes->len; i++)
-                patterns << QStringLiteral("*%1").arg(QString::fromUtf8(
-                    static_cast<const char *>(g_ptr_array_index(platform->suffixes, i))));
-        }
+        if (platform != nullptr)
+            append(platform->suffixes);
         if (patterns.isEmpty())
             return all;
         return QObject::tr("Platform ROM files") + QStringLiteral(" (")
                + patterns.join(QLatin1Char(' ')) + QStringLiteral(");;") + all;
     }
 
-    if (kind == QStringLiteral("covers") || kind == QStringLiteral("screenshots")
-        || kind == QStringLiteral("marquees") || kind == QStringLiteral("miximages")) {
-        return QObject::tr("Images")
-               + QStringLiteral(" (*.png *.jpg *.jpeg *.jpe *.webp *.bmp *.gif *.tga "
-                                "*.tif *.tiff *.pnm *.ppm *.pgm *.pcx *.ico *.svg)");
+    if (kind == QStringLiteral("patcher")) {
+        /* 通用补丁后缀 + 各平台 patch_formats（.pkg/.cia/.3dsx 等都在这里）。 */
+        if (rules != nullptr) {
+            append(rh_platform_media_suffixes(rules, "patcher_generic"));
+            const GPtrArray *platforms = rh_platform_all(rules);
+            for (guint i = 0; i < platforms->len; i++) {
+                const RhPlatform *platform =
+                    static_cast<const RhPlatform *>(g_ptr_array_index(platforms, i));
+                append(platform->patch_formats);
+            }
+        }
+        if (patterns.isEmpty())
+            return all;
+        return QObject::tr("Patches") + QStringLiteral(" (")
+               + patterns.join(QLatin1Char(' ')) + QStringLiteral(");;") + all;
     }
+
+    append(rh_platform_media_suffixes(rules, kind.toUtf8().constData()));
+    if (patterns.isEmpty())
+        return all;
+
+    const char *label = "Files";
     if (kind == QStringLiteral("videos"))
-        return QObject::tr("Videos")
-               + QStringLiteral(" (*.mp4 *.m4v *.mkv *.webm *.avi *.mov *.wmv *.flv "
-                                "*.mpg *.mpeg *.mp2 *.ts *.m2ts *.3gp *.ogv)");
-    if (kind == QStringLiteral("intro"))
-        return QObject::tr("Text files")
-               + QStringLiteral(" (*.txt *.md *.markdown *.nfo *.htm *.html *.rtf "
-                                "*.xml *.json *.ini)");
-    if (kind == QStringLiteral("patcher"))
-        return QObject::tr("Patches")
-               + QStringLiteral(" (*.ips *.ips32 *.bps *.ups *.ppf *.xdelta *.xdelta3 "
-                                "*.patch *.pkg *.cia *.3dsx);;") + all;
-    return all;
+        label = "Videos";
+    else if (kind == QStringLiteral("intro"))
+        label = "Text files";
+    else
+        label = "Images";
+    return QObject::tr(label) + QStringLiteral(" (")
+           + patterns.join(QLatin1Char(' ')) + QStringLiteral(")");
 }
 
 /* 分页首次显示时把文件列表压到「表头 + 4 行」的高度，其余留给预览；
