@@ -18,21 +18,26 @@
 #include <QImage>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPolygon>
 #include <QPushButton>
 #include <QRunnable>
 #include <QSettings>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QThreadPool>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -94,29 +99,31 @@ QString formatBytes(qint64 bytes)
     return rh_ui::formatSize(bytes);
 }
 
-/* 按媒体类型给“补入新文件”的文件选择框一个合适的过滤器。 */
-QString addFileFilters(const QString &kind)
+/* 喇叭图标：用 QPainter 画，避免依赖平台主题图标（Windows 上 fromTheme 常为空）。
+ * muted=true 时加一道斜杠。 */
+QIcon speakerIcon(bool muted)
 {
-    const QString all = QObject::tr("All Files") + QStringLiteral(" (*)");
-    if (kind == QStringLiteral("covers") || kind == QStringLiteral("banners")
-        || kind == QStringLiteral("composites")
-        || kind == QStringLiteral("screenshots")) {
-        return QObject::tr("Images") +
-               QStringLiteral(" (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;") + all;
+    QPixmap pix(20, 20);
+    pix.fill(Qt::transparent);
+    QPainter painter(&pix);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QColor color = QGuiApplication::palette().color(QPalette::WindowText);
+    painter.setPen(QPen(color, 1.4));
+    painter.setBrush(color);
+    QPolygon cone;
+    cone << QPoint(3, 8) << QPoint(6, 8) << QPoint(10, 4) << QPoint(10, 16)
+         << QPoint(6, 12) << QPoint(3, 12);
+    painter.drawPolygon(cone);
+    painter.setBrush(Qt::NoBrush);
+    if (muted) {
+        painter.drawLine(QPointF(12.5, 7.0), QPointF(17.5, 13.0));
+        painter.drawLine(QPointF(17.5, 7.0), QPointF(12.5, 13.0));
+    } else {
+        painter.drawArc(QRectF(8.5, 6.0, 5.0, 8.0), -60 * 16, 120 * 16);
+        painter.drawArc(QRectF(7.0, 3.0, 9.0, 14.0), -60 * 16, 120 * 16);
     }
-    if (kind == QStringLiteral("videos")) {
-        return QObject::tr("Videos") +
-               QStringLiteral(" (*.mp4 *.mkv *.webm *.avi *.mov *.m4v);;") + all;
-    }
-    if (kind == QStringLiteral("patcher")) {
-        /* 与 data/platforms.conf 的 patcher_generic 及各平台 patch_formats 对齐：
-         * .ips/.bps/.ups/.ppf/.xdelta 系列之外，还有 .pkg（PSP/PS3）、
-         * .cia/.3dsx（3DS）这类补丁后缀。 */
-        return QObject::tr("Patches") +
-               QStringLiteral(" (*.ips *.ips32 *.bps *.ups *.ppf *.xdelta *.xdelta3 "
-                              "*.patch *.pkg *.cia *.3dsx);;") + all;
-    }
-    return all;
+    painter.end();
+    return QIcon(pix);
 }
 
 /* 表格列宽：按当前内容自适应但设上限（超长内容省略显示，不撑大窗口），
@@ -294,10 +301,19 @@ void DetailWindow::buildContent()
     titleFont.setPointSizeF(titleFont.pointSizeF() + 2.0);
     titleFont.setBold(true);
     title->setFont(titleFont);
-    m_layout->addWidget(title);
+
+    /* 标题行右侧放「打开游戏目录」：直接跳到库内该游戏的文件夹。 */
+    QPushButton *openDir = new QPushButton(tr("Open Game Folder"), this);
+    openDir->setAutoDefault(false);
+    openDir->setToolTip(tr("Open this game's folder in the file manager"));
+    auto *titleRow = new QHBoxLayout();
+    titleRow->addWidget(title, 1);
+    titleRow->addWidget(openDir);
+    m_layout->addLayout(titleRow);
 
     if (m_detail == nullptr) {
         title->setText(tr("Unable to Load Game Details"));
+        openDir->setEnabled(false);
         m_layout->addWidget(new QLabel(tr("Error: %1").arg(m_loadError), this));
         return;
     }
@@ -305,6 +321,10 @@ void DetailWindow::buildContent()
     const RhGame *game = m_detail->game;
     title->setText(QString::fromUtf8(game->name != nullptr ? game->name : ""));
     m_dirPath = QString::fromUtf8(game->dir_path != nullptr ? game->dir_path : "");
+    QObject::connect(openDir, &QPushButton::clicked, this, [this]() {
+        const QString dir = QDir(m_root).filePath(m_dirPath);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
 
     QGroupBox *meta = new QGroupBox(tr("Metadata"), this);
     QFormLayout *form = new QFormLayout(meta);
@@ -656,11 +676,18 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             transport = new QWidget(previewHost);
             auto *transportLayout = new QHBoxLayout(transport);
             transportLayout->setContentsMargins(0, 0, 0, 0);
-            playPause = new QPushButton(tr("Play"), transport);
+            playPause = new QPushButton(transport);
             playPause->setAutoDefault(false);
+            playPause->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+            playPause->setToolTip(tr("Play"));
             positionSlider = new QSlider(Qt::Horizontal, transport);
             positionSlider->setRange(0, 0);
             timeLabel = new QLabel(QStringLiteral("--:-- / --:--"), transport);
+            auto *muteButton = new QToolButton(transport);
+            muteButton->setAutoRaise(true);
+            muteButton->setCheckable(true);
+            muteButton->setIcon(speakerIcon(false));
+            muteButton->setToolTip(tr("Mute"));
             QSlider *volumeSlider = new QSlider(Qt::Horizontal, transport);
             volumeSlider->setRange(0, 100);
             volumeSlider->setValue(80);
@@ -669,6 +696,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             transportLayout->addWidget(playPause);
             transportLayout->addWidget(positionSlider, 1);
             transportLayout->addWidget(timeLabel);
+            transportLayout->addWidget(muteButton);
             transportLayout->addWidget(volumeSlider);
             transport->setVisible(false);
             hostLayout->addWidget(transport);
@@ -680,27 +708,41 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             videoPlayer->setVideoOutput(videoOut);
 
             QObject::connect(volumeSlider, &QSlider::valueChanged, audio,
-                             [audio](int value) { audio->setVolume(value / 100.0); });
+                             [audio, muteButton](int value) {
+                                 if (muteButton->isChecked())
+                                     muteButton->setChecked(false);
+                                 audio->setVolume(value / 100.0);
+                             });
+            /* 喇叭图标可点：静音时音量归零，取消静音恢复到滑块音量。 */
+            QObject::connect(muteButton, &QToolButton::toggled, audio,
+                             [audio, muteButton, volumeSlider](bool muted) {
+                                 muteButton->setIcon(speakerIcon(muted));
+                                 muteButton->setToolTip(muted ? tr("Unmute") : tr("Mute"));
+                                 audio->setVolume(
+                                     muted ? 0.0 : volumeSlider->value() / 100.0);
+                             });
 
+            /* 播放/暂停用图标表达，状态变化时同步图标与提示。 */
+            auto applyPlayIcon = [this, playPause, videoPlayer]() {
+                const bool playing = videoPlayer->playbackState()
+                    == QMediaPlayer::PlayingState;
+                playPause->setIcon(style()->standardIcon(
+                    playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+                playPause->setToolTip(playing ? tr("Pause") : tr("Play"));
+            };
             QObject::connect(playPause, &QPushButton::clicked, previewHost,
-                             [this, videoPlayer, playPause]() {
+                             [videoPlayer, applyPlayIcon]() {
                                  if (videoPlayer->playbackState()
-                                     == QMediaPlayer::PlayingState) {
+                                     == QMediaPlayer::PlayingState)
                                      videoPlayer->pause();
-                                 } else {
+                                 else
                                      videoPlayer->play();
-                                 }
-                                 playPause->setText(
-                                     videoPlayer->playbackState()
-                                             == QMediaPlayer::PlayingState
-                                         ? tr("Pause") : tr("Play"));
+                                 applyPlayIcon();
                              });
             QObject::connect(videoPlayer, &QMediaPlayer::playbackStateChanged,
                              previewHost,
-                             [this, playPause](QMediaPlayer::PlaybackState state) {
-                                 playPause->setText(
-                                     state == QMediaPlayer::PlayingState
-                                         ? tr("Pause") : tr("Play"));
+                             [applyPlayIcon](QMediaPlayer::PlaybackState) {
+                                 applyPlayIcon();
                              });
             QObject::connect(videoPlayer, &QMediaPlayer::durationChanged,
                              previewHost, [positionSlider](qint64 duration) {
@@ -1201,14 +1243,8 @@ QWidget *DetailWindow::buildDescriptionTab()
 void DetailWindow::installFile(const QString &kind, const QString &filename, bool replace)
 {
     const QString target = filePath(filename);
-    const QString suffix = QFileInfo(filename).suffix();
-    /* 通配符必须由代码用 ASCII 括号拼出来：Qt 只解析 ASCII '(' ')' 之间的
-     * 模式，一旦译文用了全角括号，通配符就丢了，目录里明明有文件也会被
-     * 过滤成空列表。末尾再补一条“所有文件”兜底。 */
-    const QString filters = suffix.isEmpty()
-        ? tr("All Files") + QStringLiteral(" (*)")
-        : tr("Expected file type") + QStringLiteral(" (*.%1);;").arg(suffix)
-              + tr("All Files") + QStringLiteral(" (*)");
+    /* 补入/替换不按类型过滤：扩展名是否合适由核心的替换类型检查与用户判断，
+     * 选择框里默认就能看到全部文件。 */
     /* 补入/替换的源文件在游戏目录之外，起始目录沿用主窗口的“上次导入来源”，
      * 而不是游戏目录本身。 */
     QString startDir;
@@ -1224,7 +1260,7 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
     }
     const QString source = QFileDialog::getOpenFileName(
         this, replace ? tr("Replace File") : tr("Import Missing File"),
-        startDir, filters);
+        startDir, tr("All Files") + QStringLiteral(" (*)"));
     if (source.isEmpty())
         return;
     settings.setValue(QStringLiteral("import/lastSource"),
@@ -1293,8 +1329,8 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
 
 void DetailWindow::addFile(const QString &kind)
 {
-    /* 未选中任何行 = 该分页这一类型还没有这个文件：直接选一个源文件追加记录，
-     * 文件名沿用源文件基本名。 */
+    /* 未选中任何行 = 该分页这一类型还没有这个文件：直接选一个源文件追加记录。
+     * 与主窗口导入一致，不按类型过滤，任何文件都能选。 */
     QString startDir;
     QSettings settings;
     const QString last =
@@ -1303,7 +1339,8 @@ void DetailWindow::addFile(const QString &kind)
         startDir = last;
 
     const QString source = QFileDialog::getOpenFileName(
-        this, tr("Add File"), startDir, addFileFilters(kind));
+        this, tr("Add File"), startDir,
+        tr("All Files") + QStringLiteral(" (*)"));
     if (source.isEmpty())
         return;
     settings.setValue(QStringLiteral("import/lastSource"),
@@ -1485,6 +1522,9 @@ void DetailWindow::removeFile(const QString &kind, const QString &filename)
                              tr("Error: %1").arg(QString::fromUtf8(rh_err_str(err))));
         return;
     }
+    /* 删掉一条 ROM 记录后，游戏目录里已有的 m3u 还指着它，要按剩余碟重写。 */
+    if (kind.isEmpty())
+        rh_manage_refresh_playlists(m_store, root.constData(), m_gameId.toUtf8().constData());
     rebuild();
 }
 

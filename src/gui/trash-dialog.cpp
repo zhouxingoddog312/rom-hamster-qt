@@ -133,8 +133,8 @@ void TrashDialog::reload()
     }
     g_ptr_array_unref(items);
 
-    if (m_table->rowCount() > 0)
-        rh_ui::applyTableLayout(m_table, 360);
+    /* 没有条目时也排一次列宽：否则空表右侧会留一大片空白。 */
+    rh_ui::applyTableLayout(m_table, 360);
     updateButtons();
 }
 

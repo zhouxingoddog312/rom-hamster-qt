@@ -38,6 +38,10 @@ typedef struct {
 /* 清理调用方分配的结果结构体（只释放内部字符串）。 */
 void rh_manage_file_result_clear(RhManageFileResult *result);
 
+/* 按库内 ROM 记录重写游戏目录里已有的 m3u（删除/补入碟后调用）。 */
+void rh_manage_refresh_playlists(RhStore *store, const char *library_root,
+                                 const char *game_id);
+
 /*
  * 把 source_path 的内容写入指定记录对应的位置，并回写大小与哈希。
  * 只校验源文件是普通文件且扩展名与记录一致（类型检查），不重新扫描库。

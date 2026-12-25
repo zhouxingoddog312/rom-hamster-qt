@@ -345,6 +345,24 @@ static void refresh_existing_playlists(RhStore *store, const char *library_root,
     g_free(dir);
 }
 
+/* 按库内 ROM 记录重写游戏目录里已有的 m3u：删除/补入碟后调用，避免 m3u 里
+ * 残留已删除的碟名。游戏已不存在（删掉了最后一行）时什么也不做。 */
+void rh_manage_refresh_playlists(RhStore *store, const char *library_root,
+                                 const char *game_id)
+{
+    if (store == NULL || library_root == NULL || game_id == NULL)
+        return;
+    RhErr err = RH_OK;
+    RhGame *game = store_game_get(store, game_id, &err);
+    if (game == NULL || err != RH_OK) {
+        rh_game_free(game);
+        return;
+    }
+    if (path_is_relative_safe(game->dir_path))
+        refresh_existing_playlists(store, library_root, game);
+    rh_game_free(game);
+}
+
 /* 在文件名后加“ (N)”后缀（保留扩展名），与导入共存时的编号规则一致。 */
 static gchar *suffix_name(const gchar *name, gint index)
 {

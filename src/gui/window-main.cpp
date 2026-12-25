@@ -586,11 +586,11 @@ void MainWindow::rememberImportSource(const QString &path)
 
 void MainWindow::chooseAndImportFiles()
 {
+    /* 导入文件不做类型过滤：平台/补丁/媒体的判定交给导入流程，用户也可能
+     * 想先导入一个不在预设列表里的扩展名。 */
     const QStringList files = QFileDialog::getOpenFileNames(
         this, tr("Select Files to Import"), importStartDir(),
-        tr("ROM files (*.nes *.sfc *.smc *.gb *.gbc *.gba *.md *.gen *.sms "
-           "*.gg *.pce *.a26 *.z64 *.n64 *.nds *.3ds *.iso *.bin *.cue *.chd "
-           "*.zip *.7z *.rar);;All files (*)"));
+        tr("All files (*)"));
     if (files.isEmpty())
         return;
     rememberImportSource(files.first());

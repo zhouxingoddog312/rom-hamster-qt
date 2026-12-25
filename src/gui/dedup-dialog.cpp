@@ -299,57 +299,18 @@ void DedupDialog::deleteSelected()
         return;
 
     QVector<int> rows;
-    QStringList paths;
     for (const QModelIndex &index : selected) {
         const int row = index.row();
         if (row < 0 || row >= m_rows.size() || rows.contains(row))
             continue;
         rows.append(row);
-        paths.append(m_rows.at(row).path);
     }
     if (rows.isEmpty())
         return;
 
-    QString preview = paths.mid(0, 20).join(QLatin1Char('\n'));
-    if (paths.size() > 20)
-        preview += QStringLiteral("\n…");
-
+    /* 不再二次确认：底栏「直接永久删除」的勾选状态已经表达了用户意图
+     * （勾选=不进回收库直接删，不勾选=进回收库）。 */
     const bool permanent = m_permanent != nullptr && m_permanent->isChecked();
-    QDialog confirm(this);
-    confirm.setWindowTitle(tr("Delete Selected Files"));
-    auto *layout = new QVBoxLayout(&confirm);
-    layout->addWidget(new QLabel(
-        permanent
-            ? tr("The following %1 file(s) will be deleted permanently from disk "
-                 "and removed from the library:").arg(paths.size())
-            : tr("The following %1 file(s) will be moved to the library's recycle bin "
-                 "and removed from the library:").arg(paths.size()),
-        &confirm));
-    auto *pathLabel = new QLabel(preview, &confirm);
-    pathLabel->setWordWrap(true);
-    layout->addWidget(pathLabel);
-
-    auto *confirmCheck = new QCheckBox(
-        permanent
-            ? tr("I understand these files will be permanently deleted and cannot be recovered.")
-            : tr("I understand these files will be removed from the library and disk."),
-        &confirm);
-    layout->addWidget(confirmCheck);
-
-    auto *buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &confirm);
-    rh_ui::localizeStandardButtons(buttons);
-    buttons->button(QDialogButtonBox::Ok)->setText(
-        permanent ? tr("Delete Permanently") : tr("Delete"));
-    buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
-    connect(confirmCheck, &QCheckBox::toggled,
-            buttons->button(QDialogButtonBox::Ok), &QPushButton::setEnabled);
-    connect(buttons, &QDialogButtonBox::accepted, &confirm, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &confirm, &QDialog::reject);
-    layout->addWidget(buttons);
-
-    if (confirm.exec() != QDialog::Accepted)
-        return;
 
     RhErr err = RH_OK;
     const QByteArray db = m_dbPath.toUtf8();

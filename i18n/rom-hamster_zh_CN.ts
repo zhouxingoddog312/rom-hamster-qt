@@ -844,6 +844,26 @@ Use “Open” below to play it with the system player.</source>
         <translation>音量</translation>
     </message>
     <message>
+        <source>Mute</source>
+        <translation>静音</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>取消静音</translation>
+    </message>
+    <message>
+        <source>Open Game Folder</source>
+        <translation>打开游戏目录</translation>
+    </message>
+    <message>
+        <source>Open this game's folder in the file manager</source>
+        <translation>在文件管理器中打开该游戏的文件夹</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>所有文件 (*)</translation>
+    </message>
+    <message>
         <source>Change Extension</source>
         <translation>修改扩展名</translation>
     </message>
