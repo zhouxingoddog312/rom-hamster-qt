@@ -1232,8 +1232,10 @@ gboolean rh_import_entry_set_attachment(RhImportPlanEntry *entry,
 /* 媒体在库内的名字必须与主 ROM 同名（前端按 ROM 文件名找媒体），而 ROM
  * 文件名和游戏名常常不同，所以基准取主 ROM 主干：多碟用去碟号主名（与导出
  * 的 m3u 对齐），其次第一条 ROM，空 ROM 条目才退回游戏名。 */
-static gchar *main_rom_stem(RhStore *store, const RhGame *game)
+gchar *rh_import_media_stem(RhStore *store, const RhGame *game)
 {
+    if (game == NULL)
+        return g_strdup("media");
     if (game->is_multi_disc && game->game_main_name != NULL &&
         game->game_main_name[0] != '\0') {
         gchar *stem = rh_str_sanitize_component(game->game_main_name);
@@ -1272,7 +1274,7 @@ static void retarget_media_attachment(RhStore *store, RhImportPlanEntry *entry,
         entry->roms->len != 1)
         return;
 
-    gchar *stem = game != NULL ? main_rom_stem(store, game) : NULL;
+    gchar *stem = game != NULL ? rh_import_media_stem(store, game) : NULL;
     if (stem == NULL) {
         const gchar *name = fallback_name;
         if ((name == NULL || name[0] == '\0') && game != NULL)

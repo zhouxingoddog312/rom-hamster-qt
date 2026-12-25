@@ -31,8 +31,15 @@ static gboolean move_path(const gchar *src, const gchar *dst)
 {
     if (!ensure_parent_dir(dst))
         return FALSE;
-    if (g_rename(src, dst) == 0)
-        return TRUE;
+    /* 文件可能被别的程序短暂占用（例如视频分页刚在内嵌播放器里放过，
+     * Windows 上会返回 EACCES）：稍等重试几次再判定失败。 */
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (g_rename(src, dst) == 0)
+            return TRUE;
+        if (errno != EACCES && errno != EBUSY && errno != EPERM)
+            break;
+        g_usleep(60 * 1000);
+    }
     g_log(RH_TRASH_DOMAIN, G_LOG_LEVEL_WARNING, "无法移动 %s → %s: %s",
           src, dst, g_strerror(errno));
     return FALSE;

@@ -54,6 +54,11 @@ private:
     void     parkFile(const QString &kind, const QString &filename);
     /* B：删除该条记录（及文件），行消失；缺失条目也可用 */
     void     removeFile(const QString &kind, const QString &filename);
+#ifdef RH_MULTIMEDIA
+    /* 移动/改名/替换磁盘文件前先停播并断开源：播放器占着文件句柄时
+     * Windows 会拒绝移动，表现为“错误：i/o error”。 */
+    void     releaseVideoSource();
+#endif
 
     RhStore      *m_store = nullptr;
     RhGameDetail *m_detail = nullptr;

@@ -728,8 +728,8 @@ Use “Open” below to play it with the system player.</source>
     <message>
         <location line="-497"/>
         <location line="+283"/>
-        <source>Rename the file on disk; the extension cannot be changed</source>
-        <translation>重命名磁盘上的文件，不能改扩展名</translation>
+        <source>Rename the file on disk; changing the extension asks for confirmation first</source>
+        <translation>重命名磁盘上的文件；改扩展名前会先弹出确认提示</translation>
     </message>
     <message>
         <location line="+372"/>
@@ -819,8 +819,8 @@ Use “Open” below to play it with the system player.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>New filename (the extension must stay the same):</source>
-        <translation>新文件名（扩展名必须保持不变）：</translation>
+        <source>New filename:</source>
+        <translation>新文件名：</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -836,8 +836,28 @@ Use “Open” below to play it with the system player.</source>
     </message>
     <message>
         <location line="+5"/>
-        <source>Invalid name, or the extension differs from the original.</source>
-        <translation>文件名非法，或扩展名与原文件不一致。</translation>
+        <source>Invalid name: use a plain file name without path separators.</source>
+        <translation>文件名非法：请使用不含路径分隔符的纯文件名。</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>音量</translation>
+    </message>
+    <message>
+        <source>Change Extension</source>
+        <translation>修改扩展名</translation>
+    </message>
+    <message>
+        <source>The new name adds the extension &quot;%1&quot; to a file that had none. Continue?</source>
+        <translation>新文件名给原本没有扩展名的文件加上了 &quot;%1&quot;。是否继续？</translation>
+    </message>
+    <message>
+        <source>The new name removes the extension &quot;%1&quot;. Continue?</source>
+        <translation>新文件名去掉了扩展名 &quot;%1&quot;。是否继续？</translation>
+    </message>
+    <message>
+        <source>The extension changes from &quot;%1&quot; to &quot;%2&quot;. The record keeps its current type, and emulators or frontends may no longer recognise the file. Continue?</source>
+        <translation>扩展名将由 &quot;%1&quot; 改为 &quot;%2&quot;。记录的类型保持不变，模拟器或前端可能无法再识别该文件。是否继续？</translation>
     </message>
     <message>
         <location line="+65"/>

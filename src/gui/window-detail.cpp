@@ -109,8 +109,12 @@ QString addFileFilters(const QString &kind)
                QStringLiteral(" (*.mp4 *.mkv *.webm *.avi *.mov *.m4v);;") + all;
     }
     if (kind == QStringLiteral("patcher")) {
+        /* 与 data/platforms.conf 的 patcher_generic 及各平台 patch_formats 对齐：
+         * .ips/.bps/.ups/.ppf/.xdelta 系列之外，还有 .pkg（PSP/PS3）、
+         * .cia/.3dsx（3DS）这类补丁后缀。 */
         return QObject::tr("Patches") +
-               QStringLiteral(" (*.ips *.bps *.ups *.ppf *.xdelta *.xdelta3);;") + all;
+               QStringLiteral(" (*.ips *.ips32 *.bps *.ups *.ppf *.xdelta *.xdelta3 "
+                              "*.patch *.pkg *.cia *.3dsx);;") + all;
     }
     return all;
 }
@@ -483,6 +487,7 @@ QWidget *DetailWindow::buildRomTab()
             statusText(fileStatus(filename, rom->has_size ? rom->size : -1))));
     }
     setupTableColumns(table, QStringLiteral("tableColumns/detail/rom"));
+    rh_ui::enableBlankClickClear(table);
     layout->addWidget(table, 1);
 
     auto currentName = [table]() -> QString {
@@ -503,7 +508,8 @@ QWidget *DetailWindow::buildRomTab()
                            "add a new file of this page's type."));
     replace->setToolTip(tr("Replace the selected existing file; the old file goes to "
                            "the recycle bin."));
-    rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
+    rename->setToolTip(tr("Rename the file on disk; changing the extension asks for "
+                          "confirmation first"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
                         "bin or use Install later."));
@@ -651,16 +657,26 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
             positionSlider = new QSlider(Qt::Horizontal, transport);
             positionSlider->setRange(0, 0);
             timeLabel = new QLabel(QStringLiteral("--:-- / --:--"), transport);
+            QSlider *volumeSlider = new QSlider(Qt::Horizontal, transport);
+            volumeSlider->setRange(0, 100);
+            volumeSlider->setValue(80);
+            volumeSlider->setFixedWidth(90);
+            volumeSlider->setToolTip(tr("Volume"));
             transportLayout->addWidget(playPause);
             transportLayout->addWidget(positionSlider, 1);
             transportLayout->addWidget(timeLabel);
+            transportLayout->addWidget(volumeSlider);
             transport->setVisible(false);
             hostLayout->addWidget(transport);
 
             videoPlayer = new QMediaPlayer(previewHost);
             auto *audio = new QAudioOutput(previewHost);
+            audio->setVolume(volumeSlider->value() / 100.0);
             videoPlayer->setAudioOutput(audio);
             videoPlayer->setVideoOutput(videoOut);
+
+            QObject::connect(volumeSlider, &QSlider::valueChanged, audio,
+                             [audio](int value) { audio->setVolume(value / 100.0); });
 
             QObject::connect(playPause, &QPushButton::clicked, previewHost,
                              [this, videoPlayer, playPause]() {
@@ -789,6 +805,7 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
         row++;
     }
     setupTableColumns(table, QStringLiteral("tableColumns/detail/media/") + kind);
+    rh_ui::enableBlankClickClear(table);
     layout->addWidget(splitter, 1);
 
     QPushButton *open = new QPushButton(
@@ -808,7 +825,8 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                            "add a new file of this page's type."));
     replace->setToolTip(tr("Replace the selected existing file; the old file goes to "
                            "the recycle bin."));
-    rename->setToolTip(tr("Rename the file on disk; the extension cannot be changed"));
+    rename->setToolTip(tr("Rename the file on disk; changing the extension asks for "
+                          "confirmation first"));
     park->setToolTip(tr("Move the file to the recycle bin but keep its record; the row "
                         "stays and the status becomes Missing. Restore from the recycle "
                         "bin or use Install later."));
@@ -1031,6 +1049,7 @@ QWidget *DetailWindow::buildDescriptionTab()
                         : status == 2 ? tr("Size mismatch") : tr("OK")));
     }
     setupTableColumns(table, QStringLiteral("tableColumns/detail/intro"));
+    rh_ui::enableBlankClickClear(table);
 
     QPlainTextEdit *text = new QPlainTextEdit(splitter);
     splitter->addWidget(text);
@@ -1209,6 +1228,9 @@ void DetailWindow::installFile(const QString &kind, const QString &filename, boo
         const QByteArray dirPath = m_dirPath.toUtf8();
         const QByteArray name = filename.toUtf8();
         const QByteArray kindUtf8 = kind.toUtf8();
+#ifdef RH_MULTIMEDIA
+        releaseVideoSource();
+#endif
         const RhErr trashErr = rh_trash_discard_file(
             m_store, root.constData(), dirPath.constData(), name.constData(),
             kind.isEmpty() ? nullptr : kindUtf8.constData());
@@ -1309,17 +1331,40 @@ void DetailWindow::renameFile(const QString &kind, const QString &filename)
     bool ok = false;
     const QString newName =
         QInputDialog::getText(this, tr("Rename File"),
-                              tr("New filename (the extension must stay the same):"),
-                              QLineEdit::Normal, oldBase, &ok)
+                              tr("New filename:"), QLineEdit::Normal, oldBase, &ok)
             .trimmed();
     if (!ok || newName.isEmpty() || newName == oldBase)
         return;
+
+    /* 允许改后缀，但要先说清后果（例如 .chd 改成 .bin 模拟器可能不认）。 */
+    const QString oldSuffix = QFileInfo(oldBase).suffix();
+    const QString newSuffix = QFileInfo(newName).suffix();
+    if (newSuffix.compare(oldSuffix, Qt::CaseInsensitive) != 0) {
+        const QString question =
+            oldSuffix.isEmpty()
+                ? tr("The new name adds the extension \"%1\" to a file that had none. "
+                     "Continue?").arg(newSuffix)
+                : newSuffix.isEmpty()
+                      ? tr("The new name removes the extension \"%1\". Continue?")
+                            .arg(oldSuffix)
+                      : tr("The extension changes from \"%1\" to \"%2\". The record keeps "
+                           "its current type, and emulators or frontends may no longer "
+                           "recognise the file. Continue?")
+                            .arg(oldSuffix, newSuffix);
+        if (QMessageBox::warning(this, tr("Change Extension"), question,
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+            != QMessageBox::Yes)
+            return;
+    }
 
     const QByteArray root = m_root.toUtf8();
     const QByteArray id = m_gameId.toUtf8();
     const QByteArray oldName = filename.toUtf8();
     const QByteArray newNameUtf8 = newName.toUtf8();
     const QByteArray kindUtf8 = kind.toUtf8();
+#ifdef RH_MULTIMEDIA
+    releaseVideoSource();
+#endif
     const RhErr err = rh_manage_rename_file(
         m_store, root.constData(), id.constData(),
         kind.isEmpty() ? nullptr : kindUtf8.constData(), oldName.constData(),
@@ -1332,7 +1377,8 @@ void DetailWindow::renameFile(const QString &kind, const QString &filename)
     }
     if (err == RH_ERR_INVALID) {
         QMessageBox::warning(this, tr("Rename Failed"),
-                             tr("Invalid name, or the extension differs from the original."));
+                             tr("Invalid name: use a plain file name without path "
+                                "separators."));
         return;
     }
     if (err != RH_OK) {
@@ -1372,6 +1418,9 @@ void DetailWindow::parkFile(const QString &kind, const QString &filename)
     const QByteArray dirPath = m_dirPath.toUtf8();
     const QByteArray name = filename.toUtf8();
     const QByteArray kindUtf8 = kind.toUtf8();
+#ifdef RH_MULTIMEDIA
+    releaseVideoSource();
+#endif
     const RhErr err = rh_trash_discard_file(
         m_store, root.constData(), dirPath.constData(), name.constData(),
         kind.isEmpty() ? nullptr : kindUtf8.constData());
@@ -1407,6 +1456,9 @@ void DetailWindow::removeFile(const QString &kind, const QString &filename)
     const QByteArray dirPath = m_dirPath.toUtf8();
     const QByteArray name = filename.toUtf8();
     const QByteArray kindUtf8 = kind.toUtf8();
+#ifdef RH_MULTIMEDIA
+    releaseVideoSource();
+#endif
     const RhErr err = rh_trash_file(
         m_store, root.constData(), dirPath.constData(), name.constData(),
         kind.isEmpty() ? nullptr : kindUtf8.constData(), nullptr);
@@ -1417,5 +1469,17 @@ void DetailWindow::removeFile(const QString &kind, const QString &filename)
     }
     rebuild();
 }
+
+#ifdef RH_MULTIMEDIA
+void DetailWindow::releaseVideoSource()
+{
+    if (m_videoPlayer == nullptr)
+        return;
+    /* 停播并断开源：播放器仍占着文件句柄时，Windows 会拒绝移动/删除，
+     * 表现为“删除失败：错误：i/o error”。 */
+    m_videoPlayer->stop();
+    m_videoPlayer->setSource(QUrl());
+}
+#endif
 
 #include "window-detail.moc"

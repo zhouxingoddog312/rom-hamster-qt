@@ -52,7 +52,8 @@ RhErr rh_manage_install_file(RhStore *store, const char *library_root,
 /*
  * 追加一个新文件记录：用于该分页原本没有这个文件时（未选中任何行点“补入”）。
  * 命名沿用导入逻辑：源文件名做非法字符清洗；ROM 唯一命中 DAT 时改用 DAT 标准名；
- * 与已有记录或磁盘文件重名时按 “ (2)”“ (3)” 编号共存，不覆盖。媒体记录名带
+ * 媒体改名为「主 ROM 主干 + 源扩展名」，补丁保留源文件名；与已有记录或磁盘文件
+ * 重名时 ROM 按 “ (2)”“ (3)”、媒体按 “-1”“-2” 编号共存，不覆盖。媒体记录名带
  * "<kind>/" 前缀。ROM 追加成功且游戏目录已有 m3u 时按磁盘顺序重写该 m3u。
  */
 RhErr rh_manage_add_file(RhStore *store, const char *library_root,
@@ -61,7 +62,8 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
 
 /*
  * 重命名单个文件：磁盘改名 + 库记录更新。new_name 只接受不含路径分隔符的
- * 基本文件名，且扩展名必须与原名一致；媒体的目录前缀保持不变。
+ * 基本文件名，媒体的目录前缀保持不变。扩展名允许改变（GUI 会先给警示，
+ * 是否继续由用户决定）；ROM 改名后游戏目录里已有的 m3u 会按新名字重写。
  */
 RhErr rh_manage_rename_file(RhStore *store, const char *library_root,
                             const char *game_id, const char *kind,

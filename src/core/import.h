@@ -207,6 +207,11 @@ gboolean rh_import_entry_assign_new_game(RhImportPlanEntry *entry,
                                          const char *platform,
                                          const char *root);
 /*
+ * 媒体在库内的文件名主干：多碟取去碟号主名，其次第一条 ROM 主干，空 ROM
+ * 条目退回游戏名。补入媒体时也用它，保证与导入落盘的名字一致。
+ */
+gchar *rh_import_media_stem(RhStore *store, const RhGame *game);
+/*
  * 导入前查重：对每个 ROM 按 size + canon_sha1/sha1 找库内已有文件。
  * 结果写入 entry->dups，可重复调用（先清空旧结果）。只读，不改计划其他字段。
  */

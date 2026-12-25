@@ -395,19 +395,32 @@ static void test_rename_file(void)
     gchar *game_dir = NULL;
     setup_file_game(store, root, &game_dir);
 
-    /* 改扩展名被拒绝。 */
+    /* 游戏目录已有 m3u：改扩展名后要按新名字重写。 */
+    gchar *m3u = g_build_filename(game_dir, "Tetris.m3u", NULL);
+    g_assert_true(g_file_set_contents(m3u, "Tetris.gb\nlost.gb\n", -1, NULL));
+
+    /* 改扩展名允许（GUI 会先警示），磁盘、记录与 m3u 同步。 */
     g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
                                           "Tetris.gb", "Tetris.nes"),
-                    ==, RH_ERR_INVALID);
+                    ==, RH_OK);
+    gchar *nes_path = g_build_filename(game_dir, "Tetris.nes", NULL);
+    g_assert_true(g_file_test(nes_path, G_FILE_TEST_IS_REGULAR));
+    gchar *m3u_text = NULL;
+    g_assert_true(g_file_get_contents(m3u, &m3u_text, NULL, NULL));
+    g_assert_cmpstr(m3u_text, ==, "Tetris.nes\nlost.gb\n");
+    g_free(m3u_text);
 
     /* 正常改名：磁盘与库记录同步。 */
     g_assert_cmpint(rh_manage_rename_file(store, root, "f0000001", NULL,
-                                          "Tetris.gb", "Tetris DX.gb"),
+                                          "Tetris.nes", "Tetris DX.gb"),
                     ==, RH_OK);
-    gchar *old_path = g_build_filename(game_dir, "Tetris.gb", NULL);
+    gchar *old_path = g_build_filename(game_dir, "Tetris.nes", NULL);
     gchar *new_path = g_build_filename(game_dir, "Tetris DX.gb", NULL);
     g_assert_false(g_file_test(old_path, G_FILE_TEST_EXISTS));
     g_assert_true(g_file_test(new_path, G_FILE_TEST_IS_REGULAR));
+    g_assert_true(g_file_get_contents(m3u, &m3u_text, NULL, NULL));
+    g_assert_cmpstr(m3u_text, ==, "Tetris DX.gb\nlost.gb\n");
+    g_free(m3u_text);
 
     RhErr err = RH_OK;
     GPtrArray *roms = store_roms_for_game(store, "f0000001", &err);
@@ -451,6 +464,8 @@ static void test_rename_file(void)
 
     g_free(front);
     g_free(cover);
+    g_free(m3u);
+    g_free(nes_path);
     g_free(new_path);
     g_free(old_path);
     close_temp_store(store, dir, path);
@@ -523,27 +538,48 @@ static void test_add_file(void)
     g_assert_true(dup_found);
     g_ptr_array_unref(roms);
 
-    /* 媒体分页同理：记录名带 kind 前缀，文件落到 kind 子目录。 */
+    /* 媒体分页沿用导入命名：<主 ROM 主干><源扩展名>，重名按 “-1”“-2” 编号。
+     * 该游戏主 ROM 是 Tetris.gb，已有记录 covers/Tetris.png，因此新封面落到
+     * covers/Tetris-1.png，再加一张是 covers/Tetris-2.png。 */
     gchar *cover_src = g_build_filename(root, "新封面.png", NULL);
     g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", "covers",
                                        cover_src, &result),
                     ==, RH_OK);
-    gchar *cover_dst = g_build_filename(game_dir, "covers", "新封面.png", NULL);
+    gchar *cover_dst = g_build_filename(game_dir, "covers", "Tetris-1.png", NULL);
     g_assert_true(g_file_test(cover_dst, G_FILE_TEST_IS_REGULAR));
     rh_manage_file_result_clear(&result);
 
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", "covers",
+                                       cover_src, &result),
+                    ==, RH_OK);
+    gchar *cover_dst2 = g_build_filename(game_dir, "covers", "Tetris-2.png", NULL);
+    g_assert_true(g_file_test(cover_dst2, G_FILE_TEST_IS_REGULAR));
+    rh_manage_file_result_clear(&result);
+
     GPtrArray *media = store_media_for_game(store, "f0000001", "covers", &err);
-    g_assert_cmpuint(media->len, ==, 2);
+    g_assert_cmpuint(media->len, ==, 3);
     gboolean media_found = FALSE;
     for (guint i = 0; i < media->len; i++) {
         RhMediaFile *item = g_ptr_array_index(media, i);
-        if (g_strcmp0(item->filename, "covers/新封面.png") == 0) {
+        if (g_strcmp0(item->filename, "covers/Tetris-1.png") == 0) {
             g_assert_cmpint(item->size, ==, 6);
             media_found = TRUE;
         }
+        g_assert_cmpstr(item->filename, !=, "covers/新封面.png");
     }
     g_assert_true(media_found);
     g_ptr_array_unref(media);
+
+    /* 补丁保留源文件名（与导入 patcher/ 落盘一致），不改成主 ROM 名。 */
+    write_source(root, "translation.ips", "PATCH");
+    gchar *patch_src = g_build_filename(root, "translation.ips", NULL);
+    g_assert_cmpint(rh_manage_add_file(store, root, "f0000001", "patcher",
+                                       patch_src, &result),
+                    ==, RH_OK);
+    gchar *patch_dst =
+        g_build_filename(game_dir, "patcher", "translation.ips", NULL);
+    g_assert_true(g_file_test(patch_dst, G_FILE_TEST_IS_REGULAR));
+    rh_manage_file_result_clear(&result);
 
     /* 非普通文件被拒绝。 */
     gchar *missing = g_build_filename(root, "no-such-file.gb", NULL);
@@ -552,6 +588,9 @@ static void test_add_file(void)
                     ==, RH_ERR_INVALID);
 
     g_free(missing);
+    g_free(patch_dst);
+    g_free(patch_src);
+    g_free(cover_dst2);
     g_free(cover_dst);
     g_free(cover_src);
     g_free(rom_dst);

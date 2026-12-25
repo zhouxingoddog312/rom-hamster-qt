@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "dat.h"
+#include "import.h"
 #include "rh-hash.h"
 #include "rh-str.h"
 #include "trash.h"
@@ -353,10 +354,21 @@ static gchar *suffix_name(const gchar *name, gint index)
     return g_strdup_printf("%.*s (%d)%s", (gint)(dot - name), name, index, dot);
 }
 
+/* 媒体共存名用 “-1”“-2”（与导入落盘一致）：括号编号会让前端把它当成另一个
+ * ROM 名，媒体就找不到了。 */
+static gchar *media_suffix_name(const gchar *name, gint index)
+{
+    const gchar *dot = strrchr(name, '.');
+    if (dot == NULL || dot == name)
+        return g_strdup_printf("%s-%d", name, index);
+    return g_strdup_printf("%.*s-%d%s", (gint)(dot - name), name, index, dot);
+}
+
 /*
  * 追加一个新文件记录：该分页该类型原本没有这个文件（未选中任何行时点“补入”）。
  * 命名沿用导入逻辑：文件名先做非法字符清洗；ROM 唯一命中 DAT 时改用 DAT 标准名；
- * 与已有记录或磁盘文件重名时按 “ (2)”“ (3)” 编号共存，绝不覆盖。媒体记录名
+ * 媒体改名为「主 ROM 主干 + 源扩展名」（补丁保留源文件名）；与已有记录或磁盘文件
+ * 重名时 ROM 按 “ (2)”“ (3)”、媒体按 “-1”“-2” 编号共存，绝不覆盖。媒体记录名
  * 自动带 "<kind>/" 前缀。ROM 追加成功且游戏目录已有 m3u 时按碟号重写该 m3u。
  */
 RhErr rh_manage_add_file(RhStore *store, const char *library_root,
@@ -389,6 +401,19 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
         g_free(name);
         rh_game_free(game);
         return RH_ERR_INVALID;
+    }
+
+    /* 媒体沿用导入落盘命名：<主 ROM 主干><源扩展名>，前端才能按 ROM 名找到它。
+     * 补丁保持源文件名（与导入 patcher/ 落盘一致）。 */
+    const gboolean media_naming = kind != NULL && strcmp(kind, "patcher") != 0;
+    if (media_naming) {
+        gchar *stem = rh_import_media_stem(store, game);
+        gchar *ext = rh_str_extension(name);
+        gchar *renamed = g_strconcat(stem, ext != NULL ? ext : "", NULL);
+        g_free(stem);
+        g_free(ext);
+        g_free(name);
+        name = renamed;
     }
 
     /* 先算哈希：ROM 唯一命中 DAT 时按导入逻辑改用标准文件名。 */
@@ -437,8 +462,13 @@ RhErr rh_manage_add_file(RhStore *store, const char *library_root,
     gchar *record = NULL;
     gchar *target = NULL;
     for (gint attempt = 0; attempt < 100 && record == NULL; attempt++) {
-        gchar *candidate = attempt == 0 ? g_strdup(name)
-                                        : suffix_name(name, attempt + 1);
+        gchar *candidate = NULL;
+        if (attempt == 0)
+            candidate = g_strdup(name);
+        else if (media_naming)
+            candidate = media_suffix_name(name, attempt);
+        else
+            candidate = suffix_name(name, attempt + 1);
         gchar *cand_record = kind != NULL
             ? g_strdup_printf("%s/%s", kind, candidate) : g_strdup(candidate);
         gboolean clash = FALSE;
@@ -552,8 +582,6 @@ RhErr rh_manage_rename_file(RhStore *store, const char *library_root,
         strcmp(new_name, "..") == 0 || strchr(new_name, '/') != NULL ||
         strchr(new_name, '\\') != NULL)
         return RH_ERR_INVALID;
-    if (!extension_matches(old_name, new_name))
-        return RH_ERR_INVALID;
 
     RhErr err = RH_OK;
     RhGame *game = store_game_get(store, game_id, &err);
@@ -596,6 +624,10 @@ RhErr rh_manage_rename_file(RhStore *store, const char *library_root,
         if (err != RH_OK)
             g_rename(new_path, old_path); /* 回滚磁盘改名 */
     }
+
+    /* ROM 改名后，游戏目录里已有的 m3u 仍指向旧名字，必须按新名字重写。 */
+    if (err == RH_OK && kind == NULL)
+        refresh_existing_playlists(store, library_root, game);
 
     g_free(old_path);
     g_free(new_path);
