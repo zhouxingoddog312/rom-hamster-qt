@@ -126,8 +126,9 @@ QIcon speakerIcon(bool muted)
     return QIcon(pix);
 }
 
-/* 补入/替换的默认类型过滤：按当前分页（和 ROM 页的平台）限定后缀，
- * 末尾始终保留「所有文件」，需要时随时切换。 */
+/* 补入/替换的默认类型过滤：按当前分页（和 ROM 页的平台）限定后缀。
+ * ROM 与补丁分页保留「所有文件」兜底；图片/视频/说明分页只给该类型的后缀，
+ * 不允许塞进别类文件。 */
 QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
                         const char *platformId)
 {
@@ -139,13 +140,9 @@ QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
             ? rh_platform_by_id(rules, platformId)
             : nullptr;
         if (platform != nullptr) {
-            auto append = [&patterns](const GPtrArray *list) {
-                for (guint i = 0; list != nullptr && i < list->len; i++)
-                    patterns << QStringLiteral("*%1").arg(QString::fromUtf8(
-                        static_cast<const char *>(g_ptr_array_index(list, i))));
-            };
-            append(platform->suffixes);
-            append(platform->patch_formats);
+            for (guint i = 0; i < platform->suffixes->len; i++)
+                patterns << QStringLiteral("*%1").arg(QString::fromUtf8(
+                    static_cast<const char *>(g_ptr_array_index(platform->suffixes, i))));
         }
         if (patterns.isEmpty())
             return all;
@@ -156,14 +153,17 @@ QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
     if (kind == QStringLiteral("covers") || kind == QStringLiteral("screenshots")
         || kind == QStringLiteral("marquees") || kind == QStringLiteral("miximages")) {
         return QObject::tr("Images")
-               + QStringLiteral(" (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;") + all;
+               + QStringLiteral(" (*.png *.jpg *.jpeg *.jpe *.webp *.bmp *.gif *.tga "
+                                "*.tif *.tiff *.pnm *.ppm *.pgm *.pcx *.ico *.svg)");
     }
     if (kind == QStringLiteral("videos"))
         return QObject::tr("Videos")
-               + QStringLiteral(" (*.mp4 *.mkv *.webm *.avi *.mov *.m4v);;") + all;
+               + QStringLiteral(" (*.mp4 *.m4v *.mkv *.webm *.avi *.mov *.wmv *.flv "
+                                "*.mpg *.mpeg *.mp2 *.ts *.m2ts *.3gp *.ogv)");
     if (kind == QStringLiteral("intro"))
         return QObject::tr("Text files")
-               + QStringLiteral(" (*.txt *.md *.nfo *.htm *.html);;") + all;
+               + QStringLiteral(" (*.txt *.md *.markdown *.nfo *.htm *.html *.rtf "
+                                "*.xml *.json *.ini)");
     if (kind == QStringLiteral("patcher"))
         return QObject::tr("Patches")
                + QStringLiteral(" (*.ips *.ips32 *.bps *.ups *.ppf *.xdelta *.xdelta3 "
@@ -171,28 +171,61 @@ QString fileTypeFilters(const QString &kind, const RhPlatformRules *rules,
     return all;
 }
 
-/* 分页里文件列表默认只留 4 行的高度，其余给预览；分隔条仍可拖动。 */
+/* 分页首次显示时把文件列表压到「表头 + 4 行」的高度，其余留给预览；
+ * 之后用户拖动分隔条即按用户的比例，不再自动重置。 */
+class SplitterDefaultSizer : public QObject {
+public:
+    SplitterDefaultSizer(QSplitter *splitter, QTableWidget *table)
+        : QObject(splitter), m_splitter(splitter), m_table(table)
+    {
+    }
+
+    /* 窗口已经显示（详情页重建）时不会再有 Show 事件，补一次延迟执行。 */
+    void schedule()
+    {
+        QTimer::singleShot(0, this, [this]() {
+            if (!m_applied)
+                apply();
+        });
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_applied && watched == m_splitter
+            && (event->type() == QEvent::Show || event->type() == QEvent::Resize))
+            apply();
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void apply()
+    {
+        const int available = m_splitter->height();
+        if (available < 120)
+            return;
+        int header = m_table->horizontalHeader()->sizeHint().height();
+        if (header <= 0)
+            header = 26;
+        int height = header + 4 * m_table->verticalHeader()->defaultSectionSize()
+                     + 2 * m_table->frameWidth();
+        height = qBound(80, height, available / 2);
+        m_applied = true;
+        m_splitter->setSizes({height, available - height});
+    }
+
+    QSplitter *m_splitter;
+    QTableWidget *m_table;
+    bool m_applied = false;
+};
+
 void setListRowHeights(QSplitter *splitter, QTableWidget *table)
 {
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    auto apply = [splitter, table]() {
-        const int available = splitter->height();
-        if (available <= 0)
-            return;
-        const int rows = table->rowCount() > 0 ? qMin(4, table->rowCount()) : 4;
-        int height = table->horizontalHeader()->sizeHint().height()
-                     + 2 * table->frameWidth();
-        if (table->rowCount() > 0) {
-            for (int r = 0; r < rows; r++)
-                height += table->rowHeight(r);
-        } else {
-            height += rows * table->verticalHeader()->defaultSectionSize();
-        }
-        height = qBound(80, height, available / 2);
-        splitter->setSizes({height, available - height});
-    };
-    QTimer::singleShot(0, splitter, [apply]() { apply(); });
+    auto *sizer = new SplitterDefaultSizer(splitter, table);
+    splitter->installEventFilter(sizer);
+    sizer->schedule();
 }
 
 
