@@ -41,7 +41,9 @@ Windows 11 / Linux 双端 ROM 库管理器：C11 核心 `libromham` + CLI + Qt 6
 
 - 构建：CMake ≥ 3.22、Ninja、C11/C++17 编译器（MSVC 2022 / GCC 11+ / Clang 14+）
 - 核心：glib 2.66+、sqlite 3.35+、libarchive 3.4+、libxml2 2.9+、zlib（用 pkg-config 探测）
-- GUI：Qt 6.8（Core/Gui/Widgets/Network；Multimedia 仅 `-DRH_MULTIMEDIA=ON` 时需要）
+- GUI：Qt 6.8（Core/Gui/Widgets/Network）；可选 Qt Multimedia + MultimediaWidgets
+  （`RH_MULTIMEDIA` 默认 ON，装上即启用详情页内嵌视频播放；找不到时自动关闭，
+  视频退回首帧缩略图 + 外部播放器）
 
 ## 构建
 

@@ -1059,7 +1059,7 @@ Windows 侧这 5 个库随安装包分发（MSYS2/vcpkg 构建），不要求用
 | 库/程序 | 用途 | 缺失/关闭时行为 |
 |---|---|---|
 | Qt 6 Core/Gui/Widgets/Network（**6.8 LTS**） | GUI 的 Qt 运行库；Network 只用于启动时的版本检查；随 deb/AppImage/Windows 包分发 | 仅 CLI 可构建；`-DGUI=OFF` |
-| Qt 6 Multimedia（FFmpeg 后端，**可选构建** `-DMULTIMEDIA=ON`，默认 OFF） | 详情页内嵌播放视频（`QMediaPlayer`/`QVideoWidget`） | 默认关闭；视频一律 `QDesktopServices::openUrl` 交外部播放器打开 |
+| Qt 6 Multimedia + MultimediaWidgets（`RH_MULTIMEDIA`，默认 ON，构建时找不到即自动关闭） | 详情页视频分页内嵌播放（`QMediaPlayer`/`QVideoWidget`，播放/暂停、进度条、时间） | 未安装 Qt6 Multimedia 的构建退回系统首帧缩略图 + `QDesktopServices::openUrl` 外部播放器 |
 | Qt 图像插件（webp 等） | `.webp` 缩略图（`media_suffix_rules` 允许 webp） | 该格式无缩略图，其余正常 |
 | `libchdr` | CHD 只读（后续若要识别/校验 CHD） | 仅记录格式字符串 |
 | `chdman`（外部） | CHD 转换 | 不做转换 |
@@ -1369,9 +1369,9 @@ ROM_ROOT = /home/zhoux/roms
 | Qt LGPLv3 合规 | 分发被质疑 | 只做动态链接；安装包附 Qt 许可证与源码获取地址；允许用户替换 Qt DLL；不静态链接 |
 | Windows 路径与命名 | 导入失败、文件丢失 | `rh-path` 统一 `\\?\` 长路径与 UTF-16 转换；`sanitize_dirname` 处理保留名/结尾点空格；查重与唯一性按不敏感比较（§15） |
 | 双工具链分叉 | 只在 Linux 能编 | CMake 单一入口；CI 四组构建；M0 已在 Windows 11 + MSYS2(MINGW64) 实跑通过，不拖到 M5 |
-| Qt 包体积 | 安装包偏大 | 只带 Core/Gui/Widgets/Network 与必需插件；Multimedia 仅在 `-DMULTIMEDIA=ON` 时打包；AppImage 压缩 |
+| Qt 包体积 | 安装包偏大 | 只带 Core/Gui/Widgets/Network 与必需插件；装了 Qt Multimedia 时由 `windeployqt` 一并打包（含 `multimedia/` 插件）；AppImage 压缩 |
 | AppImage glibc 兼容 | 老系统跑不起来 | 构建基线 Ubuntu 22.04；文档写明 glibc ≥ 2.35 |
-| 视频后端许可与体积 | 包体增大、许可复杂 | 首版只做外部播放器；Qt Multimedia 为可选构建，默认关闭（§8.3） |
+| 视频后端许可与体积 | 包体增大、许可复杂 | 详情页优先内嵌播放（构建时有 Qt6 Multimedia）；没有时退回首帧缩略图 + 外部播放器，不影响构建 |
 | 代码签名/杀软误报 | 用户不敢安装 | **不签名**；发布页公布 SHA-256 与构建来源，README 说明 SmartScreen 提示与校验方法 |
 | 工作量 | 核心 + CLI + Qt GUI，按模块拆分估算（M0 复盘时更新） | 里程碑拆分（§14），每阶段有可验证产物，不做"全部写完再联调" |
 
@@ -1543,7 +1543,7 @@ Windows **19/19（95 用例）**。M2 遗留的纯补丁/混合/二义包交互�
 | 中文/日文长文件名正常显示 | 已完成 | 全链路 UTF-8（`QString::fromUtf8` / `rh-fname` 原始字节） |
 | Windows 使用系统文件对话框 | 已完成 | `QFileDialog` 默认原生对话框 |
 | 断网时版本检查静默且不阻塞启动 | 已完成 | `setTransferTimeout(3000)`，错误分支直接返回；默认 `RH_UPDATE_CHECK_URL` 为空时跳过 |
-| 视频默认外部播放器 | 已完成 | `QDesktopServices::openUrl`；Multimedia 仍为可选构建 |
+| 视频内嵌播放 + 外部播放器兜底 | 已完成 | 视频分页用 `QMediaPlayer`/`QVideoWidget` 就地播放（播放/暂停、进度条、时间；切页暂停）；无 Multimedia 的构建退回系统首帧缩略图，`QDesktopServices::openUrl` 仍可外部打开 |
 
 四组构建（Linux/Windows × CLI/GUI）通过，0 warning；`ctest` Linux **22/22（102 用例）**、
 Windows **20/20（98 用例）**。本机 Windows 源码路径含中文，Qt 6.12 的 `moc`
@@ -1815,7 +1815,7 @@ IO，不额外读盘），在 `store_dat_finish` 回填；编码回退导致整�
 | P2 GUI 首版 | 只做 §11 的主窗口、详情页、导入进度/取消、首次运行、拖拽导入、单实例、版本检查；批量编辑器、标签面板、统计图表后续再说 | §11 §14 M4 |
 | P3 Windows 包 | 只做 zip + Inno Setup；**不做 MSIX/商店包** | §9.1 |
 | P4 代码签名 | **不签名**；发布页公布 SHA-256 校验和与构建来源，并说明 SmartScreen | §9.1 §13 |
-| P5 视频 | 默认外部播放器；Qt Multimedia 是**可选构建**（`-DMULTIMEDIA=ON`，默认 OFF） | §8.3 §11 |
+| P5 视频 | 详情页视频分页内嵌播放（Qt Multimedia，默认 ON、缺库自动关闭）；同时保留外部播放器入口 | §8.3 §11 |
 | P6 Linux CLI | CLI 走 deb；免安装给 `.tar.gz`；AppImage **只用于 GUI**，`--cli` 仅应急，不单独出 CLI AppImage | §9.1 §9.3 |
 | P7 更新 | 只做版本检查：启动静默查询，有新版本提示并打开下载页；**不下载、不静默安装**；失败不影响启动 | §10 §11 |
 | P8 图标 | **已具备**：`resources/icons/rom-hamster.svg`（512×512，内嵌位图）与 `rom-hamster-{16,32,48,256}.png` 齐备且同一图形；GUI 经 `.qrc` 加载，ICO 由构建从 256 PNG 生成 | §1.1 §9.3 |

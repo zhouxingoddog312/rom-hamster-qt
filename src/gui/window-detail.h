@@ -17,6 +17,13 @@ class QLabel;
 class QTabWidget;
 class QVBoxLayout;
 
+#ifdef RH_MULTIMEDIA
+class QMediaPlayer;
+class QPushButton;
+class QStackedWidget;
+class QVideoWidget;
+#endif
+
 class DetailWindow : public QDialog {
     Q_OBJECT
 public:
@@ -57,6 +64,14 @@ private:
     QVBoxLayout  *m_layout = nullptr;
     QTabWidget   *m_tabs = nullptr;
     QString       m_signature;
+
+#ifdef RH_MULTIMEDIA
+    /* 视频分页的内嵌播放器；随分页一起销毁，rebuild() 时先清空指针。 */
+    QMediaPlayer   *m_videoPlayer = nullptr;
+    QStackedWidget *m_videoStack = nullptr;
+    QVideoWidget   *m_videoOut = nullptr;
+    QWidget        *m_videoTransport = nullptr;
+#endif
 };
 
 #endif /* RH_GUI_WINDOW_DETAIL_H */

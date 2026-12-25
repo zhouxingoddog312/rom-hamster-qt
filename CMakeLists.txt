@@ -12,7 +12,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # 选项（与 ARCHITECTURE.md §8.4 对齐）
 # ---------------------------------------------------------------------------
 option(RH_GUI        "构建 Qt 6 GUI（rom-hamster-gui）"        ON)
-option(RH_MULTIMEDIA "启用 Qt Multimedia 内嵌视频（可选构建）" OFF)
+option(RH_MULTIMEDIA "启用 Qt Multimedia 内嵌视频（未装 Qt6 Multimedia 时自动退回外部播放器）" ON)
 option(RH_DAT_FETCH  "启用 DAT 自动下载（libcurl）"             ON)
 set(RH_UPDATE_CHECK_URL "" CACHE STRING "GUI 版本检查 JSON 地址（留空则不检查）")
 set(RH_SANITIZE "" CACHE STRING "Sanitizer 列表，如 address,undefined（留空为关闭）")
@@ -168,7 +168,13 @@ endif()
 if(RH_GUI)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
     if(RH_MULTIMEDIA)
-        find_package(Qt6 6.8 REQUIRED COMPONENTS Multimedia)
+        # 可选依赖：装了就编译内嵌播放，没装就自动退回系统缩略图/外部播放器，
+        # 不让 CI 或精简环境因为缺少 Qt6 Multimedia 而构建失败。
+        find_package(Qt6 6.8 QUIET COMPONENTS Multimedia MultimediaWidgets)
+        if(NOT Qt6Multimedia_FOUND OR NOT Qt6MultimediaWidgets_FOUND)
+            message(STATUS "未找到 Qt6 Multimedia/MultimediaWidgets：内嵌视频预览关闭")
+            set(RH_MULTIMEDIA OFF)
+        endif()
     endif()
 
     qt_standard_project_setup()
@@ -247,8 +253,10 @@ if(RH_GUI)
     )
 
     if(RH_MULTIMEDIA)
-        target_link_libraries(rom-hamster-gui PRIVATE Qt6::Multimedia)
+        target_link_libraries(rom-hamster-gui PRIVATE
+            Qt6::Multimedia Qt6::MultimediaWidgets)
         target_compile_definitions(rom-hamster-gui PRIVATE RH_MULTIMEDIA=1)
+        message(STATUS "内嵌视频预览：启用（Qt6 Multimedia）")
     else()
         # 没有 Qt Multimedia 时，Windows 端用系统缩略图在预览框里显示视频首帧。
         if(WIN32)

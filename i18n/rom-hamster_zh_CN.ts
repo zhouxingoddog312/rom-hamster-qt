@@ -401,7 +401,7 @@
 <context>
     <name>DetailWindow</name>
     <message>
-        <location filename="../src/gui/window-detail.cpp" line="+199"/>
+        <location filename="../src/gui/window-detail.cpp" line="+217"/>
         <source>Game Details</source>
         <translation>游戏详情</translation>
     </message>
@@ -412,7 +412,7 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+761"/>
+        <location line="+915"/>
         <location line="+53"/>
         <location line="+47"/>
         <location line="+40"/>
@@ -421,7 +421,7 @@
         <translation>错误：%1</translation>
     </message>
     <message>
-        <location line="-928"/>
+        <location line="-1082"/>
         <source>Metadata</source>
         <translation>元数据</translation>
     </message>
@@ -572,59 +572,59 @@
         <translation>补丁</translation>
     </message>
     <message>
-        <location line="+63"/>
-        <location line="+174"/>
-        <location line="+209"/>
+        <location line="+70"/>
+        <location line="+290"/>
+        <location line="+240"/>
         <source>Filename</source>
         <translation>文件名</translation>
     </message>
     <message>
-        <location line="-383"/>
-        <location line="+174"/>
-        <location line="+209"/>
+        <location line="-530"/>
+        <location line="+290"/>
+        <location line="+240"/>
         <source>Size</source>
         <translation>大小</translation>
     </message>
     <message>
-        <location line="-383"/>
+        <location line="-530"/>
         <source>Disc No.</source>
         <translation>碟号</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+172"/>
-        <location line="+209"/>
+        <location line="+288"/>
+        <location line="+240"/>
         <source>File Status</source>
         <translation>文件状态</translation>
     </message>
     <message>
-        <location line="-341"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-488"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Rename</source>
         <translation>改名</translation>
     </message>
     <message>
-        <location line="-398"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-545"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Install</source>
         <translation>补入</translation>
     </message>
     <message>
-        <location line="-393"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-540"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Replace</source>
         <translation>替换</translation>
     </message>
     <message>
-        <location line="-275"/>
+        <location line="-406"/>
         <source>Select a file to preview</source>
         <translation>选择文件查看预览</translation>
     </message>
     <message>
-        <location line="+412"/>
+        <location line="+543"/>
         <source>New file will replace into the library: %1 → %2
 The old file will be moved to the library&apos;s recycle bin: %3</source>
         <translation>新文件替换入库：%1 → %2
@@ -636,33 +636,33 @@ The old file will be moved to the library&apos;s recycle bin: %3</source>
         <translation>无法把旧文件移入回收库：%1</translation>
     </message>
     <message>
-        <location line="-386"/>
+        <location line="-417"/>
         <source>Open with External Player</source>
         <translation>用外部播放器打开</translation>
     </message>
     <message>
-        <location line="-155"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-271"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Fill a missing entry with a file, or — with no row selected — add a new file of this page&apos;s type.</source>
         <translation>为选中的缺失条目补入文件；未选中任何行时，为该分页这一类型追加一个新文件。</translation>
     </message>
     <message>
-        <location line="-392"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-539"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Replace the selected existing file; the old file goes to the recycle bin.</source>
         <translation>用新文件替换选中的已有文件；原文件移入回收库。</translation>
     </message>
     <message>
-        <location line="-391"/>
-        <location line="+167"/>
+        <location line="-538"/>
+        <location line="+283"/>
         <source>Move the file to the recycle bin but keep its record; the row stays and the status becomes Missing. Restore from the recycle bin or use Install later.</source>
         <translation>把文件移入回收库但保留记录：该行仍在，状态变为「缺失」。之后可从回收库还原，或用「补入」装入新文件。</translation>
     </message>
     <message>
         <location line="-17"/>
-        <location line="+229"/>
+        <location line="+260"/>
         <source>Open with System Application</source>
         <translation>用系统程序打开</translation>
     </message>
@@ -696,43 +696,43 @@ Use “Open” below to play it with the system player.</source>
         <translation>（无说明）</translation>
     </message>
     <message>
-        <location line="-430"/>
+        <location line="-577"/>
         <location line="+147"/>
-        <location line="+256"/>
+        <location line="+403"/>
         <source>OK</source>
         <translation>正常</translation>
     </message>
     <message>
-        <location line="-259"/>
-        <location line="+258"/>
+        <location line="-406"/>
+        <location line="+405"/>
         <source>Missing</source>
         <translation>缺失</translation>
     </message>
     <message>
-        <location line="-405"/>
+        <location line="-552"/>
         <source>Missing (click to import)</source>
         <translation>缺失（点击补入）</translation>
     </message>
     <message>
-        <location line="-85"/>
+        <location line="-92"/>
         <source>DAT Verification</source>
         <translation>DAT 校验</translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="+94"/>
         <location line="+147"/>
-        <location line="+257"/>
+        <location line="+404"/>
         <source>Size mismatch</source>
         <translation>大小不符</translation>
     </message>
     <message>
-        <location line="-350"/>
-        <location line="+167"/>
+        <location line="-497"/>
+        <location line="+283"/>
         <source>Rename the file on disk; the extension cannot be changed</source>
         <translation>重命名磁盘上的文件，不能改扩展名</translation>
     </message>
     <message>
-        <location line="+341"/>
+        <location line="+372"/>
         <source>Import Missing File</source>
         <translation>补入缺失文件</translation>
     </message>
@@ -748,7 +748,25 @@ Use “Open” below to play it with the system player.</source>
         <translation>需要的文件类型</translation>
     </message>
     <message>
-        <location line="-1"/>
+        <location line="-496"/>
+        <location line="+27"/>
+        <location line="+7"/>
+        <source>Play</source>
+        <translation>播放</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <location line="+7"/>
+        <source>Pause</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Unable to play this video: %1</source>
+        <translation>无法播放该视频：%1</translation>
+    </message>
+    <message>
+        <location line="+430"/>
         <location line="+2"/>
         <source>All Files</source>
         <translation>所有文件</translation>
@@ -832,27 +850,27 @@ Use “Open” below to play it with the system player.</source>
         <translation>删除失败</translation>
     </message>
     <message>
-        <location line="-739"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-886"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Move File to Recycle Bin</source>
         <translation>文件移入回收库</translation>
     </message>
     <message>
-        <location line="-393"/>
-        <location line="+167"/>
-        <location line="+227"/>
+        <location line="-540"/>
+        <location line="+283"/>
+        <location line="+258"/>
         <source>Delete This Record (and File)</source>
         <translation>删除该条记录（及文件）</translation>
     </message>
     <message>
-        <location line="-385"/>
-        <location line="+167"/>
+        <location line="-532"/>
+        <location line="+283"/>
         <source>Move the file to the recycle bin and delete its record (the row disappears). Also works on a Missing entry — it just drops the record.</source>
         <translation>把文件移入回收库并删除该记录（该行消失）。对状态为缺失的条目同样可用，效果为删除该记录。</translation>
     </message>
     <message>
-        <location line="+502"/>
+        <location line="+533"/>
         <location line="+11"/>
         <source>Park File</source>
         <translation>移入回收库</translation>
@@ -1923,7 +1941,7 @@ Error: %1</source>
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/gui/window-detail.cpp" line="-1115"/>
+        <location filename="../src/gui/window-detail.cpp" line="-1269"/>
         <source>All Files</source>
         <translation>所有文件</translation>
     </message>

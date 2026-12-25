@@ -36,6 +36,14 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#ifdef RH_MULTIMEDIA
+#include <QAudioOutput>
+#include <QMediaPlayer>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QVideoWidget>
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shobjidl.h>
@@ -70,6 +78,16 @@ QImage shellThumbnail(const QString &path, int edge)
     return image;
 }
 #endif
+
+QString formatDuration(qint64 ms)
+{
+    if (ms < 0)
+        ms = 0;
+    const qint64 total = ms / 1000;
+    return QStringLiteral("%1:%2")
+        .arg(total / 60, 2, 10, QLatin1Char('0'))
+        .arg(total % 60, 2, 10, QLatin1Char('0'));
+}
 
 QString formatBytes(qint64 bytes)
 {
@@ -393,6 +411,13 @@ void DetailWindow::rebuild()
         delete item;
     }
     m_tabs = nullptr;
+#ifdef RH_MULTIMEDIA
+    /* 旧分页（含播放器）已排入删除队列，先丢掉指向它们的指针。 */
+    m_videoPlayer = nullptr;
+    m_videoStack = nullptr;
+    m_videoOut = nullptr;
+    m_videoTransport = nullptr;
+#endif
     buildContent();
     if (m_tabs != nullptr && currentTab >= 0 && currentTab < m_tabs->count())
         m_tabs->setCurrentIndex(currentTab);
@@ -583,13 +608,129 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
     QTableWidget *table = new QTableWidget(splitter);
     splitter->addWidget(table);
     QLabel *preview = nullptr;
+    /* 有 Qt Multimedia 时，视频分页的预览区换成“图片/文本标签 + 播放器”的
+     * 堆叠页：选中视频就地播放，避免每次都弹外部播放器。 */
+#ifdef RH_MULTIMEDIA
+    QStackedWidget *previewStack = nullptr;
+    QVideoWidget *videoOut = nullptr;
+    QMediaPlayer *videoPlayer = nullptr;
+    QPushButton *playPause = nullptr;
+    QWidget *transport = nullptr;
+    QSlider *positionSlider = nullptr;
+    QLabel *timeLabel = nullptr;
+#endif
     if (withPreview) {
-        preview = new QLabel(splitter);
+        QWidget *previewHost = new QWidget(splitter);
+        auto *hostLayout = new QVBoxLayout(previewHost);
+        hostLayout->setContentsMargins(0, 0, 0, 0);
+        hostLayout->setSpacing(4);
+
+        preview = new QLabel(previewHost);
         preview->setAlignment(Qt::AlignCenter);
         preview->setMinimumHeight(220);
         preview->setText(tr("Select a file to preview"));
         preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        splitter->addWidget(preview);
+
+        bool videoCapable = false;
+#ifdef RH_MULTIMEDIA
+        videoCapable = kind == QStringLiteral("videos");
+        if (videoCapable) {
+            videoOut = new QVideoWidget(previewHost);
+            videoOut->setMinimumHeight(220);
+            previewStack = new QStackedWidget(previewHost);
+            previewStack->addWidget(preview);
+            previewStack->addWidget(videoOut);
+            previewStack->setCurrentWidget(preview);
+            hostLayout->addWidget(previewStack, 1);
+
+            transport = new QWidget(previewHost);
+            auto *transportLayout = new QHBoxLayout(transport);
+            transportLayout->setContentsMargins(0, 0, 0, 0);
+            playPause = new QPushButton(tr("Play"), transport);
+            playPause->setAutoDefault(false);
+            positionSlider = new QSlider(Qt::Horizontal, transport);
+            positionSlider->setRange(0, 0);
+            timeLabel = new QLabel(QStringLiteral("--:-- / --:--"), transport);
+            transportLayout->addWidget(playPause);
+            transportLayout->addWidget(positionSlider, 1);
+            transportLayout->addWidget(timeLabel);
+            transport->setVisible(false);
+            hostLayout->addWidget(transport);
+
+            videoPlayer = new QMediaPlayer(previewHost);
+            auto *audio = new QAudioOutput(previewHost);
+            videoPlayer->setAudioOutput(audio);
+            videoPlayer->setVideoOutput(videoOut);
+
+            QObject::connect(playPause, &QPushButton::clicked, previewHost,
+                             [this, videoPlayer, playPause]() {
+                                 if (videoPlayer->playbackState()
+                                     == QMediaPlayer::PlayingState) {
+                                     videoPlayer->pause();
+                                 } else {
+                                     videoPlayer->play();
+                                 }
+                                 playPause->setText(
+                                     videoPlayer->playbackState()
+                                             == QMediaPlayer::PlayingState
+                                         ? tr("Pause") : tr("Play"));
+                             });
+            QObject::connect(videoPlayer, &QMediaPlayer::playbackStateChanged,
+                             previewHost,
+                             [this, playPause](QMediaPlayer::PlaybackState state) {
+                                 playPause->setText(
+                                     state == QMediaPlayer::PlayingState
+                                         ? tr("Pause") : tr("Play"));
+                             });
+            QObject::connect(videoPlayer, &QMediaPlayer::durationChanged,
+                             previewHost, [positionSlider](qint64 duration) {
+                                 positionSlider->setRange(
+                                     0, duration > INT_MAX ? INT_MAX
+                                                           : static_cast<int>(duration));
+                             });
+            QObject::connect(videoPlayer, &QMediaPlayer::positionChanged,
+                             previewHost,
+                             [positionSlider, timeLabel, videoPlayer](qint64 pos) {
+                                 if (!positionSlider->isSliderDown())
+                                     positionSlider->setValue(
+                                         pos > INT_MAX ? INT_MAX
+                                                       : static_cast<int>(pos));
+                                 timeLabel->setText(
+                                     formatDuration(pos) + QStringLiteral(" / ")
+                                     + formatDuration(videoPlayer->duration()));
+                             });
+            QObject::connect(positionSlider, &QSlider::sliderMoved,
+                             videoPlayer, &QMediaPlayer::setPosition);
+            QObject::connect(videoPlayer, &QMediaPlayer::errorOccurred,
+                             previewHost,
+                             [this, preview, previewStack, transport,
+                              videoPlayer](QMediaPlayer::Error,
+                                           const QString &message) {
+                                 /* 后端缺失/解码失败时退回可读提示，不静默黑屏。 */
+                                 videoPlayer->stop();
+                                 previewStack->setCurrentWidget(preview);
+                                 transport->setVisible(false);
+                                 preview->setText(
+                                     tr("Unable to play this video: %1").arg(message));
+                             });
+            /* 切到别的分页时暂停，避免后台继续出声音。 */
+            QObject::connect(m_tabs, &QTabWidget::currentChanged, previewHost,
+                             [this, page, videoPlayer](int index) {
+                                 if (m_tabs->widget(index) != page)
+                                     videoPlayer->pause();
+                             });
+
+            /* 记录到成员，供条目选中回调使用。 */
+            m_videoPlayer = videoPlayer;
+            m_videoStack = previewStack;
+            m_videoOut = videoOut;
+            m_videoTransport = transport;
+        }
+#endif
+        if (!videoCapable)
+            hostLayout->addWidget(preview, 1);
+
+        splitter->addWidget(previewHost);
         splitter->setStretchFactor(1, 1);
     }
 
@@ -683,10 +824,41 @@ QWidget *DetailWindow::buildMediaTab(const QString &kind, bool externalPlayer)
                          park->setEnabled(!filename.isEmpty()
                                           && fileStatus(filename, -1) != 1);
                          updateInstallState();
-                         if (filename.isEmpty() || preview == nullptr)
+                         if (filename.isEmpty() || preview == nullptr) {
+#ifdef RH_MULTIMEDIA
+                             if (m_videoPlayer != nullptr)
+                                 m_videoPlayer->stop();
+#endif
                              return;
+                         }
                          const QString path = filePath(filename);
                          const QFileInfo info(path);
+#ifdef RH_MULTIMEDIA
+                         /* 视频分页：文件在磁盘上就地播放；其它情况停止播放器，
+                          * 落到下面的文本提示（缺失/无法播放时仍有指引）。
+                          * 播放器只属于视频分页，其它分页选中条目时只停止，
+                          * 不去动别的分页的预览控件。 */
+                         if (m_videoPlayer != nullptr) {
+                             const bool videoPage = m_videoStack != nullptr
+                                 && m_videoStack->indexOf(preview) >= 0;
+                             if (videoPage && isVideoFile(filename) && info.exists()) {
+                                 const QUrl source = QUrl::fromLocalFile(path);
+                                 if (m_videoPlayer->source() != source) {
+                                     m_videoPlayer->setSource(source);
+                                     m_videoPlayer->play();
+                                 }
+                                 m_videoStack->setCurrentWidget(m_videoOut);
+                                 m_videoTransport->setVisible(true);
+                                 return;
+                             }
+                             m_videoPlayer->stop();
+                             m_videoPlayer->setSource(QUrl());
+                             if (videoPage) {
+                                 m_videoStack->setCurrentWidget(preview);
+                                 m_videoTransport->setVisible(false);
+                             }
+                         }
+#endif
                          if (isVideoFile(filename)) {
                              /* 优先显示系统缩略图（首帧），拿不到再给播放指引。 */
                              preview->setPixmap(QPixmap());
