@@ -185,6 +185,8 @@ void ConfigEditorDialog::save()
     QString error;
     if (!validateContent(m_kind, probePath, &error)) {
         probe.remove();
+        /* 校验用的是临时文件，报错里的路径要换回用户正在编辑的目标文件。 */
+        error.replace(probePath, QDir::toNativeSeparators(m_targetPath));
         QMessageBox::warning(this, tr("Invalid Configuration"),
                              tr("The configuration was not saved: %1").arg(error));
         return;
