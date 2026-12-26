@@ -129,6 +129,14 @@
         <translation>下载并更新</translation>
     </message>
     <message>
+        <source>Run in Background</source>
+        <translation>后台运行</translation>
+    </message>
+    <message>
+        <source>Keep downloading and close this window; reopen it from Settings ▸ DAT Downloads.</source>
+        <translation>继续下载并关闭本窗口；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
+    </message>
+    <message>
         <location line="+1"/>
         <source>Cancel</source>
         <translation>取消</translation>

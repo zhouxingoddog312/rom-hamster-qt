@@ -15,6 +15,7 @@
 #include "core-bridge.h"
 
 class GameTableModel;
+class DatDialog;
 class QAction;
 class QCheckBox;
 class QComboBox;
@@ -66,6 +67,8 @@ private:
     QString         m_dbPath;
     QString         m_root;
     RhPlatformRules *m_rules;
+    /* DAT 下载窗口（非模态）：下载中可以关到后台，菜单里再打开同一个实例。 */
+    DatDialog *m_datDialog = nullptr;
     bool            m_readOnly = false;
     bool            m_importing = false;
 

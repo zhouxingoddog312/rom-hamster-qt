@@ -193,6 +193,23 @@ static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
     return TRUE;
 }
 
+/* 解析失败：统一释放半成品并给出行号，让配置编辑器能定位到出错的行。 */
+static RhPlatformRules *fail_parse(RhPlatformRules *rules, gchar **lines,
+                                   gchar *content, const char *path, int lineno,
+                                   gchar *text, RhErr *out_err, gchar **message)
+{
+    if (out_err != NULL)
+        *out_err = RH_ERR_INVALID;
+    if (message != NULL)
+        *message = lineno > 0 ? g_strdup_printf("%s:%d: %s", path, lineno, text)
+                              : g_strdup_printf("%s: %s", path, text);
+    g_free(text);
+    g_free(content);
+    g_strfreev(lines);
+    rh_platform_rules_free(rules);
+    return NULL;
+}
+
 RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar **message)
 {
     if (out_err != NULL)
@@ -233,6 +250,11 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
             continue;
 
         if (line[0] == '[') {
+            const gsize len = strlen(line);
+            if (len < 2 || line[len - 1] != ']') {
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup("段名缺少结尾的 ']'"), out_err, message);
+            }
             section = section_of(line);
             continue;
         }
@@ -241,8 +263,34 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
             continue;
 
         if (g_strcmp0(section, "meta") == 0) {
-            if (g_str_has_prefix(line, "spec_version="))
-                rules->spec_version = atoi(line + strlen("spec_version="));
+            gchar **pair = g_strsplit(line, "=", 2);
+            if (pair[0] == NULL || pair[1] == NULL) {
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup("[meta] 段里应为 键=值"), out_err,
+                                  message);
+            }
+            if (g_strcmp0(g_strstrip(pair[0]), "spec_version") == 0) {
+                const gchar *value = g_strstrip(pair[1]);
+                gchar *end = NULL;
+                const gint64 major = g_ascii_strtoll(value, &end, 10);
+                if (end == value || major < 1) {
+                    gchar *text = g_strdup_printf("spec_version 不是有效版本号: %s",
+                                                  value);
+                    g_strfreev(pair);
+                    return fail_parse(rules, lines, content, path, lineno, text,
+                                      out_err, message);
+                }
+                if (major > 1) {
+                    gchar *text = g_strdup_printf(
+                        "不支持的 spec_version=%s（请升级 rom-hamster）", value);
+                    g_strfreev(pair);
+                    return fail_parse(rules, lines, content, path, lineno, text,
+                                      out_err, message);
+                }
+                rules->spec_version = (int)major;
+            }
+            g_strfreev(pair);
             continue;
         }
 
@@ -274,20 +322,29 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
 
         if (g_strcmp0(section, "media_type_dirs") == 0) {
             gchar **pair = g_strsplit(line, "=", 2);
-            if (pair[0] != NULL && pair[1] != NULL)
-                g_hash_table_insert(rules->media_dirs, g_strstrip(g_strdup(pair[0])),
-                                    g_strstrip(g_strdup(pair[1])));
+            if (pair[0] == NULL || pair[1] == NULL) {
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup("[media_type_dirs] 段里应为 类型=目录"),
+                                  out_err, message);
+            }
+            g_hash_table_insert(rules->media_dirs, g_strstrip(g_strdup(pair[0])),
+                                g_strstrip(g_strdup(pair[1])));
             g_strfreev(pair);
             continue;
         }
 
         if (g_strcmp0(section, "media_suffix_rules") == 0) {
             gchar **pair = g_strsplit(line, "=", 2);
-            if (pair[0] != NULL && pair[1] != NULL) {
-                GPtrArray *suffixes = split_suffixes(pair[1]);
-                g_hash_table_insert(rules->media_suffixes,
-                                    g_strstrip(g_strdup(pair[0])), suffixes);
+            if (pair[0] == NULL || pair[1] == NULL) {
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup("[media_suffix_rules] 段里应为 类型=后缀"),
+                                  out_err, message);
             }
+            GPtrArray *suffixes = split_suffixes(pair[1]);
+            g_hash_table_insert(rules->media_suffixes,
+                                g_strstrip(g_strdup(pair[0])), suffixes);
             g_strfreev(pair);
             continue;
         }

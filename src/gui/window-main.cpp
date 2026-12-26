@@ -236,8 +236,17 @@ void MainWindow::buildActions()
 
     QAction *datSources = new QAction(tr("DAT Downloads"), this);
     connect(datSources, &QAction::triggered, this, [this]() {
-        DatDialog dialog(m_dbPath, this);
-        dialog.exec();
+        if (m_datDialog != nullptr) {
+            m_datDialog->show();
+            m_datDialog->raise();
+            m_datDialog->activateWindow();
+            return;
+        }
+        m_datDialog = new DatDialog(m_dbPath, this);
+        m_datDialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_datDialog, &QObject::destroyed, this,
+                [this]() { m_datDialog = nullptr; });
+        m_datDialog->show();
     });
 
     m_deleteAction = new QAction(tr("Delete Game"), this);

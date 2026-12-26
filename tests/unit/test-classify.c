@@ -1,5 +1,7 @@
 #include <glib.h>
 
+#include <glib/gstdio.h>
+
 #include "classify.h"
 #include "rh-test-main.h"
 
@@ -187,6 +189,47 @@ static void test_archive_branches(void)
     rh_platform_rules_free(rules);
 }
 
+/* 配置编辑器依赖「出错能定位到行」：坏行必须报错并带行号，
+ * spec_version 接受 1.x.y（版本号与程序版本无关）。 */
+static void test_platform_errors(void)
+{
+    gchar *dir = g_dir_make_tmp("rh-platform-XXXXXX", NULL);
+    g_assert_nonnull(dir);
+
+    gchar *good = g_build_filename(dir, "good.conf", NULL);
+    const gchar *good_text = "[meta]\nspec_version=1.0.0\n\n"
+                             "[platform_extensions]\n"
+                             "nes:.nes;compress_supported=true;"
+                             "recommended_format=zip;arcade=false;"
+                             "patch_formats=;ambiguous_formats=;aliases=nes\n";
+    g_assert_true(g_file_set_contents(good, good_text, -1, NULL));
+    RhErr err = RH_ERR_INVALID;
+    RhPlatformRules *rules = rh_platform_rules_load(good, &err, NULL);
+    g_assert_nonnull(rules);
+    g_assert_cmpint(rh_platform_rules_version(rules), ==, 1);
+    rh_platform_rules_free(rules);
+
+    gchar *bad = g_build_filename(dir, "bad.conf", NULL);
+    const gchar *bad_text = "[meta]\nspec_version=1.0.0\n\n"
+                            "[platform_extensions]\n"
+                            "nes .nes\n";
+    g_assert_true(g_file_set_contents(bad, bad_text, -1, NULL));
+    gchar *message = NULL;
+    rules = rh_platform_rules_load(bad, &err, &message);
+    g_assert_null(rules);
+    g_assert_cmpint(err, ==, RH_ERR_INVALID);
+    g_assert_nonnull(message);
+    g_assert_nonnull(g_strstr_len(message, -1, ":5:"));
+
+    g_free(message);
+    g_unlink(bad);
+    g_unlink(good);
+    g_free(bad);
+    g_free(good);
+    g_rmdir(dir);
+    g_free(dir);
+}
+
 static void test_media_suffix_table(void)
 {
     RhPlatformRules *rules = load();
@@ -218,5 +261,6 @@ int main(int argc, char **argv)
     g_test_add_func("/classify/archive-patch-media", test_archive_patch_media);
     g_test_add_func("/classify/archive-branches", test_archive_branches);
     g_test_add_func("/classify/media-suffix-table", test_media_suffix_table);
+    g_test_add_func("/classify/platform-errors", test_platform_errors);
     return g_test_run();
 }

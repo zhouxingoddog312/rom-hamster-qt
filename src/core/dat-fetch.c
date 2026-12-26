@@ -304,6 +304,11 @@ RhErr rh_dat_fetch(const RhDatSource *source, const char *dir,
                     g_unlink(temp_path);
                     goto out;
                 }
+                /* 一个字节都没拿到（DNS/连接失败、被重置）就不要留下
+                 * 0 字节的 .part：它在配置目录里是个让人困惑的空文件。 */
+                GStatBuf part_stat;
+                if (g_stat(temp_path, &part_stat) == 0 && part_stat.st_size == 0)
+                    g_unlink(temp_path);
                 continue;
             }
 

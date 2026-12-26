@@ -219,11 +219,19 @@ RhErr rh_dat_sources_load(const char *path, GPtrArray **out_sources,
 
         if (in_meta) {
             if (g_strcmp0(key, "spec_version") == 0) {
+                /* 清单版本独立于程序版本：接受 "1" 或 "1.x.y"，看主版本号。 */
                 gchar *end = NULL;
                 gint64 version = g_ascii_strtoll(value, &end, 10);
-                if (end == value || *end != '\0' || version < 1) {
+                gboolean tail_ok = TRUE;
+                for (const gchar *p = end; p != NULL && p[0] != '\0'; p++) {
+                    if (p[0] != '.' && !g_ascii_isdigit(p[0])) {
+                        tail_ok = FALSE;
+                        break;
+                    }
+                }
+                if (end == value || !tail_ok || version < 1) {
                     set_error(message, path, lineno,
-                             "spec_version 必须是正整数: %s", value);
+                             "spec_version 必须是版本号（如 1.0.0）: %s", value);
                     result = RH_ERR_INVALID;
                     break;
                 }

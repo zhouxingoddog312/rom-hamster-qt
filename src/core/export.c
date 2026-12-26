@@ -354,6 +354,22 @@ static void set_key(gchar **slot, const gchar *value)
     *slot = g_strdup(value);
 }
 
+/* 前端规格版本独立于程序版本：接受 "1" 与 "1.x.y"，主版本必须是 1。 */
+static gboolean spec_version_supported(const gchar *value)
+{
+    if (value == NULL || value[0] == '\0')
+        return TRUE;
+    gchar *end = NULL;
+    const gint64 major = g_ascii_strtoll(value, &end, 10);
+    if (end == value)
+        return FALSE;
+    for (const gchar *p = end; p[0] != '\0'; p++) {
+        if (p[0] != '.' && !g_ascii_isdigit(p[0]))
+            return FALSE;
+    }
+    return major == 1;
+}
+
 RhExportSpec *rh_export_spec_load(const char *path, RhErr *out_err,
                                   gchar **out_message)
 {
@@ -507,7 +523,7 @@ RhExportSpec *rh_export_spec_load(const char *path, RhErr *out_err,
             if (out_message != NULL)
                 *out_message = g_strdup_printf("%s: [frontend] 缺少 id", path);
             ok = FALSE;
-        } else if (spec_version != NULL && g_strcmp0(spec_version, "1") != 0) {
+        } else if (!spec_version_supported(spec_version)) {
             if (out_message != NULL)
                 *out_message = g_strdup_printf("%s: 不支持的 spec_version=%s",
                                                path, spec_version);

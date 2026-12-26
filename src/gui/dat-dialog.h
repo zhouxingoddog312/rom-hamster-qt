@@ -99,6 +99,7 @@ private:
     QPushButton *m_updateButton = nullptr;
     QPushButton *m_cancelButton = nullptr;
     QPushButton *m_closeButton = nullptr;
+    QPushButton *m_backgroundButton = nullptr;
 };
 
 #endif /* RH_GUI_DAT_DIALOG_H */

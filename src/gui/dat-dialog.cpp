@@ -205,6 +205,11 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_updateButton = new QPushButton(tr("Download and Update"), this);
     m_cancelButton = new QPushButton(tr("Cancel"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
+    m_backgroundButton = new QPushButton(tr("Run in Background"), this);
+    m_backgroundButton->setToolTip(
+        tr("Keep downloading and close this window; reopen it from "
+           "Settings ▸ DAT Downloads."));
+    m_backgroundButton->setVisible(false);
     m_cancelButton->setEnabled(false);
 
     auto *buttons = new QHBoxLayout;
@@ -212,6 +217,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     buttons->addStretch();
     buttons->addWidget(m_checkButton);
     buttons->addWidget(m_updateButton);
+    buttons->addWidget(m_backgroundButton);
     buttons->addWidget(m_cancelButton);
     buttons->addWidget(m_closeButton);
 
@@ -226,6 +232,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     connect(m_updateButton, &QPushButton::clicked, this, &DatDialog::updateAll);
     connect(m_cancelButton, &QPushButton::clicked, this, &DatDialog::cancel);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
+    connect(m_backgroundButton, &QPushButton::clicked, this, &QWidget::hide);
 
     populate();
 }
@@ -380,6 +387,13 @@ void DatDialog::finishedSummary(int updated, int available, int failed,
     if (cancelled)
         text += tr(" (cancelled)");
     m_status->setText(text);
+
+    /* 后台下载完成：把窗口拉回前台，用户不用回来找。 */
+    if (isHidden()) {
+        show();
+        raise();
+        activateWindow();
+    }
 }
 
 void DatDialog::failedToStart(const QString &message)
@@ -394,6 +408,7 @@ void DatDialog::setRunning(bool running)
     m_importCheck->setEnabled(!running);
     m_cancelButton->setEnabled(running);
     m_closeButton->setEnabled(!running);
+    m_backgroundButton->setVisible(running);
 }
 
 void DatDialog::stopThread()
@@ -407,10 +422,12 @@ void DatDialog::stopThread()
 
 void DatDialog::closeEvent(QCloseEvent *event)
 {
+    /* 下载中关闭窗口 = 切到后台继续下载：从菜单「DAT 下载」可以再打开。
+     * 真要中止请点「取消」。 */
     if (m_thread != nullptr) {
-        m_thread->requestCancel();
-        m_thread->wait();
-        m_thread = nullptr;
+        hide();
+        event->ignore();
+        return;
     }
     event->accept();
 }

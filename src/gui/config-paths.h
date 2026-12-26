@@ -73,7 +73,9 @@ inline QString guiActivePlatformsPath()
     return guiDataFile(QStringLiteral("platforms.conf"));
 }
 
-/* 前端规格候选：出厂/开发数据目录 + 用户覆盖目录，按路径去重。 */
+/* 前端规格候选：出厂/开发数据目录 + 用户覆盖目录。
+ * 按文件名去重——同一个前端可能在安装目录和用户目录各有一份，
+ * 只列一次（优先出厂模板，保证「恢复出厂模板」拿到的是出厂内容）。 */
 inline QStringList guiFrontendSpecFiles()
 {
     QStringList dirs;
@@ -83,18 +85,25 @@ inline QStringList guiFrontendSpecFiles()
         dirs.append(QDir(QString::fromUtf8(dir)).filePath(QStringLiteral("frontends")));
     }
     g_ptr_array_free(candidates, TRUE);
-    dirs.append(guiFrontendsOverrideDir());
 
     QStringList files;
-    for (const QString &dir : dirs) {
+    QStringList names;
+    auto collect = [&files, &names](const QString &dir) {
         const QFileInfoList entries =
             QDir(dir).entryInfoList({QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
         for (const QFileInfo &entry : entries) {
-            const QString path = entry.absoluteFilePath();
-            if (!files.contains(path))
-                files.append(path);
+            const QString name = entry.completeBaseName();
+            if (names.contains(name))
+                continue;
+            names.append(name);
+            files.append(entry.absoluteFilePath());
         }
-    }
+    };
+
+    for (const QString &dir : dirs)
+        collect(dir);
+    /* 用户目录里自建、出厂没有的规格也要能编辑。 */
+    collect(guiFrontendsOverrideDir());
     return files;
 }
 
