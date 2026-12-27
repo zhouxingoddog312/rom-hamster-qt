@@ -11,6 +11,7 @@
 #include <QDialog>
 #include <QString>
 #include <QThread>
+#include <QVector>
 
 #include "core-bridge.h"
 
@@ -21,7 +22,8 @@ class QTableWidget;
 class QCheckBox;
 
 /*
- * 后台下载线程：一次处理清单里的全部平台。
+ * 后台下载线程：一次处理清单里的全部或指定行。
+ * rows 为空表示全部；否则只处理这些行号，信号里仍用原表行号。
  * checkOnly 时只比对；否则下载并按 importAfter 决定是否建索引。
  */
 class DatFetchThread : public QThread
@@ -30,7 +32,9 @@ class DatFetchThread : public QThread
 
 public:
     DatFetchThread(GPtrArray *sources, const QString &dir, const QString &dbPath,
-                   bool checkOnly, bool importAfter, QObject *parent = nullptr);
+                   bool checkOnly, bool importAfter,
+                   const QVector<int> &rows = QVector<int>(),
+                   QObject *parent = nullptr);
 
     void requestCancel();
     bool isCancelled() const;
@@ -53,6 +57,7 @@ private:
     QString m_dbPath;
     bool m_checkOnly;
     bool m_importAfter;
+    QVector<int> m_rows;
     std::atomic<bool> m_cancel{false};
 };
 
@@ -70,6 +75,8 @@ protected:
 private slots:
     void checkAll();
     void updateAll();
+    void downloadSelected();
+    void deleteSelected();
     void cancel();
     void rowStatus(int row, const QString &text);
     void rowProgress(int row, int percent);
@@ -80,9 +87,12 @@ private slots:
 
 private:
     void populate();
-    void start(bool checkOnly, bool importAfter);
+    void start(bool checkOnly, bool importAfter,
+               const QVector<int> &rows = QVector<int>());
     void setRunning(bool running);
     void stopThread();
+    void updateSelectionState();
+    QVector<int> selectedRows() const;
 
     QString m_dbPath;
     QString m_dir;
@@ -97,6 +107,8 @@ private:
     QCheckBox *m_importCheck = nullptr;
     QPushButton *m_checkButton = nullptr;
     QPushButton *m_updateButton = nullptr;
+    QPushButton *m_downloadButton = nullptr;
+    QPushButton *m_deleteButton = nullptr;
     QPushButton *m_cancelButton = nullptr;
     QPushButton *m_closeButton = nullptr;
     QPushButton *m_backgroundButton = nullptr;

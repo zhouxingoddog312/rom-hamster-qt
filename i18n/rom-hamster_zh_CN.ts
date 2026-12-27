@@ -133,6 +133,42 @@
         <translation>后台运行</translation>
     </message>
     <message>
+        <source>Download Selected</source>
+        <translation>下载选中</translation>
+    </message>
+    <message>
+        <source>Download or update only the rows selected above.</source>
+        <translation>只下载或更新上面选中的行。</translation>
+    </message>
+    <message>
+        <source>Delete Local File</source>
+        <translation>删除本地文件</translation>
+    </message>
+    <message>
+        <source>Delete the downloaded DAT file from disk. Indexed checksums already imported into the library are kept.</source>
+        <translation>从磁盘删除已下载的 DAT 文件；已导入库中的校验数据保留。</translation>
+    </message>
+    <message>
+        <source>Delete Local DAT</source>
+        <translation>删除本地 DAT</translation>
+    </message>
+    <message>
+        <source>Delete %1 downloaded DAT file(s) from disk?
+
+%2
+
+Checksums already indexed in the library are kept.</source>
+        <translation>要从磁盘删除 %1 个已下载的 DAT 文件吗？
+
+%2
+
+已导入库中的校验数据将保留。</translation>
+    </message>
+    <message>
+        <source>Deleted %1 local DAT file(s)</source>
+        <translation>已删除 %1 个本地 DAT 文件</translation>
+    </message>
+    <message>
         <source>Keep downloading and close this window; reopen it from Settings ▸ DAT Downloads.</source>
         <translation>继续下载并关闭本窗口；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
     </message>

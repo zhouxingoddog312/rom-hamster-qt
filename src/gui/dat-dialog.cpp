@@ -2,10 +2,14 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
@@ -20,9 +24,10 @@
 
 DatFetchThread::DatFetchThread(GPtrArray *sources, const QString &dir,
                                const QString &dbPath, bool checkOnly,
-                               bool importAfter, QObject *parent)
+                               bool importAfter, const QVector<int> &rows,
+                               QObject *parent)
     : QThread(parent), m_sources(sources), m_dir(dir), m_dbPath(dbPath),
-      m_checkOnly(checkOnly), m_importAfter(importAfter)
+      m_checkOnly(checkOnly), m_importAfter(importAfter), m_rows(rows)
 {
 }
 
@@ -82,16 +87,18 @@ void DatFetchThread::run()
     int available = 0;
     int failed = 0;
     bool cancelled = false;
+    const int plannedCount = m_rows.isEmpty() ? static_cast<int>(m_sources->len)
+                                              : m_rows.size();
 
-    for (guint i = 0; i < m_sources->len; i++) {
+    for (int i = 0; i < plannedCount; i++) {
         if (m_cancel.load()) {
             cancelled = true;
             break;
         }
 
+        const int row = m_rows.isEmpty() ? i : m_rows[i];
         const RhDatSource *source =
-            static_cast<const RhDatSource *>(g_ptr_array_index(m_sources, i));
-        const int row = static_cast<int>(i);
+            static_cast<const RhDatSource *>(g_ptr_array_index(m_sources, row));
 
         RhDatFetchOptions options = { 0 };
         options.check_only = m_checkOnly;
@@ -203,20 +210,31 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
 
     m_checkButton = new QPushButton(tr("Check for Updates"), this);
     m_updateButton = new QPushButton(tr("Download and Update"), this);
+    m_downloadButton = new QPushButton(tr("Download Selected"), this);
+    m_downloadButton->setToolTip(
+        tr("Download or update only the rows selected above."));
+    m_deleteButton = new QPushButton(tr("Delete Local File"), this);
+    m_deleteButton->setToolTip(
+        tr("Delete the downloaded DAT file from disk. Indexed checksums "
+           "already imported into the library are kept."));
     m_cancelButton = new QPushButton(tr("Cancel"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
     m_backgroundButton = new QPushButton(tr("Run in Background"), this);
     m_backgroundButton->setToolTip(
         tr("Keep downloading and close this window; reopen it from "
            "Settings ▸ DAT Downloads."));
-    m_backgroundButton->setVisible(false);
+    m_backgroundButton->setEnabled(false);
     m_cancelButton->setEnabled(false);
+    m_downloadButton->setEnabled(false);
+    m_deleteButton->setEnabled(false);
 
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_importCheck);
     buttons->addStretch();
     buttons->addWidget(m_checkButton);
     buttons->addWidget(m_updateButton);
+    buttons->addWidget(m_downloadButton);
+    buttons->addWidget(m_deleteButton);
     buttons->addWidget(m_backgroundButton);
     buttons->addWidget(m_cancelButton);
     buttons->addWidget(m_closeButton);
@@ -230,9 +248,15 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
 
     connect(m_checkButton, &QPushButton::clicked, this, &DatDialog::checkAll);
     connect(m_updateButton, &QPushButton::clicked, this, &DatDialog::updateAll);
+    connect(m_downloadButton, &QPushButton::clicked, this,
+            &DatDialog::downloadSelected);
+    connect(m_deleteButton, &QPushButton::clicked, this,
+            &DatDialog::deleteSelected);
     connect(m_cancelButton, &QPushButton::clicked, this, &DatDialog::cancel);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
     connect(m_backgroundButton, &QPushButton::clicked, this, &QWidget::hide);
+    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, [this]() { updateSelectionState(); });
 
     populate();
 }
@@ -294,6 +318,108 @@ void DatDialog::populate()
         m_table->setItem(row, 3, new QTableWidgetItem(QString()));
     }
     rh_ui::applyTableLayout(m_table, 360);
+    updateSelectionState();
+}
+
+QVector<int> DatDialog::selectedRows() const
+{
+    QVector<int> rows;
+    if (m_table->selectionModel() == nullptr)
+        return rows;
+    const QModelIndexList selected = m_table->selectionModel()->selectedRows();
+    for (const QModelIndex &index : selected)
+        rows.append(index.row());
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+/* 选中行决定「下载选中」「删除本地文件」是否可用。 */
+void DatDialog::updateSelectionState()
+{
+    const QVector<int> rows = selectedRows();
+    const bool idle = m_thread == nullptr;
+    m_downloadButton->setEnabled(idle && !rows.isEmpty()
+                                 && rh_dat_fetch_supported());
+
+    bool anyLocal = false;
+    for (int row : rows) {
+        if (m_sources == nullptr || row < 0
+            || static_cast<guint>(row) >= m_sources->len)
+            continue;
+        const RhDatSource *source = static_cast<const RhDatSource *>(
+            g_ptr_array_index(m_sources, static_cast<guint>(row)));
+        gchar *path = g_build_filename(m_dir.toUtf8().constData(), source->file,
+                                       NULL);
+        GStatBuf st;
+        if (g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0)
+            anyLocal = true;
+        g_free(path);
+        if (anyLocal)
+            break;
+    }
+    m_deleteButton->setEnabled(idle && anyLocal);
+}
+
+void DatDialog::downloadSelected()
+{
+    start(false, m_importCheck->isChecked(), selectedRows());
+}
+
+void DatDialog::deleteSelected()
+{
+    const QVector<int> rows = selectedRows();
+    if (rows.isEmpty() || m_sources == nullptr)
+        return;
+
+    QStringList files;
+    for (int row : rows) {
+        if (static_cast<guint>(row) >= m_sources->len)
+            continue;
+        const RhDatSource *source = static_cast<const RhDatSource *>(
+            g_ptr_array_index(m_sources, static_cast<guint>(row)));
+        gchar *path = g_build_filename(m_dir.toUtf8().constData(), source->file,
+                                       NULL);
+        GStatBuf st;
+        if (g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0)
+            files << QString::fromUtf8(path);
+        g_free(path);
+    }
+    if (files.isEmpty()) {
+        m_deleteButton->setEnabled(false);
+        return;
+    }
+
+    const auto answer = QMessageBox::question(
+        this, tr("Delete Local DAT"),
+        tr("Delete %1 downloaded DAT file(s) from disk?\n\n%2\n\n"
+           "Checksums already indexed in the library are kept.")
+            .arg(files.size())
+            .arg(files.join(QLatin1Char('\n'))),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes)
+        return;
+
+    int removed = 0;
+    for (const QString &path : files) {
+        if (QFile::remove(path))
+            removed++;
+        QFile::remove(path + QStringLiteral(".part"));
+    }
+    for (int row : rows) {
+        if (static_cast<guint>(row) >= m_sources->len)
+            continue;
+        const RhDatSource *source = static_cast<const RhDatSource *>(
+            g_ptr_array_index(m_sources, static_cast<guint>(row)));
+        gchar *path = g_build_filename(m_dir.toUtf8().constData(), source->file,
+                                       NULL);
+        GStatBuf st;
+        const bool exists = g_stat(path, &st) == 0;
+        g_free(path);
+        if (!exists && m_table->item(row, 2) != nullptr)
+            m_table->item(row, 2)->setText(tr("Not downloaded"));
+    }
+    m_status->setText(tr("Deleted %1 local DAT file(s)").arg(removed));
+    updateSelectionState();
 }
 
 void DatDialog::checkAll()
@@ -306,7 +432,7 @@ void DatDialog::updateAll()
     start(false, m_importCheck->isChecked());
 }
 
-void DatDialog::start(bool checkOnly, bool importAfter)
+void DatDialog::start(bool checkOnly, bool importAfter, const QVector<int> &rows)
 {
     if (m_sources == nullptr || m_sources->len == 0 || m_thread != nullptr)
         return;
@@ -316,16 +442,22 @@ void DatDialog::start(bool checkOnly, bool importAfter)
         return;
     }
 
-    for (int row = 0; row < m_table->rowCount(); row++)
-        m_table->item(row, 3)->setText(QString());
+    const QVector<int> plan = rows.isEmpty() ? QVector<int>() : rows;
+    const int plannedCount = plan.isEmpty() ? static_cast<int>(m_sources->len)
+                                            : plan.size();
+    for (int i = 0; i < plannedCount; i++) {
+        const int row = plan.isEmpty() ? i : plan[i];
+        if (m_table->item(row, 3) != nullptr)
+            m_table->item(row, 3)->setText(QString());
+    }
 
-    m_progress->setRange(0, static_cast<int>(m_sources->len));
+    m_progress->setRange(0, plannedCount);
     m_progress->setValue(0);
     m_status->setText(checkOnly ? tr("Checking…") : tr("Downloading…"));
     setRunning(true);
 
     m_thread = new DatFetchThread(m_sources, m_dir, m_dbPath, checkOnly,
-                                  importAfter, this);
+                                  importAfter, plan, this);
     connect(m_thread, &DatFetchThread::rowStatus, this, &DatDialog::rowStatus);
     connect(m_thread, &DatFetchThread::rowProgress, this, &DatDialog::rowProgress);
     connect(m_thread, &DatFetchThread::rowDone, this, &DatDialog::rowDone);
@@ -408,7 +540,9 @@ void DatDialog::setRunning(bool running)
     m_importCheck->setEnabled(!running);
     m_cancelButton->setEnabled(running);
     m_closeButton->setEnabled(!running);
-    m_backgroundButton->setVisible(running);
+    /* 「后台运行」常驻：空闲时灰掉，下载中可用。 */
+    m_backgroundButton->setEnabled(running);
+    updateSelectionState();
 }
 
 void DatDialog::stopThread()

@@ -304,6 +304,23 @@ if ($Gui) {
     if ($LASTEXITCODE -ne 0) {
         throw "windeployqt failed (exit code $LASTEXITCODE)."
     }
+
+    # libcurl (MSYS2 build) resolves its CA bundle as <exe dir>/etc/ssl/certs/
+    # ca-bundle.crt, so the zip must ship it or every https:// download fails
+    # with "error adding trust anchors from file".
+    $caTarget = Join-Path $stage "etc/ssl/certs"
+    foreach ($msysRoot in (Get-Msys2Roots)) {
+        $caSource = Join-Path $msysRoot "mingw64/etc/ssl/certs/ca-bundle.crt"
+        if (Test-Path -LiteralPath $caSource -PathType Leaf) {
+            New-Item -ItemType Directory -Force -Path $caTarget | Out-Null
+            Copy-Item -LiteralPath $caSource -Destination $caTarget
+            Write-Host "      + etc/ssl/certs/ca-bundle.crt"
+            break
+        }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $caTarget "ca-bundle.crt"))) {
+        Write-Warning "ca-bundle.crt was not found; DAT downloads over https will fail on a clean machine."
+    }
 } else {
     Write-Host "[3/5] CLI only (pass -Gui to include the GUI)"
 }
