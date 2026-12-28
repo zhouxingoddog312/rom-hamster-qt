@@ -227,6 +227,14 @@ Checksums already indexed in the library are kept.</source>
         <translation>关闭</translation>
     </message>
     <message>
+        <source>Close this window.</source>
+        <translation>关闭本窗口。</translation>
+    </message>
+    <message>
+        <source>Hide this window and let the download continue in the background; reopen it from Settings ▸ DAT Downloads.</source>
+        <translation>隐藏本窗口，下载在后台继续；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
+    </message>
+    <message>
         <location line="+37"/>
         <source>DAT source manifest not found. Create ~/.config/rom-hamster/dats/sources.conf or set ROM_HAMSTER_DAT_SOURCES.</source>
         <translation>未找到 DAT 源清单。请创建 ~/.config/rom-hamster/dats/sources.conf 或设置 ROM_HAMSTER_DAT_SOURCES。</translation>

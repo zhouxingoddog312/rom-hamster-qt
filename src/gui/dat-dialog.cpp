@@ -190,7 +190,9 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_manifestLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     m_selectAll = new QCheckBox(tr("Select all"), this);
-    m_selectAll->setTristate(true);
+    /* 只允许在「全勾 / 全不勾」之间切换；半选仅由程序反映各行勾选情况，
+     * 用户点不出半选态（半选对用户没有可执行动作）。 */
+    m_selectAll->setTristate(false);
     m_selectAll->setCheckState(Qt::Unchecked);
 
     m_table = new QTableWidget(0, 5, this);
@@ -224,9 +226,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
            "checksums already indexed in the library are kept."));
     m_cancelButton = new QPushButton(tr("Cancel Download"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
-    m_closeButton->setToolTip(
-        tr("While downloading, closing this window keeps the download running "
-           "in the background; reopen it from Settings ▸ DAT Downloads."));
+    m_closeButton->setToolTip(tr("Close this window."));
     m_cancelButton->setEnabled(false);
     m_updateButton->setEnabled(false);
     m_deleteButton->setEnabled(false);
@@ -250,14 +250,17 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     connect(m_deleteButton, &QPushButton::clicked, this, &DatDialog::deleteSelected);
     connect(m_cancelButton, &QPushButton::clicked, this, &DatDialog::cancel);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
-    connect(m_selectAll, &QCheckBox::stateChanged, this, [this](int state) {
-        if (m_updatingChecks || state == Qt::PartiallyChecked)
+    connect(m_selectAll, &QCheckBox::clicked, this, [this](bool checked) {
+        (void)checked;
+        if (m_updatingChecks)
             return;
+        /* 以"当前是否已全勾"决定这次点击的结果，半选或部分勾选时点击 = 全勾。 */
+        const bool allChecked = m_table->rowCount() > 0
+            && checkedRows().size() == m_table->rowCount();
         m_updatingChecks = true;
         for (int row = 0; row < m_table->rowCount(); row++) {
             if (QTableWidgetItem *item = m_table->item(row, 0))
-                item->setCheckState(state == Qt::Checked ? Qt::Checked
-                                                         : Qt::Unchecked);
+                item->setCheckState(allChecked ? Qt::Unchecked : Qt::Checked);
         }
         m_updatingChecks = false;
         updateSelectionState();
@@ -557,9 +560,15 @@ void DatDialog::failedToStart(const QString &message)
 
 void DatDialog::setRunning(bool running)
 {
-    /* 下载中只保留「取消下载」和「关闭」：关闭 = 后台继续，取消 = 真中止。 */
+    /* 下载中只保留「取消下载」和「后台运行」：后台运行 = 窗口隐藏、下载继续，
+     * 取消 = 真中止。空闲时右下角按钮就是普通的关闭。 */
     m_cancelButton->setEnabled(running);
     m_closeButton->setEnabled(true);
+    m_closeButton->setText(running ? tr("Run in Background") : tr("Close"));
+    m_closeButton->setToolTip(
+        running ? tr("Hide this window and let the download continue in the "
+                     "background; reopen it from Settings ▸ DAT Downloads.")
+                : tr("Close this window."));
     updateSelectionState();
 }
 
