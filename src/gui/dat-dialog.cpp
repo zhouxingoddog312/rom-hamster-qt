@@ -189,14 +189,22 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_manifestLabel->setWordWrap(true);
     m_manifestLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
-    m_table = new QTableWidget(0, 4, this);
-    m_table->setHorizontalHeaderLabels(
-        { tr("Platform"), tr("Name"), tr("Local file"), tr("Result") });
+    m_selectAll = new QCheckBox(tr("Select all"), this);
+    m_selectAll->setTristate(true);
+    m_selectAll->setCheckState(Qt::Unchecked);
+
+    m_table = new QTableWidget(0, 5, this);
+    m_table->setHorizontalHeaderLabels({tr("Select"), tr("Platform"), tr("Name"),
+                                        tr("Local file"), tr("Result")});
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setStretchLastSection(false);
     m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+
+    auto *top = new QHBoxLayout;
+    top->addWidget(m_selectAll);
+    top->addStretch();
 
     m_progress = new QProgressBar(this);
     m_progress->setRange(0, 1);
@@ -205,58 +213,60 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
 
-    m_importCheck = new QCheckBox(tr("Import into the library after download"), this);
-    m_importCheck->setChecked(true);
-
-    m_checkButton = new QPushButton(tr("Check for Updates"), this);
-    m_updateButton = new QPushButton(tr("Download and Update"), this);
-    m_downloadButton = new QPushButton(tr("Download Selected"), this);
-    m_downloadButton->setToolTip(
-        tr("Download or update only the rows selected above."));
-    m_deleteButton = new QPushButton(tr("Delete Local File"), this);
+    m_updateButton = new QPushButton(tr("Update Selected"), this);
+    m_updateButton->setToolTip(
+        tr("Download and update the checked platforms. DATs that are already "
+           "up to date are skipped."));
+    m_updateButton->setDefault(true);
+    m_deleteButton = new QPushButton(tr("Delete Selected Files"), this);
     m_deleteButton->setToolTip(
-        tr("Delete the downloaded DAT file from disk. Indexed checksums "
-           "already imported into the library are kept."));
-    m_cancelButton = new QPushButton(tr("Cancel"), this);
+        tr("Delete the downloaded DAT files of the checked platforms; "
+           "checksums already indexed in the library are kept."));
+    m_cancelButton = new QPushButton(tr("Cancel Download"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
-    m_backgroundButton = new QPushButton(tr("Run in Background"), this);
-    m_backgroundButton->setToolTip(
-        tr("Keep downloading and close this window; reopen it from "
-           "Settings ▸ DAT Downloads."));
-    m_backgroundButton->setEnabled(false);
+    m_closeButton->setToolTip(
+        tr("While downloading, closing this window keeps the download running "
+           "in the background; reopen it from Settings ▸ DAT Downloads."));
     m_cancelButton->setEnabled(false);
-    m_downloadButton->setEnabled(false);
+    m_updateButton->setEnabled(false);
     m_deleteButton->setEnabled(false);
 
     auto *buttons = new QHBoxLayout;
-    buttons->addWidget(m_importCheck);
-    buttons->addStretch();
-    buttons->addWidget(m_checkButton);
     buttons->addWidget(m_updateButton);
-    buttons->addWidget(m_downloadButton);
     buttons->addWidget(m_deleteButton);
-    buttons->addWidget(m_backgroundButton);
+    buttons->addStretch();
     buttons->addWidget(m_cancelButton);
     buttons->addWidget(m_closeButton);
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_manifestLabel);
+    layout->addLayout(top);
     layout->addWidget(m_table, 1);
     layout->addWidget(m_progress);
     layout->addWidget(m_status);
     layout->addLayout(buttons);
 
-    connect(m_checkButton, &QPushButton::clicked, this, &DatDialog::checkAll);
-    connect(m_updateButton, &QPushButton::clicked, this, &DatDialog::updateAll);
-    connect(m_downloadButton, &QPushButton::clicked, this,
-            &DatDialog::downloadSelected);
-    connect(m_deleteButton, &QPushButton::clicked, this,
-            &DatDialog::deleteSelected);
+    connect(m_updateButton, &QPushButton::clicked, this, &DatDialog::updateSelected);
+    connect(m_deleteButton, &QPushButton::clicked, this, &DatDialog::deleteSelected);
     connect(m_cancelButton, &QPushButton::clicked, this, &DatDialog::cancel);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
-    connect(m_backgroundButton, &QPushButton::clicked, this, &QWidget::hide);
-    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged,
-            this, [this]() { updateSelectionState(); });
+    connect(m_selectAll, &QCheckBox::stateChanged, this, [this](int state) {
+        if (m_updatingChecks || state == Qt::PartiallyChecked)
+            return;
+        m_updatingChecks = true;
+        for (int row = 0; row < m_table->rowCount(); row++) {
+            if (QTableWidgetItem *item = m_table->item(row, 0))
+                item->setCheckState(state == Qt::Checked ? Qt::Checked
+                                                         : Qt::Unchecked);
+        }
+        m_updatingChecks = false;
+        updateSelectionState();
+    });
+    connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
+        if (m_updatingChecks || item == nullptr || item->column() != 0)
+            return;
+        updateSelectionState();
+    });
 
     populate();
 }
@@ -275,8 +285,7 @@ void DatDialog::populate()
         m_manifestLabel->setText(tr("DAT source manifest not found. "
                                     "Create ~/.config/rom-hamster/dats/sources.conf "
                                     "or set ROM_HAMSTER_DAT_SOURCES."));
-        m_checkButton->setEnabled(false);
-        m_updateButton->setEnabled(false);
+        m_selectAll->setEnabled(false);
         return;
     }
 
@@ -290,8 +299,7 @@ void DatDialog::populate()
                                               ? QString::fromUtf8(message)
                                               : QString::fromUtf8(rh_err_str(err))));
         g_free(message);
-        m_checkButton->setEnabled(false);
-        m_updateButton->setEnabled(false);
+        m_selectAll->setEnabled(false);
         return;
     }
     g_free(message);
@@ -312,34 +320,42 @@ void DatDialog::populate()
             local = rh_ui::formatSize(static_cast<qint64>(st.st_size));
         g_free(path);
 
-        m_table->setItem(row, 0, new QTableWidgetItem(platform));
-        m_table->setItem(row, 1, new QTableWidgetItem(name));
-        m_table->setItem(row, 2, new QTableWidgetItem(local));
-        m_table->setItem(row, 3, new QTableWidgetItem(QString()));
+        auto *check = new QTableWidgetItem;
+        check->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable
+                        | Qt::ItemIsSelectable);
+        check->setCheckState(Qt::Unchecked);
+        m_table->setItem(row, 0, check);
+        m_table->setItem(row, 1, new QTableWidgetItem(platform));
+        m_table->setItem(row, 2, new QTableWidgetItem(name));
+        m_table->setItem(row, 3, new QTableWidgetItem(local));
+        m_table->setItem(row, 4, new QTableWidgetItem(QString()));
     }
     rh_ui::applyTableLayout(m_table, 360);
+    m_table->setColumnWidth(0, 52);
+    m_status->setText(tr("Check the platforms you want, then click "
+                         "“Update Selected”."));
     updateSelectionState();
 }
 
-QVector<int> DatDialog::selectedRows() const
+QVector<int> DatDialog::checkedRows() const
 {
     QVector<int> rows;
-    if (m_table->selectionModel() == nullptr)
-        return rows;
-    const QModelIndexList selected = m_table->selectionModel()->selectedRows();
-    for (const QModelIndex &index : selected)
-        rows.append(index.row());
-    std::sort(rows.begin(), rows.end());
+    for (int row = 0; row < m_table->rowCount(); row++) {
+        if (const QTableWidgetItem *item = m_table->item(row, 0)) {
+            if (item->checkState() == Qt::Checked)
+                rows.append(row);
+        }
+    }
     return rows;
 }
 
-/* 选中行决定「下载选中」「删除本地文件」是否可用。 */
+/* 勾选情况决定「更新选中」「删除选中文件」是否可用，并同步全选框三态。 */
 void DatDialog::updateSelectionState()
 {
-    const QVector<int> rows = selectedRows();
+    const QVector<int> rows = checkedRows();
     const bool idle = m_thread == nullptr;
-    m_downloadButton->setEnabled(idle && !rows.isEmpty()
-                                 && rh_dat_fetch_supported());
+    m_updateButton->setEnabled(idle && !rows.isEmpty()
+                               && rh_dat_fetch_supported());
 
     bool anyLocal = false;
     for (int row : rows) {
@@ -358,16 +374,34 @@ void DatDialog::updateSelectionState()
             break;
     }
     m_deleteButton->setEnabled(idle && anyLocal);
+
+    if (!m_updatingChecks) {
+        m_updatingChecks = true;
+        const int total = m_table->rowCount();
+        if (rows.isEmpty())
+            m_selectAll->setCheckState(Qt::Unchecked);
+        else if (rows.size() == total)
+            m_selectAll->setCheckState(Qt::Checked);
+        else
+            m_selectAll->setCheckState(Qt::PartiallyChecked);
+        m_updatingChecks = false;
+    }
 }
 
-void DatDialog::downloadSelected()
+void DatDialog::updateSelected()
 {
-    start(false, m_importCheck->isChecked(), selectedRows());
+    const QVector<int> rows = checkedRows();
+    if (rows.isEmpty()) {
+        QMessageBox::information(this, tr("DAT Sources"),
+                                 tr("Check at least one platform first."));
+        return;
+    }
+    start(false, true, rows);
 }
 
 void DatDialog::deleteSelected()
 {
-    const QVector<int> rows = selectedRows();
+    const QVector<int> rows = checkedRows();
     if (rows.isEmpty() || m_sources == nullptr)
         return;
 
@@ -415,21 +449,11 @@ void DatDialog::deleteSelected()
         GStatBuf st;
         const bool exists = g_stat(path, &st) == 0;
         g_free(path);
-        if (!exists && m_table->item(row, 2) != nullptr)
-            m_table->item(row, 2)->setText(tr("Not downloaded"));
+        if (!exists && m_table->item(row, 3) != nullptr)
+            m_table->item(row, 3)->setText(tr("Not downloaded"));
     }
     m_status->setText(tr("Deleted %1 local DAT file(s)").arg(removed));
     updateSelectionState();
-}
-
-void DatDialog::checkAll()
-{
-    start(true, false);
-}
-
-void DatDialog::updateAll()
-{
-    start(false, m_importCheck->isChecked());
 }
 
 void DatDialog::start(bool checkOnly, bool importAfter, const QVector<int> &rows)
@@ -447,13 +471,17 @@ void DatDialog::start(bool checkOnly, bool importAfter, const QVector<int> &rows
                                             : plan.size();
     for (int i = 0; i < plannedCount; i++) {
         const int row = plan.isEmpty() ? i : plan[i];
-        if (m_table->item(row, 3) != nullptr)
-            m_table->item(row, 3)->setText(QString());
+        if (m_table->item(row, 4) != nullptr)
+            m_table->item(row, 4)->setText(QString());
     }
 
     m_progress->setRange(0, plannedCount);
     m_progress->setValue(0);
-    m_status->setText(checkOnly ? tr("Checking…") : tr("Downloading…"));
+    m_status->setText(
+        checkOnly ? tr("Checking…")
+                  : tr("Downloading… Closing this window keeps the download "
+                       "running in the background; reopen it from "
+                       "Settings ▸ DAT Downloads."));
     setRunning(true);
 
     m_thread = new DatFetchThread(m_sources, m_dir, m_dbPath, checkOnly,
@@ -477,10 +505,10 @@ void DatDialog::cancel()
 
 void DatDialog::rowStatus(int row, const QString &text)
 {
-    if (row >= 0 && row < m_table->rowCount() && m_table->item(row, 3) != nullptr) {
-        m_table->item(row, 3)->setText(text);
-        m_table->item(row, 3)->setTextAlignment(Qt::AlignCenter);
-        m_table->resizeColumnToContents(3);
+    if (row >= 0 && row < m_table->rowCount() && m_table->item(row, 4) != nullptr) {
+        m_table->item(row, 4)->setText(text);
+        m_table->item(row, 4)->setTextAlignment(Qt::AlignCenter);
+        m_table->resizeColumnToContents(4);
     }
 }
 
@@ -488,7 +516,7 @@ void DatDialog::rowProgress(int row, int percent)
 {
     if (row >= 0 && row < m_table->rowCount())
         m_status->setText(tr("%1: %2%")
-                              .arg(m_table->item(row, 0)->text())
+                              .arg(m_table->item(row, 1)->text())
                               .arg(percent));
 }
 
@@ -501,21 +529,15 @@ void DatDialog::rowDone(int row)
 void DatDialog::finishedSummary(int updated, int available, int failed,
                                 bool cancelled, bool checkOnly)
 {
+    (void)available;
+    (void)checkOnly;
     m_thread = nullptr;
     setRunning(false);
     m_progress->setValue(m_progress->maximum());
 
-    QString text;
-    if (checkOnly) {
-        text = tr("Check finished: %1 update(s), %2 up to date, %3 failed")
-                   .arg(available)
-                   .arg(updated)
-                   .arg(failed);
-    } else {
-        text = tr("Update finished: %1 updated, %2 failed")
-                   .arg(updated)
-                   .arg(failed);
-    }
+    QString text = tr("Update finished: %1 updated, %2 failed")
+                       .arg(updated)
+                       .arg(failed);
     if (cancelled)
         text += tr(" (cancelled)");
     m_status->setText(text);
@@ -535,13 +557,9 @@ void DatDialog::failedToStart(const QString &message)
 
 void DatDialog::setRunning(bool running)
 {
-    m_checkButton->setEnabled(!running);
-    m_updateButton->setEnabled(!running);
-    m_importCheck->setEnabled(!running);
+    /* 下载中只保留「取消下载」和「关闭」：关闭 = 后台继续，取消 = 真中止。 */
     m_cancelButton->setEnabled(running);
-    m_closeButton->setEnabled(!running);
-    /* 「后台运行」常驻：空闲时灰掉，下载中可用。 */
-    m_backgroundButton->setEnabled(running);
+    m_closeButton->setEnabled(true);
     updateSelectionState();
 }
 

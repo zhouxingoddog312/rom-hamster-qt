@@ -73,9 +73,7 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private slots:
-    void checkAll();
-    void updateAll();
-    void downloadSelected();
+    void updateSelected();
     void deleteSelected();
     void cancel();
     void rowStatus(int row, const QString &text);
@@ -92,7 +90,7 @@ private:
     void setRunning(bool running);
     void stopThread();
     void updateSelectionState();
-    QVector<int> selectedRows() const;
+    QVector<int> checkedRows() const;
 
     QString m_dbPath;
     QString m_dir;
@@ -101,17 +99,15 @@ private:
     DatFetchThread *m_thread = nullptr;
 
     QLabel *m_manifestLabel = nullptr;
+    QCheckBox *m_selectAll = nullptr;
     QTableWidget *m_table = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_status = nullptr;
-    QCheckBox *m_importCheck = nullptr;
-    QPushButton *m_checkButton = nullptr;
     QPushButton *m_updateButton = nullptr;
-    QPushButton *m_downloadButton = nullptr;
     QPushButton *m_deleteButton = nullptr;
     QPushButton *m_cancelButton = nullptr;
     QPushButton *m_closeButton = nullptr;
-    QPushButton *m_backgroundButton = nullptr;
+    bool m_updatingChecks = false;
 };
 
 #endif /* RH_GUI_DAT_DIALOG_H */

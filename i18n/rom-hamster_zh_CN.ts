@@ -169,6 +169,50 @@ Checksums already indexed in the library are kept.</source>
         <translation>已删除 %1 个本地 DAT 文件</translation>
     </message>
     <message>
+        <source>Select</source>
+        <translation>选择</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>Update Selected</source>
+        <translation>更新选中</translation>
+    </message>
+    <message>
+        <source>Download and update the checked platforms. DATs that are already up to date are skipped.</source>
+        <translation>下载并更新勾选的平台；已经是最新的会跳过。</translation>
+    </message>
+    <message>
+        <source>Delete Selected Files</source>
+        <translation>删除选中文件</translation>
+    </message>
+    <message>
+        <source>Delete the downloaded DAT files of the checked platforms; checksums already indexed in the library are kept.</source>
+        <translation>删除勾选平台已下载的 DAT 文件；已导入库中的校验数据保留。</translation>
+    </message>
+    <message>
+        <source>Cancel Download</source>
+        <translation>取消下载</translation>
+    </message>
+    <message>
+        <source>While downloading, closing this window keeps the download running in the background; reopen it from Settings ▸ DAT Downloads.</source>
+        <translation>下载过程中关闭窗口会转到后台继续下载；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
+    </message>
+    <message>
+        <source>Check at least one platform first.</source>
+        <translation>请先勾选至少一个平台。</translation>
+    </message>
+    <message>
+        <source>Downloading… Closing this window keeps the download running in the background; reopen it from Settings ▸ DAT Downloads.</source>
+        <translation>正在下载…关闭窗口会转到后台继续下载；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
+    </message>
+    <message>
+        <source>Check the platforms you want, then click “Update Selected”.</source>
+        <translation>勾选需要的平台，然后点「更新选中」。</translation>
+    </message>
+    <message>
         <source>Keep downloading and close this window; reopen it from Settings ▸ DAT Downloads.</source>
         <translation>继续下载并关闭本窗口；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
     </message>
