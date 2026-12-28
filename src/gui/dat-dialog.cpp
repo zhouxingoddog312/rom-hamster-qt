@@ -265,6 +265,15 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
         m_updatingChecks = false;
         updateSelectionState();
     });
+    connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int col) {
+        /* 点行内任意位置（含首列复选框）都等于勾选/取消该行。 */
+        (void)col;
+        QTableWidgetItem *item = m_table->item(row, 0);
+        if (item == nullptr)
+            return;
+        item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked
+                                                              : Qt::Checked);
+    });
     connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
         if (m_updatingChecks || item == nullptr || item->column() != 0)
             return;
@@ -324,8 +333,9 @@ void DatDialog::populate()
         g_free(path);
 
         auto *check = new QTableWidgetItem;
-        check->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable
-                        | Qt::ItemIsSelectable);
+        /* 不带 ItemIsUserCheckable：勾选完全由 cellClicked 统一处理，
+         * 否则点在复选框上会原生翻转一次、再被我们的槽翻转回去。 */
+        check->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         check->setCheckState(Qt::Unchecked);
         m_table->setItem(row, 0, check);
         m_table->setItem(row, 1, new QTableWidgetItem(platform));
@@ -335,8 +345,8 @@ void DatDialog::populate()
     }
     rh_ui::applyTableLayout(m_table, 360);
     m_table->setColumnWidth(0, 52);
-    m_status->setText(tr("Check the platforms you want, then click "
-                         "“Update Selected”."));
+    m_status->setText(tr("Click a row (or its checkbox) to check the platform, "
+                         "then click “Update Selected”."));
     updateSelectionState();
 }
 

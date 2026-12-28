@@ -213,6 +213,10 @@ Checksums already indexed in the library are kept.</source>
         <translation>勾选需要的平台，然后点「更新选中」。</translation>
     </message>
     <message>
+        <source>Click a row (or its checkbox) to check the platform, then click “Update Selected”.</source>
+        <translation>点行（或点首列复选框）即勾选该平台，然后点「更新选中」。</translation>
+    </message>
+    <message>
         <source>Keep downloading and close this window; reopen it from Settings ▸ DAT Downloads.</source>
         <translation>继续下载并关闭本窗口；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
     </message>
