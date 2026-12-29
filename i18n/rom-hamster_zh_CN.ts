@@ -604,7 +604,7 @@ Checksums already indexed in the library are kept.</source>
     <message>
         <location line="+6"/>
         <source>Verified against DAT</source>
-        <translation>已与 DAT 校验一致</translation>
+        <translation>DAT 校验一致</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1225,7 +1225,7 @@ Use “Open” below to play it with the system player.</source>
     <message>
         <location line="+5"/>
         <source>Verified against DAT</source>
-        <translation>已与 DAT 校验一致</translation>
+        <translation>DAT 校验一致</translation>
     </message>
     <message>
         <location line="+2"/>

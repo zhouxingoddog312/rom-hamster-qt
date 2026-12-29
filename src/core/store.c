@@ -3128,18 +3128,17 @@ RhErr store_games_reapply_dat_status(RhStore *store, const char *platform,
             " AND EXISTS (SELECT 1 FROM dat_entries e JOIN dats d ON d.id = e.dat_id"
             "  WHERE d.platform = ?1 %s"
             "   AND EXISTS (SELECT 1 FROM roms r WHERE r.game_id = games.id"
-            "     AND (e.size IS NULL OR COALESCE(r.canon_size, r.size) IS NULL"
-            "          OR e.size = COALESCE(r.canon_size, r.size))"
-            "     AND ((e.crc32 IS NOT NULL"
-            "           AND COALESCE(NULLIF(r.canon_crc32,''), r.crc32) IS NOT NULL"
-            "           AND lower(e.crc32) = lower(COALESCE(NULLIF(r.canon_crc32,''),"
-            "                                                    r.crc32)))"
+            /* 大小与哈希都接受两种口径：整文件（DAT 收录带头 dump 时，如 libretro
+             * 的补充清单）与去头/包内内容（No-Intro 去头内容、压缩包 DAT 的包内
+             * ROM）。少一种口径就会有一类 ROM 永远「未校验」。 */
+            "     AND (e.size IS NULL OR r.size IS NULL OR e.size = r.size"
+            "          OR e.size = r.canon_size)"
+            "     AND ((e.crc32 IS NOT NULL AND (lower(e.crc32) = lower(r.crc32)"
+            "                                    OR lower(e.crc32) = lower(r.canon_crc32)))"
             "       OR (e.md5 IS NOT NULL AND r.md5 IS NOT NULL"
             "           AND lower(e.md5) = lower(r.md5))"
-            "       OR (e.sha1 IS NOT NULL"
-            "           AND COALESCE(NULLIF(r.canon_sha1,''), r.sha1) IS NOT NULL"
-            "           AND lower(e.sha1) = lower(COALESCE(NULLIF(r.canon_sha1,''),"
-            "                                                   r.sha1))))));",
+            "       OR (e.sha1 IS NOT NULL AND (lower(e.sha1) = lower(r.sha1)"
+            "           OR lower(e.sha1) = lower(r.canon_sha1))))));",
             status_values[i], status_conds[i]);
     }
 

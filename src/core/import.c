@@ -2284,12 +2284,10 @@ static RhErr write_text_atomic(const gchar *dst, const gchar *text,
     return RH_OK;
 }
 
-/* 内容摘要唯一命中 DAT 条目时回填来源；二义/未命中都不挑。
- * 「内容摘要」= 去掉容器头之后（压缩包则是包内主 ROM）的 crc32/sha1/size，
- * 与 DAT 记录的口径一致。 */
-static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
-                      RhRomFile *rom, RhGame *game, guint32 crc,
-                      const gchar *sha1, gint64 size)
+/* 用一组摘要探测 DAT，唯一命中就回填并返回 TRUE。 */
+static gboolean probe_dat(RhStore *store, const RhImportPlanEntry *entry,
+                          RhRomFile *rom, RhGame *game, guint32 crc,
+                          const gchar *sha1, gint64 size)
 {
     RhHashResult hash;
     memset(&hash, 0, sizeof hash);
@@ -2305,6 +2303,7 @@ static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
     RhErr err = RH_OK;
     RhDatMatchKind kind = rh_dat_match(store, &hash, entry->platform,
                                        &matches, &err);
+    gboolean matched = FALSE;
     if (kind == RH_DAT_MATCH_UNIQUE && matches != NULL && matches->len == 1) {
         RhDatMatch *match = g_ptr_array_index(matches, 0);
         rom->dat_id = match->dat_id;
@@ -2326,9 +2325,31 @@ static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
             g_free(game->rom_status);
             game->rom_status = g_strdup("good");
         }
+        matched = TRUE;
     }
     if (matches != NULL)
         g_ptr_array_unref(matches);
+    return matched;
+}
+
+/* 先用整文件摘要、再用去头/包内内容摘要各探一次。
+ *
+ * 两套口径都真实存在：No-Intro 收录去头内容，libretro 的「iNES 带头 dump
+ * 补充清单」收录的却是带头文件；压缩包 DAT 描述的又是包内 ROM。只按其中
+ * 一种比对，另一类 ROM 就会永远显示「未校验」。 */
+static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
+                      RhRomFile *rom, RhGame *game,
+                      guint32 crc, const gchar *sha1, gint64 size,
+                      guint32 canon_crc, const gchar *canon_sha1,
+                      gint64 canon_size)
+{
+    if (probe_dat(store, entry, rom, game, crc, sha1, size))
+        return;
+
+    gboolean same = canon_crc == crc && canon_size == size
+        && g_strcmp0(canon_sha1, sha1) == 0;
+    if (!same)
+        probe_dat(store, entry, rom, game, canon_crc, canon_sha1, canon_size);
 }
 
 static void remember_file(EntryWrites *writes, const gchar *path)
@@ -3445,7 +3466,6 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         /* 压缩包：DAT 比对的是包内 ROM，不是整包。单 ROM 包取包内摘要作为
          * 内容摘要，多文件包保持整包摘要（不做 DAT 比对）。 */
         gboolean archive_rom = name_is_archive(rules, stored_name);
-        gboolean inner_hashed = FALSE;
         if (archive_rom) {
             gchar *inner = archive_single_rom_entry(rules, dst);
             if (inner != NULL) {
@@ -3458,7 +3478,6 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
                     canon = g_strdup(inner_sha1);
                     canon_crc = inner_crc;
                     canon_size = inner_size;
-                    inner_hashed = TRUE;
                 }
                 g_free(inner_sha1);
                 g_free(inner);
@@ -3516,39 +3535,58 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         int disc = 0;
         if (rh_str_parse_disc(stored_name, &disc) && disc > 0 && disc < 100)
             rom->disc_no = disc;
-        if (options->match_dat && (!archive_rom || inner_hashed))
-            match_rom(store, entry, rom, group->game, canon_crc, canon,
+        if (options->match_dat)
+            match_rom(store, entry, rom, group->game,
+                      crc, sha1, size, canon_crc, canon,
                       canon_size > 0 ? canon_size : size);
 
         /* 命名策略：命中 DAT 且要求标准名时，在同一游戏目录内改名。
          * 目标已存在或改名失败就保留来源名，绝不覆盖其他文件。
-         * 共存已经改过名，不再叠加 DAT 改名。 */
+         * 共存已经改过名，不再叠加 DAT 改名。
+         *
+         * DAT 里的 rom name 描述的是「包内文件」（如 xxx.nes）；压缩包本身
+         * 必须保留自己的容器后缀，否则会出现「内容是 zip、名字是 .nes」的
+         * 文件，播放器/导出都会认错格式。 */
         if (!coexist && options->name_mode == RH_IMPORT_NAMES_DAT &&
-            rom->dat_name != NULL && rom->dat_name[0] != '\0' &&
-            g_strcmp0(rom->dat_name, rom->filename) != 0) {
-            gchar *safe = rh_str_sanitize_component(rom->dat_name);
-            if (safe != NULL && safe[0] != '\0' &&
-                strchr(safe, '/') == NULL && strchr(safe, '\\') == NULL) {
-                gchar *renamed_dst = target_path(options, dest_dir, safe);
-                if (g_strcmp0(renamed_dst, dst) != 0 &&
-                    !g_file_test(renamed_dst, G_FILE_TEST_EXISTS) &&
-                    g_rename(dst, renamed_dst) == 0) {
-                    remember_file(&writes, renamed_dst);
-                    g_free(final_dst);
-                    final_dst = g_strdup(renamed_dst);
-                    g_free(rom->filename);
-                    rom->filename = safe;
-                    safe = NULL;
-                    if (rom->filename_raw != NULL) {
-                        g_bytes_unref(rom->filename_raw);
-                        rom->filename_raw = NULL;
-                    }
-                    if (out_renamed != NULL)
-                        (*out_renamed)++;
-                }
-                g_free(renamed_dst);
+            rom->dat_name != NULL && rom->dat_name[0] != '\0') {
+            gchar *want = NULL;
+            if (archive_rom) {
+                gchar *container = rh_str_extension(stored_name);
+                gchar *stem = rh_str_stem(rom->dat_name);
+                if (container != NULL && stem != NULL && stem[0] != '\0')
+                    want = g_strconcat(stem, container, NULL);
+                g_free(container);
+                g_free(stem);
+            } else {
+                want = g_strdup(rom->dat_name);
             }
-            g_free(safe);
+
+            if (want != NULL && g_strcmp0(want, rom->filename) != 0) {
+                gchar *safe = rh_str_sanitize_component(want);
+                if (safe != NULL && safe[0] != '\0' &&
+                    strchr(safe, '/') == NULL && strchr(safe, '\\') == NULL) {
+                    gchar *renamed_dst = target_path(options, dest_dir, safe);
+                    if (g_strcmp0(renamed_dst, dst) != 0 &&
+                        !g_file_test(renamed_dst, G_FILE_TEST_EXISTS) &&
+                        g_rename(dst, renamed_dst) == 0) {
+                        remember_file(&writes, renamed_dst);
+                        g_free(final_dst);
+                        final_dst = g_strdup(renamed_dst);
+                        g_free(rom->filename);
+                        rom->filename = safe;
+                        safe = NULL;
+                        if (rom->filename_raw != NULL) {
+                            g_bytes_unref(rom->filename_raw);
+                            rom->filename_raw = NULL;
+                        }
+                        if (out_renamed != NULL)
+                            (*out_renamed)++;
+                    }
+                    g_free(renamed_dst);
+                }
+                g_free(safe);
+            }
+            g_free(want);
         }
 
         /* 记录源名 → 最终入库名（含 DAT 改名与共存编号），结果详情按行展示。 */

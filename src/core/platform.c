@@ -77,19 +77,29 @@ static void platform_free(gpointer data)
     g_free(platform);
 }
 
-static GPtrArray *split_suffixes(const gchar *value)
+static GPtrArray *split_suffixes_full(const gchar *value, gchar **out_bad)
 {
     GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
     gchar **parts = g_strsplit(value, ";", -1);
     for (int i = 0; parts[i] != NULL; i++) {
         gchar *item = g_strstrip(parts[i]);
+        if (item[0] == '\0')
+            continue;
         if (item[0] == '.') {
             gchar *norm = g_ascii_strdown(item, -1);
             g_ptr_array_add(out, norm);
+        } else if (out_bad != NULL && *out_bad == NULL) {
+            /* 静默丢掉写错的后缀最坑：用户以为生效了，实际整类媒体都不识别。 */
+            *out_bad = g_strdup(item);
         }
     }
     g_strfreev(parts);
     return out;
+}
+
+static GPtrArray *split_suffixes(const gchar *value)
+{
+    return split_suffixes_full(value, NULL);
 }
 
 static GPtrArray *split_list(const gchar *value)
@@ -489,18 +499,27 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
                                   out_err, message);
             }
             gchar *kind = g_strstrip(g_strdup(pair[0]));
-            GPtrArray *suffixes = split_suffixes(pair[1]);
-            if (!str_in_list(kind, known) || suffixes->len == 0) {
-                gchar *text = !str_in_list(kind, known)
-                    ? g_strdup_printf("[media_suffix_rules] 未知类型: %s", kind)
-                    : g_strdup_printf("[media_suffix_rules] %s 没有任何有效后缀"
-                                      "（后缀需以 '.' 开头，分号分隔）", kind);
+            gchar *bad = NULL;
+            GPtrArray *suffixes = split_suffixes_full(pair[1], &bad);
+            if (!str_in_list(kind, known) || bad != NULL || suffixes->len == 0) {
+                gchar *text;
+                if (!str_in_list(kind, known))
+                    text = g_strdup_printf("[media_suffix_rules] 未知类型: %s", kind);
+                else if (bad != NULL)
+                    text = g_strdup_printf("[media_suffix_rules] %s 的后缀「%s」不以"
+                                           " '.' 开头（后缀需以 '.' 开头，分号分隔）",
+                                           kind, bad);
+                else
+                    text = g_strdup_printf("[media_suffix_rules] %s 没有任何有效后缀"
+                                           "（后缀需以 '.' 开头，分号分隔）", kind);
+                g_free(bad);
                 g_free(kind);
                 g_ptr_array_free(suffixes, TRUE);
                 g_strfreev(pair);
                 return fail_parse(rules, lines, content, path, lineno, text,
                                   out_err, message);
             }
+            g_free(bad);
             g_hash_table_insert(rules->media_suffixes, kind, suffixes);
             g_strfreev(pair);
             continue;

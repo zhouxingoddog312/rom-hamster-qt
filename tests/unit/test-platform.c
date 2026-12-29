@@ -133,6 +133,19 @@ static void test_errors(void)
     g_assert_null(rh_platform_rules_load(path, &err, &message));
     g_assert_cmpint(err, ==, RH_ERR_INVALID);
 
+    /* 媒体后缀里有写错的项（缺 '.'）就必须报错：静默丢掉等于这类媒体永不识别。 */
+    g_assert_true(g_file_set_contents(path,
+                                      "[platform_extensions]\n"
+                                      "gb:.gb\n"
+                                      "[media_suffix_rules]\n"
+                                      "covers=.jpg;png\n",
+                                      -1, NULL));
+    g_assert_null(rh_platform_rules_load(path, &err, &message));
+    g_assert_cmpint(err, ==, RH_ERR_INVALID);
+    g_assert_nonnull(message);
+    g_assert_true(strstr(message, "png") != NULL);
+    g_clear_pointer(&message, g_free);
+
     g_remove(path);
     g_free(path);
     g_rmdir(dir);
