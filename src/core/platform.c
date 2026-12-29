@@ -112,6 +112,7 @@ static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
     /* 列表型键的值会跨多个 ';' 分段，需要累积到下一个 key=value 为止 */
     gchar *list_key = NULL;
     GString *list_value = NULL;
+    gchar *error = NULL;
 
     #define FLUSH_LIST()                                                        \
         do {                                                                   \
@@ -148,6 +149,12 @@ static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
                 g_string_append(list_value, field);
             } else if (field[0] == '.') {
                 g_ptr_array_add(platform->suffixes, g_ascii_strdown(field, -1));
+            } else {
+                /* 多写的冒号、漏掉 '.' 的后缀都会落到这里；静默忽略等于
+                 * 把整行规则写坏还不告诉用户，必须报错。 */
+                error = g_strdup_printf("无法识别的字段「%s」（应为 .后缀 或 键=值）",
+                                        field);
+                break;
             }
             continue;
         }
@@ -170,15 +177,31 @@ static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
             list_key = key;
             key = NULL;
             list_value = g_string_new(value);
+        } else {
+            /* 键名写错（如 compress_suported）以前会被忽略，平台配置悄悄失效；
+             * 现在直接拒绝并指到这一行。 */
+            error = g_strdup_printf("未知字段「%s」", key);
         }
-        /* 其他键：按格式规范忽略 */
 
         g_free(key);
         g_free(value);
+        if (error != NULL)
+            break;
     }
     FLUSH_LIST();
     #undef FLUSH_LIST
     g_strfreev(fields);
+
+    if (error == NULL && platform->suffixes->len == 0)
+        error = g_strdup_printf("平台 %s 没有任何 ROM 后缀", platform->id);
+    if (error != NULL) {
+        g_free(list_key);
+        if (list_value != NULL)
+            g_string_free(list_value, TRUE);
+        platform_free(platform);
+        *message = error;
+        return FALSE;
+    }
 
     if (platform->recommended_format == NULL)
         platform->recommended_format = g_strdup("raw");
@@ -208,6 +231,24 @@ static RhPlatformRules *fail_parse(RhPlatformRules *rules, gchar **lines,
     g_strfreev(lines);
     rh_platform_rules_free(rules);
     return NULL;
+}
+
+static gboolean str_in_list(const gchar *value, const gchar *const *list)
+{
+    for (int i = 0; list[i] != NULL; i++) {
+        if (g_strcmp0(value, list[i]) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* 后缀列表行至少要有一个以 '.' 开头的后缀，否则视为写错了。 */
+static gboolean has_any_suffix(const gchar *line)
+{
+    GPtrArray *tmp = split_suffixes(line);
+    const gboolean ok = tmp->len > 0;
+    g_ptr_array_free(tmp, TRUE);
+    return ok;
 }
 
 RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar **message)
@@ -256,6 +297,12 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
                                   g_strdup("段名缺少结尾的 ']'"), out_err, message);
             }
             section = section_of(line);
+            if (section == NULL) {
+                /* 段名写错会让整段被当成上一段的延续（或整段消失），必须报错。 */
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup_printf("未知段名: %s", line), out_err,
+                                  message);
+            }
             continue;
         }
 
@@ -289,6 +336,12 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
                                       out_err, message);
                 }
                 rules->spec_version = (int)major;
+            } else {
+                gchar *text = g_strdup_printf("[meta] 只支持 spec_version，未知键: %s",
+                                              g_strstrip(pair[0]));
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno, text,
+                                  out_err, message);
             }
             g_strfreev(pair);
             continue;
@@ -311,16 +364,28 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
         }
 
         if (g_strcmp0(section, "arcade_rom_suffixes") == 0) {
+            if (!has_any_suffix(line))
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup_printf("后缀需以 '.' 开头、分号分隔: %s",
+                                                  line), out_err, message);
             add_suffixes_to(rules->arcade_suffixes, line);
             continue;
         }
 
         if (g_strcmp0(section, "archive_extensions") == 0) {
+            if (!has_any_suffix(line))
+                return fail_parse(rules, lines, content, path, lineno,
+                                  g_strdup_printf("后缀需以 '.' 开头、分号分隔: %s",
+                                                  line), out_err, message);
             add_suffixes_to(rules->archive_suffixes, line);
             continue;
         }
 
         if (g_strcmp0(section, "media_type_dirs") == 0) {
+            static const gchar *const known[] = {
+                "rom", "covers", "screenshots", "videos", "marquees",
+                "miximages", "intro", "patcher", NULL
+            };
             gchar **pair = g_strsplit(line, "=", 2);
             if (pair[0] == NULL || pair[1] == NULL) {
                 g_strfreev(pair);
@@ -328,13 +393,28 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
                                   g_strdup("[media_type_dirs] 段里应为 类型=目录"),
                                   out_err, message);
             }
-            g_hash_table_insert(rules->media_dirs, g_strstrip(g_strdup(pair[0])),
-                                g_strstrip(g_strdup(pair[1])));
+            gchar *kind = g_strstrip(g_strdup(pair[0]));
+            gchar *dir = g_strstrip(g_strdup(pair[1]));
+            if (!str_in_list(kind, known) || dir[0] == '\0') {
+                gchar *text = dir[0] == '\0'
+                    ? g_strdup_printf("[media_type_dirs] %s 的目录名为空", kind)
+                    : g_strdup_printf("[media_type_dirs] 未知类型: %s", kind);
+                g_free(kind);
+                g_free(dir);
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno, text,
+                                  out_err, message);
+            }
+            g_hash_table_insert(rules->media_dirs, kind, dir);
             g_strfreev(pair);
             continue;
         }
 
         if (g_strcmp0(section, "media_suffix_rules") == 0) {
+            static const gchar *const known[] = {
+                "covers", "screenshots", "videos", "marquees", "miximages",
+                "intro", "patcher_generic", NULL
+            };
             gchar **pair = g_strsplit(line, "=", 2);
             if (pair[0] == NULL || pair[1] == NULL) {
                 g_strfreev(pair);
@@ -342,9 +422,20 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
                                   g_strdup("[media_suffix_rules] 段里应为 类型=后缀"),
                                   out_err, message);
             }
+            gchar *kind = g_strstrip(g_strdup(pair[0]));
             GPtrArray *suffixes = split_suffixes(pair[1]);
-            g_hash_table_insert(rules->media_suffixes,
-                                g_strstrip(g_strdup(pair[0])), suffixes);
+            if (!str_in_list(kind, known) || suffixes->len == 0) {
+                gchar *text = !str_in_list(kind, known)
+                    ? g_strdup_printf("[media_suffix_rules] 未知类型: %s", kind)
+                    : g_strdup_printf("[media_suffix_rules] %s 没有任何有效后缀"
+                                      "（后缀需以 '.' 开头，分号分隔）", kind);
+                g_free(kind);
+                g_ptr_array_free(suffixes, TRUE);
+                g_strfreev(pair);
+                return fail_parse(rules, lines, content, path, lineno, text,
+                                  out_err, message);
+            }
+            g_hash_table_insert(rules->media_suffixes, kind, suffixes);
             g_strfreev(pair);
             continue;
         }

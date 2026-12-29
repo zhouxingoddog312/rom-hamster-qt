@@ -220,8 +220,42 @@ static void test_platform_errors(void)
     g_assert_cmpint(err, ==, RH_ERR_INVALID);
     g_assert_nonnull(message);
     g_assert_nonnull(g_strstr_len(message, -1, ":5:"));
-
     g_free(message);
+    message = NULL;
+
+    /* 「写得像、其实错了」的输入也必须报错，不能静默通过：
+     * 多余冒号、字段名拼错、没有后缀、段名拼错、未知媒体类型、空目录名等。 */
+    static const struct { const gchar *text; const gchar *needle; } bad_cases[] = {
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
+          "nes:::.nes;.unf\n", "::.nes" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
+          "nes:.nes;compress_suported=true\n", "compress_suported" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
+          "nes:compress_supported=true\n", "ROM" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extension]\n"
+          "nes:.nes\n", "[platform_extension]" },
+        { "[meta]\nspec_versoin=1.0.0\n[platform_extensions]\n"
+          "nes:.nes\n", "spec_versoin" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\nnes:.nes\n"
+          "[media_suffix_rules]\ncovrs=.png\n", "covrs" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\nnes:.nes\n"
+          "[media_suffix_rules]\ncovers=jpg;png\n", "covers" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\nnes:.nes\n"
+          "[media_type_dirs]\ncovers=\n", "covers" },
+        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\nnes:.nes\n"
+          "[archive_extensions]\nzip;rar\n", "zip;rar" },
+    };
+    for (guint c = 0; c < G_N_ELEMENTS(bad_cases); c++) {
+        g_assert_true(g_file_set_contents(bad, bad_cases[c].text, -1, NULL));
+        rules = rh_platform_rules_load(bad, &err, &message);
+        g_assert_null(rules);
+        g_assert_cmpint(err, ==, RH_ERR_INVALID);
+        g_assert_nonnull(message);
+        g_assert_nonnull(g_strstr_len(message, -1, bad_cases[c].needle));
+        g_free(message);
+        message = NULL;
+    }
+
     g_unlink(bad);
     g_unlink(good);
     g_free(bad);

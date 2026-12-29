@@ -147,7 +147,8 @@ static void test_shipped_manifest(void)
 
     g_assert_cmpint(err, ==, RH_OK);
     g_assert_null(message);
-    g_assert_cmpuint(sources->len, ==, 27);
+    /* 26 条：Switch 在 libretro-database 没有对应 DAT，不提供出厂源。 */
+    g_assert_cmpuint(sources->len, ==, 26);
 
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     for (guint i = 0; i < sources->len; i++) {

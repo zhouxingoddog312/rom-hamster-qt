@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QFile>
@@ -13,8 +14,11 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -65,6 +69,50 @@ gboolean fetch_progress(const gchar *url, guint64 done, guint64 total,
     }
     return TRUE;
 }
+
+/*
+ * 首列复选框居中。Qt 默认把勾选指示器贴在单元格左边，textAlignment 只管文字，
+ * 因此这里自己画：背景/选中态交给原样式，指示器单独画到单元格中央。
+ */
+class CenteredCheckDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        QStyle *style = opt.widget != nullptr ? opt.widget->style()
+                                              : QApplication::style();
+        const QSize checkSize =
+            style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &opt,
+                                  opt.widget).size();
+
+        QStyleOptionViewItem background(opt);
+        background.features &= ~QStyleOptionViewItem::HasCheckIndicator;
+        style->drawControl(QStyle::CE_ItemViewItem, &background, painter,
+                           opt.widget);
+
+        if (checkSize.isEmpty())
+            return;
+        QStyleOptionViewItem check(opt);
+        check.rect = QRect(opt.rect.center().x() - checkSize.width() / 2,
+                           opt.rect.center().y() - checkSize.height() / 2,
+                           checkSize.width(), checkSize.height());
+        /* 勾选状态必须写进 state，样式（尤其 Windows）才画得出对钩/半选块。 */
+        check.state &= ~(QStyle::State_Off | QStyle::State_On |
+                         QStyle::State_NoChange | QStyle::State_HasFocus);
+        switch (opt.checkState) {
+        case Qt::Unchecked: check.state |= QStyle::State_Off; break;
+        case Qt::PartiallyChecked: check.state |= QStyle::State_NoChange; break;
+        case Qt::Checked: check.state |= QStyle::State_On; break;
+        }
+        style->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &check,
+                             painter, opt.widget);
+    }
+};
 
 } // namespace
 
@@ -203,6 +251,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setStretchLastSection(false);
     m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+    m_table->setItemDelegateForColumn(0, new CenteredCheckDelegate(m_table));
 
     auto *top = new QHBoxLayout;
     top->addWidget(m_selectAll);
@@ -535,8 +584,26 @@ void DatDialog::rowProgress(int row, int percent)
 
 void DatDialog::rowDone(int row)
 {
-    (void)row;
     m_progress->setValue(m_progress->value() + 1);
+
+    /* 每行结束重读一次磁盘：下载成功或「已是最新」后「本地文件」要立即显示
+     * 实际大小，删除按钮的可用性也跟着刷新，不用重开对话框。 */
+    if (m_sources == nullptr || row < 0
+        || static_cast<guint>(row) >= m_sources->len)
+        return;
+    QTableWidgetItem *local = m_table->item(row, 3);
+    if (local == nullptr)
+        return;
+    const RhDatSource *source = static_cast<const RhDatSource *>(
+        g_ptr_array_index(m_sources, static_cast<guint>(row)));
+    gchar *path = g_build_filename(m_dir.toUtf8().constData(), source->file, NULL);
+    GStatBuf st;
+    const bool exists = g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0;
+    g_free(path);
+    local->setText(exists ? rh_ui::formatSize(static_cast<qint64>(st.st_size))
+                          : tr("Not downloaded"));
+    local->setTextAlignment(Qt::AlignCenter);
+    updateSelectionState();
 }
 
 void DatDialog::finishedSummary(int updated, int available, int failed,
