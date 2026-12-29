@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!DOCTYPE datafile PUBLIC "-//Logiqx//DTD ROM Management Datafile//EN" "http://www.logiqx.com/Dats/datafile.dtd">
+<datafile>
+	<header>
+		<name>rom-hamster 自测（压缩包校验）</name>
+		<description>仅用于验证「压缩包按包内主 ROM 摘要命中 DAT」，不含完整游戏清单</description>
+		<version>2026.12.29</version>
+		<author>rom-hamster</author>
+	</header>
+	<game name="Ninja Gaiden II - The Dark Sword of Chaos (USA)">
+		<description>Ninja Gaiden II - The Dark Sword of Chaos (USA)</description>
+		<rom name="Ninja Gaiden II - The Dark Sword of Chaos (USA).nes" size="262160" crc="9d135a8e" sha1="b1796660e4a4cefc72181d4bf4f97999bc048a77"/>
+	</game>
+</datafile>
