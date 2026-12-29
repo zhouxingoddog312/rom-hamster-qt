@@ -2259,6 +2259,16 @@ static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
             rom->md5 = g_strdup(match->entry->md5);
         if (game->dat_source == NULL)
             game->dat_source = g_strdup(match->dat_name);
+        /* 唯一命中即写入校验结论：主列表「DAT 校验」列读的就是这个字段，
+         * 只回填 dat_id/dat_name 而不改 rom_status 会一直显示「未校验」。 */
+        if (match->entry->status != NULL
+            && g_ascii_strcasecmp(match->entry->status, "baddump") == 0) {
+            g_free(game->rom_status);
+            game->rom_status = g_strdup("baddump");
+        } else {
+            g_free(game->rom_status);
+            game->rom_status = g_strdup("good");
+        }
     }
     if (matches != NULL)
         g_ptr_array_unref(matches);

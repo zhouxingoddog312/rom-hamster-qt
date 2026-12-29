@@ -1113,6 +1113,10 @@ RhErr rh_dat_import(RhStore *store, const char *path,
                 stats.unchanged = TRUE;
                 stats.entry_count = stored_entries;
                 g_free(stored_sha1);
+                /* 内容没变也要重算校验结论：库里的记录可能是上次校验之后
+                 * 才导入的，这里是最省事的一次「补校验」机会。 */
+                (void)store_games_reapply_dat_status(store, options->platform,
+                                                     NULL);
                 if (out_stats != NULL)
                     *out_stats = stats;
                 return RH_OK;
@@ -1296,6 +1300,11 @@ RhErr rh_dat_import(RhStore *store, const char *path,
         fclose(fp);
         return RH_ERR_INVALID;
     }
+
+    /* 索引重建后重算该平台的校验结论：ROM 若在 DAT 之前导入，rom_status
+     * 会一直停在 unknown（主列表「DAT 校验」列与详情页都显示未校验）。 */
+    if (err == RH_OK)
+        (void)store_games_reapply_dat_status(store, options->platform, NULL);
 
     if (err == RH_OK)
         err = store_commit(store);

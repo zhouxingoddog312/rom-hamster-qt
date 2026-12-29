@@ -327,4 +327,10 @@ RhErr store_dat_lookup(RhStore *store, const char *platform, const char *path,
 RhErr store_dat_find_by_hash(RhStore *store, const char *algo, const char *hash,
                              gint64 size, const char *platform, GPtrArray **out);
 
+/* 按该平台已导入的 DAT 重算 games.rom_status（good / baddump / unknown）。
+ * 该平台一个 DAT 都没有时什么都不做，避免把已有结论清成 unknown。
+ * out_updated 返回结论发生变化的游戏数，可为 NULL。 */
+RhErr store_games_reapply_dat_status(RhStore *store, const char *platform,
+                                     guint *out_updated);
+
 #endif /* RH_STORE_H */

@@ -246,6 +246,12 @@ void MainWindow::buildActions()
         m_datDialog->setAttribute(Qt::WA_DeleteOnClose);
         connect(m_datDialog, &QObject::destroyed, this,
                 [this]() { m_datDialog = nullptr; });
+        /* DAT 索引更新后重算过校验结论，主列表要跟着刷新。 */
+        connect(m_datDialog, &DatDialog::datIndexed, this, [this]() {
+            m_model->reload();
+            refreshPlatforms();
+            updateStatus();
+        });
         m_datDialog->show();
     });
 

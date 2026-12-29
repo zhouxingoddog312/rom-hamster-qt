@@ -235,6 +235,22 @@ Checksums already indexed in the library are kept.</source>
         <translation>关闭本窗口。</translation>
     </message>
     <message>
+        <source>Unrecognized Fields</source>
+        <translation>无法识别的字段</translation>
+    </message>
+    <message>
+        <source>These fields are not recognized and will be ignored:
+
+%1
+
+Save anyway?</source>
+        <translation>以下字段无法识别，保存后会被忽略：
+
+%1
+
+仍要保存吗？</translation>
+    </message>
+    <message>
         <source>Hide this window and let the download continue in the background; reopen it from Settings ▸ DAT Downloads.</source>
         <translation>隐藏本窗口，下载在后台继续；可从菜单「设置 ▸ DAT 下载」重新打开。</translation>
     </message>

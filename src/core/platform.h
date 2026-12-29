@@ -33,6 +33,9 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
 void rh_platform_rules_free(RhPlatformRules *rules);
 
 int             rh_platform_rules_version(const RhPlatformRules *rules);
+/* 加载期警告（GPtrArray<gchar*>，"path:line: 文本"）。不阻断加载，
+ * 用于把「未知字段会被忽略」这类问题告诉编辑配置的用户。 */
+const GPtrArray *rh_platform_rules_warnings(const RhPlatformRules *rules);
 guint           rh_platform_count(const RhPlatformRules *rules);
 RhPlatform     *rh_platform_by_id(const RhPlatformRules *rules, const char *id_or_alias);
 const GPtrArray *rh_platform_all(const RhPlatformRules *rules);

@@ -73,9 +73,10 @@ inline QString guiActivePlatformsPath()
     return guiDataFile(QStringLiteral("platforms.conf"));
 }
 
-/* 前端规格候选：出厂/开发数据目录 + 用户覆盖目录。
- * 按文件名去重——同一个前端可能在安装目录和用户目录各有一份，
- * 只列一次（优先出厂模板，保证「恢复出厂模板」拿到的是出厂内容）。 */
+/* 前端规格候选：用户覆盖目录 + 出厂/开发数据目录。
+ * 按文件名去重——同一个前端可能在安装目录和用户目录各有一份，只列一次，
+ * 且**用户覆盖优先**：编辑器存的是用户目录那份，导出也必须用它，
+ * 否则改了半天名字/清单路径都不生效（出厂模板只作兜底）。 */
 inline QStringList guiFrontendSpecFiles()
 {
     QStringList dirs;
@@ -100,10 +101,10 @@ inline QStringList guiFrontendSpecFiles()
         }
     };
 
+    /* 用户目录先收：出厂也有同名规格时，用户的覆盖生效。 */
+    collect(guiFrontendsOverrideDir());
     for (const QString &dir : dirs)
         collect(dir);
-    /* 用户目录里自建、出厂没有的规格也要能编辑。 */
-    collect(guiFrontendsOverrideDir());
     return files;
 }
 

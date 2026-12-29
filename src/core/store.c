@@ -3061,3 +3061,73 @@ RhErr store_dat_find_by_hash(RhStore *store, const char *algo, const char *hash,
     *out = matches;
     return RH_OK;
 }
+
+/* 重新判定某平台所有游戏的 DAT 校验结论。
+ * 导入 DAT 之后再调用：先前的导入发生在 DAT 之前时，games.rom_status 会一直
+ * 停在 'unknown'，主列表「DAT 校验」列与详情页都会显示「未校验」。
+ * 判定只做哈希+size 比对（ROM 导入时已算好 crc32/md5/sha1，无需重新读盘）。 */
+RhErr store_games_reapply_dat_status(RhStore *store, const char *platform,
+                                     guint *out_updated)
+{
+    if (out_updated != NULL)
+        *out_updated = 0;
+    if (store == NULL || platform == NULL || platform[0] == '\0')
+        return RH_ERR_INVALID;
+
+    sqlite3_stmt *stmt = NULL;
+    RhErr err = prepare(store->db,
+                        "SELECT COUNT(*) FROM dats WHERE platform = ?1;", &stmt);
+    if (err != RH_OK)
+        return err;
+    sqlite3_bind_text(stmt, 1, platform, -1, SQLITE_TRANSIENT);
+    gint64 dat_count = 0;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        dat_count = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    if (dat_count == 0)
+        return RH_OK;
+
+    /* good / baddump 两条语句只差一个 e.status 条件，共用一个模板。 */
+    gchar *sqls[3];
+    sqls[0] = g_strdup("UPDATE games SET rom_status = 'unknown' WHERE platform = ?1;");
+    const char *const status_conds[2] = {
+        "AND (e.status IS NULL OR lower(e.status) <> 'baddump')",
+        "AND lower(e.status) = 'baddump'",
+    };
+    const char *const status_values[2] = { "'good'", "'baddump'" };
+    for (int i = 0; i < 2; i++) {
+        sqls[i + 1] = g_strdup_printf(
+            "UPDATE games SET rom_status = %s WHERE platform = ?1"
+            " AND EXISTS (SELECT 1 FROM dat_entries e JOIN dats d ON d.id = e.dat_id"
+            "  WHERE d.platform = ?1 %s"
+            "   AND EXISTS (SELECT 1 FROM roms r WHERE r.game_id = games.id"
+            "     AND (e.size IS NULL OR r.size IS NULL OR e.size = r.size)"
+            "     AND ((e.crc32 IS NOT NULL AND r.crc32 IS NOT NULL"
+            "           AND lower(e.crc32) = lower(r.crc32))"
+            "       OR (e.md5 IS NOT NULL AND r.md5 IS NOT NULL"
+            "           AND lower(e.md5) = lower(r.md5))"
+            "       OR (e.sha1 IS NOT NULL AND r.sha1 IS NOT NULL"
+            "           AND lower(e.sha1) = lower(r.sha1)))));",
+            status_values[i], status_conds[i]);
+    }
+
+    guint changed = 0;
+    for (int i = 0; i < 3 && err == RH_OK; i++) {
+        err = prepare(store->db, sqls[i], &stmt);
+        if (err != RH_OK)
+            break;
+        sqlite3_bind_text(stmt, 1, platform, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) != SQLITE_DONE)
+            err = RH_ERR_DB;
+        sqlite3_finalize(stmt);
+        stmt = NULL;
+        if (i > 0 && err == RH_OK)
+            changed += (guint)sqlite3_changes(store->db);
+    }
+    for (int i = 0; i < 3; i++)
+        g_free(sqls[i]);
+
+    if (err == RH_OK && out_updated != NULL)
+        *out_updated = changed;
+    return err;
+}

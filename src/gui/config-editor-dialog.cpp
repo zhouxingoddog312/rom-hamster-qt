@@ -25,7 +25,8 @@ QString errorText(const gchar *message, RhErr err)
     return QString::fromUtf8(rh_err_str(err));
 }
 
-bool validateContent(ConfigKind kind, const QString &path, QString *error)
+bool validateContent(ConfigKind kind, const QString &path, QString *error,
+                     QStringList *warnings)
 {
     const QByteArray p = path.toUtf8();
     gchar *message = nullptr;
@@ -35,6 +36,12 @@ bool validateContent(ConfigKind kind, const QString &path, QString *error)
     case ConfigKind::PlatformRules: {
         RhPlatformRules *rules = rh_platform_rules_load(p.constData(), &err, &message);
         if (rules != nullptr) {
+            const GPtrArray *collected = rh_platform_rules_warnings(rules);
+            if (collected != nullptr) {
+                for (guint i = 0; i < collected->len; i++)
+                    warnings->append(QString::fromUtf8(
+                        static_cast<const char *>(g_ptr_array_index(collected, i))));
+            }
             rh_platform_rules_free(rules);
             g_free(message);
             return true;
@@ -183,7 +190,8 @@ void ConfigEditorDialog::save()
     probe.close();
 
     QString error;
-    if (!validateContent(m_kind, probePath, &error)) {
+    QStringList warnings;
+    if (!validateContent(m_kind, probePath, &error, &warnings)) {
         probe.remove();
         /* 校验用的是临时文件，报错里的路径要换回用户正在编辑的目标文件。 */
         error.replace(probePath, QDir::toNativeSeparators(m_targetPath));
@@ -192,6 +200,24 @@ void ConfigEditorDialog::save()
         return;
     }
     probe.remove();
+
+    /* 未知字段不阻断保存（兼容旧文件/新字段），但要让用户知道它们被忽略了。 */
+    if (!warnings.isEmpty()) {
+        QStringList shown;
+        for (const QString &warning : warnings) {
+            QString text = warning;
+            text.replace(probePath, QDir::toNativeSeparators(m_targetPath));
+            shown.append(text);
+        }
+        const auto answer = QMessageBox::question(
+            this, tr("Unrecognized Fields"),
+            tr("These fields are not recognized and will be ignored:\n\n%1\n\n"
+               "Save anyway?")
+                .arg(shown.join(QLatin1Char('\n'))),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer != QMessageBox::Yes)
+            return;
+    }
 
     QSaveFile out(m_targetPath);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) {

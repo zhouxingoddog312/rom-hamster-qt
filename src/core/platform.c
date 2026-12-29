@@ -13,8 +13,55 @@ struct RhPlatformRules {
     GHashTable *media_dirs;       /* kind -> gchar* */
     GHashTable *media_suffixes;   /* kind -> GPtrArray* of gchar* */
     GPtrArray  *archive_suffixes;
+    GPtrArray  *warnings;         /* gchar*："path:line: 未知字段…" */
     int         spec_version;
 };
+
+/* 编辑距离（只用来给拼错的字段名猜一个候选，短字符串足够）。 */
+static int edit_distance(const gchar *a, const gchar *b)
+{
+    const gsize la = strlen(a);
+    const gsize lb = strlen(b);
+    int prev[32];
+    int cur[32];
+    if (la >= G_N_ELEMENTS(prev) || lb >= G_N_ELEMENTS(prev))
+        return 99;
+    for (gsize j = 0; j <= lb; j++)
+        prev[j] = (int)j;
+    for (gsize i = 1; i <= la; i++) {
+        cur[0] = (int)i;
+        for (gsize j = 1; j <= lb; j++) {
+            const int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            int best = prev[j] + 1;
+            if (cur[j - 1] + 1 < best)
+                best = cur[j - 1] + 1;
+            if (prev[j - 1] + cost < best)
+                best = prev[j - 1] + cost;
+            cur[j] = best;
+        }
+        memcpy(prev, cur, (lb + 1) * sizeof(int));
+    }
+    return prev[lb];
+}
+
+/* 未知字段名给出最近的标准字段（距离 <= 2），用于「是否想写…」提示。 */
+static gchar *suggest_key(const gchar *key)
+{
+    static const gchar *const known[] = {
+        "compress_supported", "recommended_format", "arcade",
+        "patch_formats", "ambiguous_formats", "aliases", NULL
+    };
+    const gchar *best = NULL;
+    int best_distance = 3;
+    for (int i = 0; known[i] != NULL; i++) {
+        const int distance = edit_distance(key, known[i]);
+        if (distance < best_distance) {
+            best_distance = distance;
+            best = known[i];
+        }
+    }
+    return best != NULL ? g_strdup(best) : NULL;
+}
 
 static void platform_free(gpointer data)
 {
@@ -85,7 +132,7 @@ static void add_suffixes_to(GPtrArray *target, const gchar *value)
 }
 
 static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
-                                    gchar **message)
+                                    GPtrArray *warnings, gchar **message)
 {
     const gchar *colon = strchr(line, ':');
     if (colon == NULL) {
@@ -178,9 +225,18 @@ static gboolean parse_platform_line(RhPlatformRules *rules, const gchar *line,
             key = NULL;
             list_value = g_string_new(value);
         } else {
-            /* 键名写错（如 compress_suported）以前会被忽略，平台配置悄悄失效；
-             * 现在直接拒绝并指到这一行。 */
-            error = g_strdup_printf("未知字段「%s」", key);
+            /* 键名写错（如 compress_suported）：不阻断保存（兼容旧文件/新字段），
+             * 但记一条警告并猜出正确写法，保存前由编辑器提示用户。 */
+            gchar *suggestion = suggest_key(key);
+            if (suggestion != NULL) {
+                g_ptr_array_add(warnings,
+                                g_strdup_printf("未知字段「%s」将被忽略，是否想写「%s」？",
+                                                key, suggestion));
+                g_free(suggestion);
+            } else {
+                g_ptr_array_add(warnings,
+                                g_strdup_printf("未知字段「%s」将被忽略", key));
+            }
         }
 
         g_free(key);
@@ -280,6 +336,7 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
     rules->media_suffixes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
                                                   (GDestroyNotify)g_ptr_array_unref);
     rules->archive_suffixes = g_ptr_array_new_with_free_func(g_free);
+    rules->warnings = g_ptr_array_new_with_free_func(g_free);
 
     const gchar *section = NULL;
     gchar **lines = g_strsplit(content, "\n", -1);
@@ -348,8 +405,16 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
         }
 
         if (g_strcmp0(section, "platform_extensions") == 0) {
+            GPtrArray *warnings = g_ptr_array_new_with_free_func(g_free);
             gchar *problem = NULL;
-            if (!parse_platform_line(rules, line, &problem)) {
+            const gboolean ok = parse_platform_line(rules, line, warnings, &problem);
+            for (guint w = 0; w < warnings->len; w++) {
+                g_ptr_array_add(rules->warnings,
+                                g_strdup_printf("%s:%d: %s", path, lineno,
+                                                (gchar *)g_ptr_array_index(warnings, w)));
+            }
+            g_ptr_array_free(warnings, TRUE);
+            if (!ok) {
                 if (out_err != NULL)
                     *out_err = RH_ERR_INVALID;
                 if (message != NULL)
@@ -464,7 +529,14 @@ void rh_platform_rules_free(RhPlatformRules *rules)
     g_hash_table_destroy(rules->media_dirs);
     g_hash_table_destroy(rules->media_suffixes);
     g_ptr_array_free(rules->archive_suffixes, TRUE);
+    g_ptr_array_free(rules->warnings, TRUE);
     g_free(rules);
+}
+
+/* 加载期收集到的「不阻断但应该告诉用户」的问题（未知字段等）。 */
+const GPtrArray *rh_platform_rules_warnings(const RhPlatformRules *rules)
+{
+    return rules != NULL ? rules->warnings : NULL;
 }
 
 int rh_platform_rules_version(const RhPlatformRules *rules)

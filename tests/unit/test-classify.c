@@ -229,8 +229,6 @@ static void test_platform_errors(void)
         { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
           "nes:::.nes;.unf\n", "::.nes" },
         { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
-          "nes:.nes;compress_suported=true\n", "compress_suported" },
-        { "[meta]\nspec_version=1.0.0\n[platform_extensions]\n"
           "nes:compress_supported=true\n", "ROM" },
         { "[meta]\nspec_version=1.0.0\n[platform_extension]\n"
           "nes:.nes\n", "[platform_extension]" },
@@ -257,6 +255,23 @@ static void test_platform_errors(void)
     }
 
     g_unlink(bad);
+
+    /* 未知字段不阻断加载，但要留下带行号的警告并猜出正确写法。 */
+    const gchar *typo_text = "[meta]\nspec_version=1.0.0\n"
+                             "[platform_extensions]\n"
+                             "nes:.nes;compress_suported=true\n";
+    g_assert_true(g_file_set_contents(bad, typo_text, -1, NULL));
+    rules = rh_platform_rules_load(bad, &err, &message);
+    g_assert_nonnull(rules);
+    g_assert_null(message);
+    const GPtrArray *warnings = rh_platform_rules_warnings(rules);
+    g_assert_nonnull(warnings);
+    g_assert_cmpuint(warnings->len, ==, 1);
+    const gchar *warning = g_ptr_array_index(warnings, 0);
+    g_assert_nonnull(g_strstr_len(warning, -1, ":4:"));
+    g_assert_nonnull(g_strstr_len(warning, -1, "compress_suported"));
+    g_assert_nonnull(g_strstr_len(warning, -1, "compress_supported"));
+    rh_platform_rules_free(rules);
     g_unlink(good);
     g_free(bad);
     g_free(good);

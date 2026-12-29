@@ -539,6 +539,7 @@ void DatDialog::start(bool checkOnly, bool importAfter, const QVector<int> &rows
 
     m_progress->setRange(0, plannedCount);
     m_progress->setValue(0);
+    m_indexed = importAfter;
     m_status->setText(
         checkOnly ? tr("Checking…")
                   : tr("Downloading… Closing this window keeps the download "
@@ -627,6 +628,10 @@ void DatDialog::finishedSummary(int updated, int available, int failed,
         show();
         raise();
         activateWindow();
+    }
+    if (m_indexed) {
+        m_indexed = false;
+        emit datIndexed();
     }
 }
 

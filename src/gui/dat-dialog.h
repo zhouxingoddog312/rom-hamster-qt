@@ -69,6 +69,10 @@ public:
     explicit DatDialog(const QString &dbPath, QWidget *parent = nullptr);
     ~DatDialog() override;
 
+signals:
+    /* 下载并索引完成后发出：主窗口据此刷新列表（DAT 校验列可能已变化）。 */
+    void datIndexed();
+
 protected:
     void closeEvent(QCloseEvent *event) override;
 
@@ -108,6 +112,7 @@ private:
     QPushButton *m_cancelButton = nullptr;
     QPushButton *m_closeButton = nullptr;
     bool m_updatingChecks = false;
+    bool m_indexed = false;
 };
 
 #endif /* RH_GUI_DAT_DIALOG_H */
