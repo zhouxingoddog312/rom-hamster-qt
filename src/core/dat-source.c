@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "rh-path.h"
+#include "rh-str.h"
 
 #define RH_DAT_SOURCES_SPEC_VERSION 1
 
@@ -128,6 +129,7 @@ RhErr rh_dat_sources_load(const char *path, GPtrArray **out_sources,
             *message = g_strdup_printf("无法读取 DAT 源清单: %s", path);
         return RH_ERR_IO;
     }
+    rh_str_normalize_config_text(content);
     if (!g_utf8_validate(content, -1, NULL)) {
         if (message != NULL)
             *message = g_strdup_printf("%s: 清单不是合法的 UTF-8", path);

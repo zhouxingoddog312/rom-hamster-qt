@@ -4,6 +4,7 @@
 #include <archive_entry.h>
 #include <errno.h>
 #include <string.h>
+#include <zlib.h>
 
 #include <glib/gstdio.h>
 
@@ -330,6 +331,95 @@ RhErr rh_archive_is_encrypted(const char *archive_path, gboolean *out_encrypted)
     archive_read_free(a);
     *out_encrypted = encrypted;
     return RH_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* 单条目摘要（DAT 比对用）                                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * 直接流式读取某个条目的内容算 CRC32/SHA1，不落临时文件。
+ *
+ * DAT（No-Intro/Redump）描述的是包内 ROM 本身的哈希，而入库记录的是磁盘上
+ * 的整包文件；zip 的整包哈希永远对不上 DAT，必须取包内主 ROM 的摘要。
+ * 条目名按显示名（UTF-8、'/' 分隔）比较。
+ */
+RhErr rh_archive_hash_entry(const char *archive_path, const char *entry_name,
+                            guint32 *out_crc32, gchar **out_sha1,
+                            gint64 *out_size)
+{
+    if (out_crc32 != NULL)
+        *out_crc32 = 0;
+    if (out_sha1 != NULL)
+        *out_sha1 = NULL;
+    if (out_size != NULL)
+        *out_size = 0;
+    if (archive_path == NULL || entry_name == NULL
+        || !rh_path_is_utf8(archive_path))
+        return RH_ERR_INVALID;
+
+    RhErr err = RH_OK;
+    struct archive *a = reader_open(archive_path, &err);
+    if (a == NULL)
+        return err;
+
+    RhErr result = RH_ERR_NOT_FOUND;
+    struct archive_entry *entry = NULL;
+    int rc;
+    while ((rc = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
+        gchar *raw = entry_raw_pathname(entry);
+        gchar *pathname = NULL;
+        RhEntryPathState state = normalize_entry_path(raw, &pathname, NULL);
+        g_free(raw);
+
+        if (state == RH_ENTRY_PATH_UNSAFE) {
+            g_free(pathname);
+            result = RH_ERR_INVALID;
+            break;
+        }
+        if (state == RH_ENTRY_PATH_SKIP || g_strcmp0(pathname, entry_name) != 0) {
+            g_free(pathname);
+            archive_read_data_skip(a);
+            continue;
+        }
+        g_free(pathname);
+
+        guint32 crc = (guint32)crc32(0L, Z_NULL, 0);
+        GChecksum *sha = g_checksum_new(G_CHECKSUM_SHA1);
+        gint64 total = 0;
+        const void *buf = NULL;
+        size_t size = 0;
+        la_int64_t offset = 0;
+        int data_rc;
+        while ((data_rc = archive_read_data_block(a, &buf, &size, &offset))
+               == ARCHIVE_OK) {
+            if (size == 0)
+                continue;
+            crc = (guint32)crc32(crc, buf, (uInt)size);
+            g_checksum_update(sha, buf, size);
+            total += (gint64)size;
+        }
+
+        if (data_rc != ARCHIVE_EOF) {
+            result = map_read_error(a);
+        } else {
+            if (out_crc32 != NULL)
+                *out_crc32 = crc;
+            if (out_sha1 != NULL)
+                *out_sha1 = g_strdup(g_checksum_get_string(sha));
+            if (out_size != NULL)
+                *out_size = total;
+            result = RH_OK;
+        }
+        g_checksum_free(sha);
+        break;
+    }
+
+    if (rc != ARCHIVE_EOF && result == RH_ERR_NOT_FOUND)
+        result = map_read_error(a);
+
+    archive_read_free(a);
+    return result;
 }
 
 /* ------------------------------------------------------------------ */

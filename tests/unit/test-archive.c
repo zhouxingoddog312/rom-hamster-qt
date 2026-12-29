@@ -296,6 +296,37 @@ static void test_extract_single(void)
     g_free(dir);
 }
 
+static void test_hash_entry(void)
+{
+    gchar *dir = make_dir();
+    gchar *path = g_build_filename(dir, "one.zip", NULL);
+
+    /* DAT 比对要的是包内 ROM 的摘要，不是整包摘要。 */
+    FixtureEntry files[] = {
+        { "Tetris (World).nes", "NESDATA", FALSE },
+        { "readme.txt", "hello", FALSE },
+    };
+    g_assert_true(build_archive(path, "zip", files, G_N_ELEMENTS(files), NULL));
+
+    guint32 crc = 0;
+    gchar *sha1 = NULL;
+    gint64 size = 0;
+    g_assert_cmpint(rh_archive_hash_entry(path, "Tetris (World).nes", &crc, &sha1,
+                                          &size), ==, RH_OK);
+    g_assert_cmpuint(crc, ==, 0x135c3e55u);
+    g_assert_cmpstr(sha1, ==, "2aa0e34d3c5a8a6c5d7d71db9d1e3444ccf5d5c5");
+    g_assert_cmpint(size, ==, 7);
+    g_free(sha1);
+
+    g_assert_cmpint(rh_archive_hash_entry(path, "missing.nes", &crc, &sha1, &size),
+                    ==, RH_ERR_NOT_FOUND);
+    g_assert_null(sha1);
+
+    g_free(path);
+    remove_tree(dir);
+    g_free(dir);
+}
+
 static void test_encrypted_zip(void)
 {
     gchar *dir = make_dir();
@@ -593,6 +624,7 @@ int main(int argc, char **argv)
     g_test_add_func("/archive/list-zip", test_list_zip);
     g_test_add_func("/archive/extract-all", test_extract_all);
     g_test_add_func("/archive/extract-single", test_extract_single);
+    g_test_add_func("/archive/hash-entry", test_hash_entry);
     g_test_add_func("/archive/encrypted-zip", test_encrypted_zip);
     g_test_add_func("/archive/corrupt", test_corrupt);
     g_test_add_func("/archive/traversal-rejected", test_traversal_rejected);

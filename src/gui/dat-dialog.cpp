@@ -7,6 +7,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -20,6 +22,7 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <glib/gstdio.h>
@@ -273,6 +276,14 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     m_deleteButton->setToolTip(
         tr("Delete the downloaded DAT files of the checked platforms; "
            "checksums already indexed in the library are kept."));
+    /* 允许用户自己把下好的 DAT 放进这个目录：给一个直达入口，省得找路径。 */
+    auto *openDirButton = new QPushButton(tr("Open DAT Folder"), this);
+    openDirButton->setToolTip(
+        tr("Open the DAT cache folder. Files you put there yourself are picked "
+           "up when this window is opened."));
+    connect(openDirButton, &QPushButton::clicked, this, [this]() {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_dir));
+    });
     m_cancelButton = new QPushButton(tr("Cancel Download"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
     m_closeButton->setToolTip(tr("Close this window."));
@@ -283,6 +294,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_updateButton);
     buttons->addWidget(m_deleteButton);
+    buttons->addWidget(openDirButton);
     buttons->addStretch();
     buttons->addWidget(m_cancelButton);
     buttons->addWidget(m_closeButton);
@@ -366,6 +378,7 @@ void DatDialog::populate()
     g_free(message);
 
     m_table->setRowCount(static_cast<int>(m_sources->len));
+    int localCount = 0;
     for (guint i = 0; i < m_sources->len; i++) {
         const RhDatSource *source =
             static_cast<const RhDatSource *>(g_ptr_array_index(m_sources, i));
@@ -377,8 +390,11 @@ void DatDialog::populate()
         gchar *path = g_build_filename(m_dir.toUtf8().constData(), source->file, NULL);
         QString local = tr("Not downloaded");
         GStatBuf st;
-        if (g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0)
+        /* 每次打开对话框都按磁盘现状重扫：用户自己放进去的 DAT 也照样算已下载。 */
+        if (g_stat(path, &st) == 0 && (st.st_mode & S_IFREG) != 0) {
             local = rh_ui::formatSize(static_cast<qint64>(st.st_size));
+            localCount++;
+        }
         g_free(path);
 
         auto *check = new QTableWidgetItem;
@@ -395,7 +411,11 @@ void DatDialog::populate()
     rh_ui::applyTableLayout(m_table, 360);
     m_table->setColumnWidth(0, 52);
     m_status->setText(tr("Click a row (or its checkbox) to check the platform, "
-                         "then click “Update Selected”."));
+                         "then click “Update Selected”. "
+                         "Found %1 of %2 DAT file(s) in %3.")
+                          .arg(localCount)
+                          .arg(static_cast<int>(m_sources->len))
+                          .arg(QDir::toNativeSeparators(m_dir)));
     updateSelectionState();
 }
 

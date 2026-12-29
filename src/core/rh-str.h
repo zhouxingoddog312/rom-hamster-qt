@@ -54,4 +54,12 @@ gboolean rh_str_is_reserved_name(const char *name);
  */
 gchar *rh_str_sanitize_component(const char *name);
 
+/*
+ * 规范化用户可编辑的配置文件文本（就地修改并返回同一指针）：
+ *   - 去掉 UTF-8 BOM：记事本/WPS 另存会把 BOM 留在段名前面，导致整份文件解析失败
+ *   - CRLF / CR 统一成 LF：Windows 下保存的文件若按原样逐行比较段名，会带上 '\r'
+ * 只影响解析，不影响写回；调用方用 g_free 释放。
+ */
+gchar *rh_str_normalize_config_text(gchar *content);
+
 #endif /* RH_STR_H */

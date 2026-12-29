@@ -392,6 +392,7 @@ RhExportSpec *rh_export_spec_load(const char *path, RhErr *out_err,
             *out_message = g_strdup_printf("%s: 无法读取规格文件", path);
         return NULL;
     }
+    rh_str_normalize_config_text(content);
 
     RhExportSpec *spec = g_new0(RhExportSpec, 1);
     spec->path = g_strdup(path);

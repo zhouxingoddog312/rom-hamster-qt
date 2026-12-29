@@ -335,6 +335,23 @@ const char *const rh_schema_v8_sql[] = {
 const int rh_schema_v8_sql_count =
     (int)(sizeof(rh_schema_v8_sql) / sizeof(rh_schema_v8_sql[0]));
 
+/*
+ * v9：DAT 比对用的「内容摘要」补齐 crc32 与 size。
+ *
+ * DAT 描述的是包内 ROM 本身（No-Intro 的 .nes 条目是去头内容），而 roms 里
+ * 记的是磁盘上的整包文件：.zip 的整包哈希永远对不上 DAT。导入时把包内主
+ * ROM（或去头后的内容）的 crc32/大小另存一份，校验与重算就都能命中。
+ */
+const char *const rh_schema_v9_sql[] = {
+    "ALTER TABLE roms ADD COLUMN canon_crc32 TEXT",
+    "ALTER TABLE roms ADD COLUMN canon_size INTEGER",
+    "ALTER TABLE trash_roms ADD COLUMN canon_crc32 TEXT",
+    "ALTER TABLE trash_roms ADD COLUMN canon_size INTEGER"
+};
+
+const int rh_schema_v9_sql_count =
+    (int)(sizeof(rh_schema_v9_sql) / sizeof(rh_schema_v9_sql[0]));
+
 const char *const rh_schema_fts_sql[] = {
     "CREATE VIRTUAL TABLE games_fts USING fts5("
     "  name, game_main_name, description,"

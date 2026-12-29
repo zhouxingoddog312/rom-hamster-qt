@@ -193,12 +193,13 @@ GPtrArray *store_media_missing_hash(RhStore *store, const char *platform,
 GPtrArray *store_roms_by_hash(RhStore *store, const char *platform,
                               const char *hash, RhErr *out_err);
 
-/* 回写摘要。crc32/canon_sha1 可为 NULL（沿用旧值）；size < 0 表示不改 size。
- * 目标行不存在返回 RH_ERR_NOT_FOUND。 */
+/* 回写摘要。crc32/canon_sha1/canon_crc32 可为 NULL（沿用旧值）；size < 0 表示
+ * 不改 size，canon_size <= 0 表示不改内容大小。目标行不存在返回 RH_ERR_NOT_FOUND。 */
 RhErr store_rom_set_hashes(RhStore *store, const char *game_id,
                            const char *filename, gint64 size,
                            const char *crc32, const char *sha1,
-                           const char *canon_sha1);
+                           const char *canon_sha1, const char *canon_crc32,
+                           gint64 canon_size);
 RhErr store_media_set_hash(RhStore *store, const char *game_id,
                            const char *kind, const char *filename, gint64 size,
                            const char *crc32, const char *sha1);

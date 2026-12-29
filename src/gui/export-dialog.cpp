@@ -19,6 +19,25 @@
 
 #include "config-paths.h"
 
+/* 下拉里显示规格里写的 name（如 EmulationStation），而不是文件名 es。
+ * 读不出来时退回文件名，保证列表不会空白。 */
+static QString frontendDisplayName(const QString &path)
+{
+    RhErr err = RH_OK;
+    gchar *message = nullptr;
+    const QByteArray utf8 = path.toUtf8();
+    RhExportSpec *spec = rh_export_spec_load(utf8.constData(), &err, &message);
+    QString name;
+    if (spec != nullptr) {
+        const char *specName = rh_export_spec_name(spec);
+        if (specName != nullptr && *specName != '\0')
+            name = QString::fromUtf8(specName);
+        rh_export_spec_free(spec);
+    }
+    g_free(message);
+    return name.isEmpty() ? QFileInfo(path).completeBaseName() : name;
+}
+
 ExportThread::ExportThread(const QString &dbPath, const QString &root,
                            const RhPlatformRules *rules, const QString &specPath,
                            const QString &outputDir, bool copyRoms, bool copyMedia,
@@ -97,7 +116,7 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
     m_spec->setMinimumWidth(360);
     const QStringList specs = guiFrontendSpecFiles();
     for (const QString &path : specs) {
-        m_spec->addItem(QFileInfo(path).completeBaseName(), path);
+        m_spec->addItem(frontendDisplayName(path), path);
         m_spec->setItemData(m_spec->count() - 1, path, Qt::ToolTipRole);
     }
     specRow->addWidget(m_spec, 1);
@@ -167,7 +186,7 @@ void ExportDialog::chooseSpec()
 
     int index = m_spec->findData(path);
     if (index < 0) {
-        m_spec->addItem(QFileInfo(path).completeBaseName(), path);
+        m_spec->addItem(frontendDisplayName(path), path);
         index = m_spec->count() - 1;
     }
     m_spec->setCurrentIndex(index);
@@ -298,8 +317,16 @@ void ExportDialog::finishExport()
     const QString summary =
         tr("Export finished: %1 games, %2 ROM files, %3 media files, %4 errors.")
             .arg(stats.games).arg(stats.roms).arg(stats.media).arg(stats.errors);
-    if (stats.errors > 0)
-        QMessageBox::warning(this, tr("Export"), summary);
-    else
+    if (stats.errors > 0) {
+        /* 错误几乎都是库内文件缺失（被手工删掉/移走），不是导出失败：
+         * 清单与其余文件已经写出来了，明确说清楚，避免误以为整次导出失败。 */
+        QMessageBox::warning(
+            this, tr("Export"),
+            summary + QStringLiteral("\n\n")
+                + tr("Files counted as errors could not be read from the library "
+                     "(for example deleted or moved outside the program). "
+                     "The manifest and the remaining files were written."));
+    } else {
         QMessageBox::information(this, tr("Export"), summary);
+    }
 }

@@ -111,6 +111,14 @@ static RhErr apply_migrations(sqlite3 *db, int from)
         version = 8;
     }
 
+    if (version < 9) {
+        for (int i = 0; i < rh_schema_v9_sql_count; i++) {
+            if (exec_sql(db, rh_schema_v9_sql[i]) != RH_OK)
+                return RH_ERR_MIGRATE;
+        }
+        version = 9;
+    }
+
     return set_user_version(db, version);
 }
 
@@ -398,8 +406,8 @@ static RhErr insert_roms(RhStore *store, const char *game_id, const GPtrArray *r
     RhErr err = prepare(store->db,
                         "INSERT INTO roms (game_id, filename, disc_no, size,"
                         " crc32, md5, sha1, sort, filename_raw, dat_id, dat_name,"
-                        " canon_sha1)"
-                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?);",
+                        " canon_sha1, canon_crc32, canon_size)"
+                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?);",
                         &stmt);
     if (err != RH_OK)
         return err;
@@ -431,6 +439,11 @@ static RhErr insert_roms(RhStore *store, const char *game_id, const GPtrArray *r
             sqlite3_bind_null(stmt, 10);
         bind_text(stmt, 11, rom->dat_name);
         bind_text(stmt, 12, rom->canon_sha1);
+        bind_text(stmt, 13, rom->canon_crc32);
+        if (rom->canon_size > 0)
+            sqlite3_bind_int64(stmt, 14, rom->canon_size);
+        else
+            sqlite3_bind_null(stmt, 14);
 
         if (sqlite3_step(stmt) != SQLITE_DONE) {
             g_log(RH_STORE_DOMAIN, G_LOG_LEVEL_WARNING, "写 roms 失败: %s",
@@ -1041,7 +1054,8 @@ GPtrArray *store_roms_for_game(RhStore *store, const char *id, RhErr *out_err)
     sqlite3_stmt *stmt = NULL;
     RhErr err = prepare(store->db,
                         "SELECT filename, disc_no, size, crc32, md5, sha1, sort,"
-                        " filename_raw, dat_id, dat_name, canon_sha1"
+                        " filename_raw, dat_id, dat_name, canon_sha1,"
+                        " canon_crc32, canon_size"
                         " FROM roms WHERE game_id = ? ORDER BY sort, filename;",
                         &stmt);
     if (err != RH_OK) {
@@ -1067,6 +1081,9 @@ GPtrArray *store_roms_for_game(RhStore *store, const char *id, RhErr *out_err)
                           ? 0 : sqlite3_column_int64(stmt, 8);
         rom->dat_name = column_str(stmt, 9);
         rom->canon_sha1 = column_str(stmt, 10);
+        rom->canon_crc32 = column_str(stmt, 11);
+        rom->canon_size = sqlite3_column_type(stmt, 12) == SQLITE_NULL
+                              ? 0 : sqlite3_column_int64(stmt, 12);
         g_ptr_array_add(roms, rom);
     }
     if (rc != SQLITE_DONE && out_err != NULL)
@@ -1733,7 +1750,8 @@ GPtrArray *store_roms_by_hash(RhStore *store, const char *platform,
 RhErr store_rom_set_hashes(RhStore *store, const char *game_id,
                            const char *filename, gint64 size,
                            const char *crc32, const char *sha1,
-                           const char *canon_sha1)
+                           const char *canon_sha1, const char *canon_crc32,
+                           gint64 canon_size)
 {
     RhErr err = ensure_writable(store);
     if (err != RH_OK)
@@ -1747,7 +1765,9 @@ RhErr store_rom_set_hashes(RhStore *store, const char *game_id,
                   " size = CASE WHEN ?1 < 0 THEN size ELSE ?1 END,"
                   " crc32 = COALESCE(?2, crc32),"
                   " sha1 = COALESCE(?3, sha1),"
-                  " canon_sha1 = COALESCE(?4, canon_sha1)"
+                  " canon_sha1 = COALESCE(?4, canon_sha1),"
+                  " canon_crc32 = COALESCE(?7, canon_crc32),"
+                  " canon_size = COALESCE(?8, canon_size)"
                   " WHERE game_id = ?5 AND filename = ?6;",
                   &stmt);
     if (err != RH_OK)
@@ -1759,6 +1779,11 @@ RhErr store_rom_set_hashes(RhStore *store, const char *game_id,
     bind_text(stmt, 4, canon_sha1);
     bind_text(stmt, 5, game_id);
     bind_text(stmt, 6, filename);
+    bind_text(stmt, 7, canon_crc32);
+    if (canon_size > 0)
+        sqlite3_bind_int64(stmt, 8, canon_size);
+    else
+        sqlite3_bind_null(stmt, 8);
 
     err = sqlite3_step(stmt) == SQLITE_DONE ? RH_OK : RH_ERR_DB;
     if (err == RH_OK && sqlite3_changes(store->db) == 0)
@@ -1981,8 +2006,8 @@ RhErr store_trash_snapshot_game(RhStore *store, const char *trash_id,
         " FROM games WHERE id = ?;",
 
         "INSERT INTO trash_roms SELECT ?, filename, filename_raw, disc_no, size,"
-        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort"
-        " FROM roms WHERE game_id = ?;",
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort, canon_crc32,"
+        " canon_size FROM roms WHERE game_id = ?;",
 
         "INSERT INTO trash_media SELECT ?, kind, filename, filename_raw, size,"
         " crc32, sha1, sort FROM media WHERE game_id = ?;",
@@ -2014,7 +2039,7 @@ RhErr store_trash_snapshot_rom(RhStore *store, const char *trash_id,
     RhErr err = prepare(store->db,
                         "INSERT INTO trash_roms SELECT ?, filename, filename_raw,"
                         " disc_no, size, crc32, md5, sha1, canon_sha1, dat_id,"
-                        " dat_name, sort FROM roms"
+                        " dat_name, sort, canon_crc32, canon_size FROM roms"
                         " WHERE game_id = ? AND filename = ?;", &stmt);
     if (err != RH_OK)
         return err;
@@ -2152,9 +2177,11 @@ RhErr store_trash_restore_rows(RhStore *store, const char *trash_id,
 
         /* 2. ROM 行；?2 非空时用新文件名（同名冲突下的还原） */
         "INSERT OR IGNORE INTO roms (game_id, filename, filename_raw, disc_no, size,"
-        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort)"
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort, canon_crc32,"
+        " canon_size)"
         " SELECT ?3, COALESCE(?2, filename), filename_raw, disc_no, size,"
-        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort"
+        " crc32, md5, sha1, canon_sha1, dat_id, dat_name, sort, canon_crc32,"
+        " canon_size"
         " FROM trash_roms WHERE trash_id = ?1;",
 
         /* 3. 媒体行 */
@@ -3101,13 +3128,18 @@ RhErr store_games_reapply_dat_status(RhStore *store, const char *platform,
             " AND EXISTS (SELECT 1 FROM dat_entries e JOIN dats d ON d.id = e.dat_id"
             "  WHERE d.platform = ?1 %s"
             "   AND EXISTS (SELECT 1 FROM roms r WHERE r.game_id = games.id"
-            "     AND (e.size IS NULL OR r.size IS NULL OR e.size = r.size)"
-            "     AND ((e.crc32 IS NOT NULL AND r.crc32 IS NOT NULL"
-            "           AND lower(e.crc32) = lower(r.crc32))"
+            "     AND (e.size IS NULL OR COALESCE(r.canon_size, r.size) IS NULL"
+            "          OR e.size = COALESCE(r.canon_size, r.size))"
+            "     AND ((e.crc32 IS NOT NULL"
+            "           AND COALESCE(NULLIF(r.canon_crc32,''), r.crc32) IS NOT NULL"
+            "           AND lower(e.crc32) = lower(COALESCE(NULLIF(r.canon_crc32,''),"
+            "                                                    r.crc32)))"
             "       OR (e.md5 IS NOT NULL AND r.md5 IS NOT NULL"
             "           AND lower(e.md5) = lower(r.md5))"
-            "       OR (e.sha1 IS NOT NULL AND r.sha1 IS NOT NULL"
-            "           AND lower(e.sha1) = lower(r.sha1)))));",
+            "       OR (e.sha1 IS NOT NULL"
+            "           AND COALESCE(NULLIF(r.canon_sha1,''), r.sha1) IS NOT NULL"
+            "           AND lower(e.sha1) = lower(COALESCE(NULLIF(r.canon_sha1,''),"
+            "                                                   r.sha1))))));",
             status_values[i], status_conds[i]);
     }
 

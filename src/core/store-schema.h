@@ -6,7 +6,7 @@
 #ifndef RH_STORE_SCHEMA_H
 #define RH_STORE_SCHEMA_H
 
-#define RH_SCHEMA_VERSION 8
+#define RH_SCHEMA_VERSION 9
 
 /* v1 必装 DDL：9 张表 */
 extern const char *const rh_schema_v1_sql[];
@@ -39,6 +39,10 @@ extern const int rh_schema_v7_sql_count;
 /* v8 迁移：平台 n3ds 统一归并到 3ds */
 extern const char *const rh_schema_v8_sql[];
 extern const int rh_schema_v8_sql_count;
+
+/* v9 迁移：roms 补 canon_crc32/canon_size，压缩包按包内主 ROM 与 DAT 比对 */
+extern const char *const rh_schema_v9_sql[];
+extern const int rh_schema_v9_sql_count;
 
 /* v1 可选 DDL：FTS5 虚拟表与同步触发器；建立失败时降级为 LIKE（§3.5） */
 extern const char *const rh_schema_fts_sql[];

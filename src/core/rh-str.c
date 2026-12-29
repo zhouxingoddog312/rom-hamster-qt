@@ -2,6 +2,34 @@
 
 #include <string.h>
 
+gchar *rh_str_normalize_config_text(gchar *content)
+{
+    if (content == NULL)
+        return NULL;
+
+    /* UTF-8 BOM：段名/键名前面多出 3 个字节，段识别会整体失败。 */
+    gchar *start = content;
+    if ((guchar)start[0] == 0xEF && (guchar)start[1] == 0xBB
+        && (guchar)start[2] == 0xBF)
+        start += 3;
+
+    gchar *out = start;
+    for (const gchar *in = start; *in != '\0'; in++) {
+        if (*in == '\r') {
+            if (in[1] == '\n')
+                continue;
+            *out++ = '\n';
+            continue;
+        }
+        *out++ = *in;
+    }
+    *out = '\0';
+
+    if (start != content)
+        memmove(content, start, strlen(start) + 1);
+    return content;
+}
+
 gchar *rh_str_extension(const char *filename)
 {
     if (filename == NULL)

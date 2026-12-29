@@ -219,8 +219,10 @@ void ConfigEditorDialog::save()
             return;
     }
 
+    /* 不按 Text 模式写：Windows 上它会把 '\n' 转成 "\r\n"，核心解析器按行
+     * 比较段名时会带上 '\r'，前端规格会因此整份读不出来（导出随即失败）。 */
     QSaveFile out(m_targetPath);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (!out.open(QIODevice::WriteOnly)) {
         QMessageBox::warning(this, tr("Save Configuration"),
                              tr("Cannot write %1")
                                  .arg(QDir::toNativeSeparators(m_targetPath)));

@@ -48,7 +48,9 @@ typedef struct {
     gchar   *crc32;
     gchar   *md5;
     gchar   *sha1;
-    gchar   *canon_sha1;    /* 去头 SHA1；未计算为 NULL（v6） */
+    gchar   *canon_sha1;    /* 去头/包内内容 SHA1；未计算为 NULL（v6/v9） */
+    gchar   *canon_crc32;   /* 去头/包内内容 CRC32；未计算为 NULL（v9） */
+    gint64   canon_size;    /* 去头/包内内容大小；0 表示未知（v9） */
     gint64   dat_id;        /* 0 表示 NULL：本条 ROM 的匹配来自哪个 DAT */
     gchar   *dat_name;      /* 命中的 DAT 标准 ROM 名（v5），未匹配为 NULL */
     gint     sort;

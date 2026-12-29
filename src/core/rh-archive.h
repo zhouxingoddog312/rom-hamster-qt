@@ -52,6 +52,12 @@ void rh_archive_list_free(RhArchiveList *list);
 /* 只读探测是否加密（zip/7z/rar 等由 libarchive 声明）。 */
 RhErr rh_archive_is_encrypted(const char *archive_path, gboolean *out_encrypted);
 
+/* 只读计算单个条目内容的 CRC32/SHA1/大小（DAT 比对用，不落临时文件）。
+ * 条目名用显示名（UTF-8、'/' 分隔）；找不到返回 RH_ERR_NOT_FOUND。 */
+RhErr rh_archive_hash_entry(const char *archive_path, const char *entry_name,
+                            guint32 *out_crc32, gchar **out_sha1,
+                            gint64 *out_size);
+
 /* 解压全部或单条目。没有密码输入通道：遇到加密条目返回 RH_ERR_ENCRYPTED，
  * 已写出的文件保留在目标目录（调用方应在临时目录解压）。
  * 单条目未找到返回 RH_ERR_NOT_FOUND。 */

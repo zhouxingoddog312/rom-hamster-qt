@@ -73,6 +73,24 @@
         <translation>配置未保存：%1</translation>
     </message>
     <message>
+        <location line="+14"/>
+        <source>Unrecognized Fields</source>
+        <translation>无法识别的字段</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>These fields are not recognized and will be ignored:
+
+%1
+
+Save anyway?</source>
+        <translation>以下字段无法识别，保存后会被忽略：
+
+%1
+
+仍要保存吗？</translation>
+    </message>
+    <message>
         <location line="+8"/>
         <location line="+7"/>
         <source>Cannot write %1</source>
@@ -193,6 +211,14 @@ Checksums already indexed in the library are kept.</source>
         <translation>删除勾选平台已下载的 DAT 文件；已导入库中的校验数据保留。</translation>
     </message>
     <message>
+        <source>Open DAT Folder</source>
+        <translation>打开 DAT 目录</translation>
+    </message>
+    <message>
+        <source>Open the DAT cache folder. Files you put there yourself are picked up when this window is opened.</source>
+        <translation>打开 DAT 缓存目录；你自己放进去的文件会在打开本窗口时被识别。</translation>
+    </message>
+    <message>
         <source>Cancel Download</source>
         <translation>取消下载</translation>
     </message>
@@ -213,8 +239,8 @@ Checksums already indexed in the library are kept.</source>
         <translation>勾选需要的平台，然后点「更新选中」。</translation>
     </message>
     <message>
-        <source>Click a row (or its checkbox) to check the platform, then click “Update Selected”.</source>
-        <translation>点行（或点首列复选框）即勾选该平台，然后点「更新选中」。</translation>
+        <source>Click a row (or its checkbox) to check the platform, then click “Update Selected”. Found %1 of %2 DAT file(s) in %3.</source>
+        <translation>点行（或点首列复选框）即勾选该平台，然后点「更新选中」。已在 %3 中找到 %2 个 DAT 文件中的 %1 个。</translation>
     </message>
     <message>
         <source>Keep downloading and close this window; reopen it from Settings ▸ DAT Downloads.</source>
@@ -233,22 +259,6 @@ Checksums already indexed in the library are kept.</source>
     <message>
         <source>Close this window.</source>
         <translation>关闭本窗口。</translation>
-    </message>
-    <message>
-        <source>Unrecognized Fields</source>
-        <translation>无法识别的字段</translation>
-    </message>
-    <message>
-        <source>These fields are not recognized and will be ignored:
-
-%1
-
-Save anyway?</source>
-        <translation>以下字段无法识别，保存后会被忽略：
-
-%1
-
-仍要保存吗？</translation>
     </message>
     <message>
         <source>Hide this window and let the download continue in the background; reopen it from Settings ▸ DAT Downloads.</source>
@@ -1190,6 +1200,11 @@ Use “Open” below to play it with the system player.</source>
         <translation>导出完成：%1 个游戏、%2 个 ROM 文件、%3 个媒体文件、%4 个错误。</translation>
     </message>
     <message>
+        <location line="+5"/>
+        <source>Files counted as errors could not be read from the library (for example deleted or moved outside the program). The manifest and the remaining files were written.</source>
+        <translation>被计为错误的文件无法从库中读取（例如已在程序外删除或移走）。清单与其余文件已正常写出。</translation>
+    </message>
+    <message>
         <location line="-5"/>
         <source>Export failed: %1</source>
         <translation>导出失败：%1</translation>
@@ -1894,8 +1909,12 @@ This file may be a game ROM, or a patch/media file belonging to a game.</source>
     </message>
     <message>
         <location line="+5"/>
-        <source>Platform rules are not loaded; importing is unavailable.</source>
-        <translation>平台规则未加载，无法导入。</translation>
+        <source>Platform rules are not loaded; importing is unavailable.
+
+Open Settings ▸ Platform Rules to check the syntax, or click “Restore Template” there to go back to the factory rules, then restart the program.</source>
+        <translation>平台规则未加载，无法导入。
+
+请打开「设置 ▸ 平台规则」检查语法，或在那里点「恢复出厂模板」回到出厂规则，然后重启程序。</translation>
     </message>
     <message>
         <location line="+39"/>

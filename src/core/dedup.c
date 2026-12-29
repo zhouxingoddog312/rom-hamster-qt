@@ -187,7 +187,7 @@ RhErr rh_dedup_backfill(RhStore *store, const RhDedupOptions *options,
             gchar *crc = g_strdup_printf("%08x", whole.crc32);
             RhErr set = store_rom_set_hashes(store, member->game_id,
                                              member->filename, member->size,
-                                             crc, whole.sha1, canon);
+                                             crc, whole.sha1, canon, NULL, 0);
             g_free(crc);
             if (set == RH_OK)
                 stats.hashed++;

@@ -2029,12 +2029,17 @@ static GBytes *patch_relative_raw(GBytes *raw)
 static RhErr copy_one(const gchar *src, const gchar *dst,
                       guint32 *out_crc, gint64 *out_size,
                       gchar **out_sha1, gchar **out_canon,
+                      guint32 *out_canon_crc, gint64 *out_canon_size,
                       gchar **out_error)
 {
     if (out_sha1 != NULL)
         *out_sha1 = NULL;
     if (out_canon != NULL)
         *out_canon = NULL;
+    if (out_canon_crc != NULL)
+        *out_canon_crc = 0;
+    if (out_canon_size != NULL)
+        *out_canon_size = 0;
 
     FILE *in = g_fopen(src, "rb");
     if (in == NULL) {
@@ -2066,6 +2071,7 @@ static RhErr copy_one(const gchar *src, const gchar *dst,
 
     guchar buffer[64 * 1024];
     guint32 crc = (guint32)crc32(0L, Z_NULL, 0);
+    guint32 canon_crc = (guint32)crc32(0L, Z_NULL, 0);
     gint64 total = 0;
     gboolean ok = TRUE;
     for (;;) {
@@ -2078,9 +2084,12 @@ static RhErr copy_one(const gchar *src, const gchar *dst,
                 gint64 local = (gint64)skip - total;
                 if (local < 0)
                     local = 0;
-                if ((gint64)n > local)
+                if ((gint64)n > local) {
                     g_checksum_update(canon, buffer + local,
                                       n - (gsize)local);
+                    canon_crc = (guint32)crc32(canon_crc, buffer + local,
+                                               (uInt)(n - (gsize)local));
+                }
             }
             if (fwrite(buffer, 1, n, out) != n) {
                 ok = FALSE;
@@ -2126,6 +2135,12 @@ static RhErr copy_one(const gchar *src, const gchar *dst,
             ? g_checksum_get_string(canon) : g_checksum_get_string(sha1);
         *out_canon = g_strdup(digest);
     }
+    if (out_canon_crc != NULL)
+        *out_canon_crc = canon != NULL ? canon_crc : crc;
+    if (out_canon_size != NULL) {
+        gint64 value = total - (gint64)skip;
+        *out_canon_size = value > 0 ? value : total;
+    }
     if (sha1 != NULL)
         g_checksum_free(sha1);
     if (canon != NULL)
@@ -2153,6 +2168,41 @@ static gboolean name_is_archive(const RhPlatformRules *rules, const gchar *filen
     gboolean archive = result != NULL && result->kind == RH_CLASSIFY_ARCHIVE;
     rh_classify_result_free(result);
     return archive;
+}
+
+/*
+ * 压缩包里只有一个 ROM 条目时返回它的显示名。
+ *
+ * DAT 记录的是包内 ROM 本身的哈希，压缩包的整包哈希对不上；单 ROM 包
+ * （No-Intro 的常见形态）能把包内摘要当作内容摘要。多文件包（街机 ZIP、
+ * 补丁集合）无法确定「主 ROM」，返回 NULL 表示不做 DAT 比对。
+ */
+static gchar *archive_single_rom_entry(const RhPlatformRules *rules,
+                                       const gchar *archive_path)
+{
+    RhArchiveList *list = NULL;
+    if (rh_archive_list(archive_path, &list) != RH_OK || list == NULL)
+        return NULL;
+
+    gchar *found = NULL;
+    for (guint i = 0; i < list->entries->len; i++) {
+        RhArchiveEntry *item = g_ptr_array_index(list->entries, i);
+        if (item->is_dir)
+            continue;
+        RhClassifyResult *result = rh_classify_file(rules, item->pathname);
+        gboolean is_rom = result != NULL && result->kind == RH_CLASSIFY_ROM;
+        rh_classify_result_free(result);
+        if (!is_rom)
+            continue;
+        if (found != NULL) {
+            g_free(found);
+            found = NULL;
+            break;
+        }
+        found = g_strdup(item->pathname);
+    }
+    rh_archive_list_free(list);
+    return found;
 }
 
 /* 通用补丁扩展名；其余被判为补丁的视为平台专属（如 .ips32）。 */
@@ -2234,15 +2284,22 @@ static RhErr write_text_atomic(const gchar *dst, const gchar *text,
     return RH_OK;
 }
 
-/* CRC32 命中唯一 DAT 条目时回填来源；二义/未命中都不挑。 */
+/* 内容摘要唯一命中 DAT 条目时回填来源；二义/未命中都不挑。
+ * 「内容摘要」= 去掉容器头之后（压缩包则是包内主 ROM）的 crc32/sha1/size，
+ * 与 DAT 记录的口径一致。 */
 static void match_rom(RhStore *store, const RhImportPlanEntry *entry,
-                      RhRomFile *rom, RhGame *game, guint32 crc, gint64 size)
+                      RhRomFile *rom, RhGame *game, guint32 crc,
+                      const gchar *sha1, gint64 size)
 {
     RhHashResult hash;
     memset(&hash, 0, sizeof hash);
     hash.size = (guint64)size;
     hash.has_crc32 = TRUE;
     hash.crc32 = crc;
+    if (sha1 != NULL && sha1[0] != '\0' && strlen(sha1) == 40) {
+        hash.has_sha1 = TRUE;
+        g_strlcpy(hash.sha1, sha1, sizeof hash.sha1);
+    }
 
     GPtrArray *matches = NULL;
     RhErr err = RH_OK;
@@ -2505,7 +2562,7 @@ static EntryOutcome execute_patch_bundle(RhStore *store,
 
         guint32 crc = 0;
         gint64 size = 0;
-        err = copy_one(src, dst, &crc, &size, NULL, NULL, &error);
+        err = copy_one(src, dst, &crc, &size, NULL, NULL, NULL, NULL, &error);
         g_free(src);
         if (err == RH_OK) {
             remember_file(&writes, dst);
@@ -2571,6 +2628,8 @@ typedef struct {
     gchar *crc32;
     gchar *sha1;
     gchar *canon_sha1;
+    gchar *canon_crc32;
+    gint64 canon_size;
     gchar *new_path;
     gchar *backup_path;
 } OverwriteItem;
@@ -2584,6 +2643,7 @@ static void overwrite_item_free(OverwriteItem *item)
     g_free(item->crc32);
     g_free(item->sha1);
     g_free(item->canon_sha1);
+    g_free(item->canon_crc32);
     g_free(item->new_path);
     g_free(item->backup_path);
     g_free(item);
@@ -2811,7 +2871,7 @@ static EntryOutcome execute_attachment(RhStore *store,
     gint64 size = 0;
     gchar *sha1 = NULL;
     gchar *error = NULL;
-    err = copy_one(src, dst, &crc, &size, &sha1, NULL, &error);
+    err = copy_one(src, dst, &crc, &size, &sha1, NULL, NULL, NULL, &error);
     g_free(src);
 
     GPtrArray *media = g_ptr_array_new_with_free_func(
@@ -3367,9 +3427,12 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
 
         guint32 crc = 0;
         gint64 size = 0;
+        guint32 canon_crc = 0;
+        gint64 canon_size = 0;
         gchar *sha1 = NULL;
         gchar *canon = NULL;
-        err = copy_one(src, dst, &crc, &size, &sha1, &canon, &error);
+        err = copy_one(src, dst, &crc, &size, &sha1, &canon, &canon_crc,
+                       &canon_size, &error);
         g_free(src);
         if (err != RH_OK) {
             g_free(stored_name);
@@ -3377,6 +3440,29 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             g_free(sha1);
             g_free(canon);
             break;
+        }
+
+        /* 压缩包：DAT 比对的是包内 ROM，不是整包。单 ROM 包取包内摘要作为
+         * 内容摘要，多文件包保持整包摘要（不做 DAT 比对）。 */
+        gboolean archive_rom = name_is_archive(rules, stored_name);
+        gboolean inner_hashed = FALSE;
+        if (archive_rom) {
+            gchar *inner = archive_single_rom_entry(rules, dst);
+            if (inner != NULL) {
+                guint32 inner_crc = 0;
+                gint64 inner_size = 0;
+                gchar *inner_sha1 = NULL;
+                if (rh_archive_hash_entry(dst, inner, &inner_crc, &inner_sha1,
+                                          &inner_size) == RH_OK) {
+                    g_free(canon);
+                    canon = g_strdup(inner_sha1);
+                    canon_crc = inner_crc;
+                    canon_size = inner_size;
+                    inner_hashed = TRUE;
+                }
+                g_free(inner_sha1);
+                g_free(inner);
+            }
         }
 
         if (overwrite) {
@@ -3389,6 +3475,8 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             item->crc32 = g_strdup_printf("%08x", crc);
             item->sha1 = g_strdup(sha1);
             item->canon_sha1 = g_strdup(canon);
+            item->canon_crc32 = g_strdup_printf("%08x", canon_crc);
+            item->canon_size = canon_size;
             item->new_path = g_strdup(dst);
             item->backup_path = NULL;
             g_ptr_array_add(overwrites, item);
@@ -3422,12 +3510,15 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         rom->crc32 = g_strdup_printf("%08x", crc);
         rom->sha1 = g_strdup(sha1);
         rom->canon_sha1 = g_strdup(canon);
+        rom->canon_crc32 = g_strdup_printf("%08x", canon_crc);
+        rom->canon_size = canon_size;
         rom->sort = (gint)i;
         int disc = 0;
         if (rh_str_parse_disc(stored_name, &disc) && disc > 0 && disc < 100)
             rom->disc_no = disc;
-        if (options->match_dat && !name_is_archive(rules, stored_name))
-            match_rom(store, entry, rom, group->game, crc, size);
+        if (options->match_dat && (!archive_rom || inner_hashed))
+            match_rom(store, entry, rom, group->game, canon_crc, canon,
+                      canon_size > 0 ? canon_size : size);
 
         /* 命名策略：命中 DAT 且要求标准名时，在同一游戏目录内改名。
          * 目标已存在或改名失败就保留来源名，绝不覆盖其他文件。
@@ -3519,7 +3610,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         guint32 crc = 0;
         gint64 size = 0;
         gchar *sha1 = NULL;
-        err = copy_one(src, dst, &crc, &size, &sha1, NULL, &error);
+        err = copy_one(src, dst, &crc, &size, &sha1, NULL, NULL, NULL, &error);
         g_free(src);
         if (err == RH_OK) {
             remember_file(&writes, dst);
@@ -3579,7 +3670,7 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
         guint32 crc = 0;
         gint64 size = 0;
         gchar *sha1 = NULL;
-        err = copy_one(src, dst, &crc, &size, &sha1, NULL, &error);
+        err = copy_one(src, dst, &crc, &size, &sha1, NULL, NULL, NULL, &error);
         g_free(src);
         if (err == RH_OK) {
             remember_file(&writes, dst);
@@ -3706,7 +3797,8 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
             OverwriteItem *item = g_ptr_array_index(overwrites, i);
             err = store_rom_set_hashes(store, item->game_id, item->filename,
                                        item->size, item->crc32, item->sha1,
-                                       item->canon_sha1);
+                                       item->canon_sha1, item->canon_crc32,
+                                       item->canon_size);
         }
         for (guint gi = 0; err == RH_OK && gi < groups->len; gi++) {
             DestGroup *group = g_ptr_array_index(groups, gi);

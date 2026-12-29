@@ -327,6 +327,7 @@ RhPlatformRules *rh_platform_rules_load(const char *path, RhErr *out_err, gchar 
             *message = g_strdup_printf("无法读取规则文件: %s", path);
         return NULL;
     }
+    rh_str_normalize_config_text(content);
 
     RhPlatformRules *rules = g_new0(RhPlatformRules, 1);
     rules->platforms = g_ptr_array_new_with_free_func(platform_free);

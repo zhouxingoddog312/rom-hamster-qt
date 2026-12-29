@@ -346,10 +346,15 @@ void MainWindow::buildActions()
             this, tr("Front-end Specs"), tr("Specification:"), specs, 0, false, &ok);
         if (!ok || chosen.isEmpty())
             return;
+        const QString base = QFileInfo(chosen).completeBaseName();
         const QString target = QDir(guiFrontendsOverrideDir())
-                                   .filePath(QFileInfo(chosen).completeBaseName()
-                                             + QStringLiteral(".conf"));
-        ConfigEditorDialog dialog(ConfigKind::FrontendSpec, target, chosen,
+                                   .filePath(base + QStringLiteral(".conf"));
+        /* 「恢复出厂模板」必须拿出厂目录那份：chosen 可能已经是用户覆盖
+         * （用户目录优先），拿它当模板等于把用户文件复制给自己，点了没反应。 */
+        const QString factory =
+            guiDataFile(QStringLiteral("frontends/") + base + QStringLiteral(".conf"));
+        const QString templatePath = factory.isEmpty() ? chosen : factory;
+        ConfigEditorDialog dialog(ConfigKind::FrontendSpec, target, templatePath,
                                   tr("Front-end Specs"), this);
         dialog.exec();
     });
@@ -1188,8 +1193,14 @@ void MainWindow::startImport(const QStringList &directories)
         return;
     }
     if (m_rules == nullptr) {
-        QMessageBox::warning(this, tr("Import"),
-                             tr("Platform rules are not loaded; importing is unavailable."));
+        /* 规则文件语法错误时核心加载失败，这里只能提示怎么救回来：
+         * 编辑器保存时会给出「文件:行号」，也可以一键恢复出厂模板。 */
+        QMessageBox::warning(
+            this, tr("Import"),
+            tr("Platform rules are not loaded; importing is unavailable.\n\n"
+               "Open Settings ▸ Platform Rules to check the syntax, or click "
+               "“Restore Template” there to go back to the factory rules, then "
+               "restart the program."));
         return;
     }
 
