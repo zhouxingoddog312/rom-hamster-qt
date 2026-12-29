@@ -3544,22 +3544,21 @@ static EntryOutcome execute_entry(RhStore *store, const RhPlatformRules *rules,
          * 目标已存在或改名失败就保留来源名，绝不覆盖其他文件。
          * 共存已经改过名，不再叠加 DAT 改名。
          *
-         * DAT 里的 rom name 描述的是「包内文件」（如 xxx.nes）；压缩包本身
-         * 必须保留自己的容器后缀，否则会出现「内容是 zip、名字是 .nes」的
-         * 文件，播放器/导出都会认错格式。 */
+         * 统一规则：只取 DAT 标准名的「主干」，后缀沿用来源文件自己的。
+         * DAT 里的 rom name 描述的是包内文件（如 xxx.nes），若直接拿它改名，
+         * 压缩包会变成「内容是 zip、名字是 .nes」；裸文件后缀也可能被改成别的
+         * 格式（.unf/.nes 互换），都会让播放器/导出认错。 */
         if (!coexist && options->name_mode == RH_IMPORT_NAMES_DAT &&
             rom->dat_name != NULL && rom->dat_name[0] != '\0') {
+            gchar *container = rh_str_extension(stored_name);
+            gchar *stem = rh_str_stem(rom->dat_name);
             gchar *want = NULL;
-            if (archive_rom) {
-                gchar *container = rh_str_extension(stored_name);
-                gchar *stem = rh_str_stem(rom->dat_name);
-                if (container != NULL && stem != NULL && stem[0] != '\0')
-                    want = g_strconcat(stem, container, NULL);
-                g_free(container);
-                g_free(stem);
-            } else {
+            if (container != NULL && stem != NULL && stem[0] != '\0')
+                want = g_strconcat(stem, container, NULL);
+            else
                 want = g_strdup(rom->dat_name);
-            }
+            g_free(container);
+            g_free(stem);
 
             if (want != NULL && g_strcmp0(want, rom->filename) != 0) {
                 gchar *safe = rh_str_sanitize_component(want);
