@@ -225,6 +225,7 @@ if(RH_GUI)
         src/gui/dedup-dialog.cpp
         src/gui/trash-dialog.cpp
         src/gui/export-dialog.cpp
+        src/gui/progress-dialog.cpp
         src/gui/import-dups-dialog.cpp
         src/gui/import-confirm-dialog.cpp
         src/gui/config-editor-dialog.cpp

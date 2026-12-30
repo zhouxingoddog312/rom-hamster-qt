@@ -12,13 +12,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
 #include "config-paths.h"
+#include "progress-dialog.h"
 
 /* 下拉里显示规格里写的 name（如 EmulationStation），而不是文件名 es。
  * 读不出来时退回文件名，保证列表不会空白。 */
@@ -279,12 +279,11 @@ void ExportDialog::startExport()
     m_m3u->setEnabled(false);
     m_names->setEnabled(false);
 
-    m_progress = new QProgressDialog(tr("Exporting…"), QString(), 0, 0, this);
+    /* 不用 QProgressDialog：它在模态下 setValue() 会跑嵌套事件循环，
+     * finished 可能在更新进度时被派发、把进度框删掉，随后崩溃。 */
+    m_progress = new RhProgressDialog(tr("Exporting…"), 0, this);
     m_progress->setWindowTitle(tr("Export"));
-    m_progress->setWindowModality(Qt::WindowModal);
-    m_progress->setMinimumDuration(0);
-    m_progress->setAutoClose(false);
-    m_progress->setAutoReset(false);
+    m_progress->setMinimumSize(420, 0);
     m_progress->setCancelButton(nullptr);
     m_progress->show();
 
@@ -308,6 +307,10 @@ void ExportDialog::startExport()
 
 void ExportDialog::finishExport()
 {
+    /* 只处理一次：重复到达时进度框与线程都已收尾，再走一遍会用到空指针。 */
+    if (!m_running)
+        return;
+
     if (m_progress != nullptr) {
         m_progress->close();
         m_progress->deleteLater();

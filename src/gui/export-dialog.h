@@ -16,7 +16,7 @@
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
-class QProgressDialog;
+class RhProgressDialog;
 class QPushButton;
 
 /* 在独立线程里打开自己的库连接，避免跨线程共用 sqlite3。 */
@@ -78,7 +78,7 @@ private:
     QCheckBox *m_m3u = nullptr;
     QComboBox *m_names = nullptr;
     QPushButton *m_export = nullptr;
-    QProgressDialog *m_progress = nullptr;
+    RhProgressDialog *m_progress = nullptr;
     ExportThread *m_thread = nullptr;
     bool m_running = false;
 };

@@ -79,6 +79,8 @@ protected:
 private slots:
     void updateSelected();
     void deleteSelected();
+    /* 把用户自己放进 dats 目录、还没建索引的 DAT 索引进当前库。 */
+    void indexLocalDat();
     void cancel();
     void rowStatus(int row, const QString &text);
     void rowProgress(int row, int percent);
@@ -108,6 +110,7 @@ private:
     QProgressBar *m_progress = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_updateButton = nullptr;
+    QPushButton *m_indexButton = nullptr;
     QPushButton *m_deleteButton = nullptr;
     QPushButton *m_cancelButton = nullptr;
     QPushButton *m_closeButton = nullptr;

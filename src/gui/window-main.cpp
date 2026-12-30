@@ -54,6 +54,7 @@
 #include "import-confirm-dialog.h"
 #include "import-dups-dialog.h"
 #include "import-job.h"
+#include "progress-dialog.h"
 #include "model-games.h"
 #include "rh-version.h"
 #include "settings-dialog.h"
@@ -1897,13 +1898,11 @@ void MainWindow::startImport(const QStringList &directories)
                                       : RH_IMPORT_NAMES_ORIGINAL,
             this);
 
-        QProgressDialog *progress = new QProgressDialog(
-            tr("Importing…"), tr("Cancel"), 0, entries, this);
+        /* 与导出同理：QProgressDialog 在模态下会嵌套事件循环，
+         * 后台线程的 finished 可能在更新进度时就把进度框删掉。 */
+        RhProgressDialog *progress = new RhProgressDialog(
+            tr("Importing…"), entries, this);
         progress->setWindowTitle(tr("Import"));
-        progress->setWindowModality(Qt::WindowModal);
-        progress->setMinimumDuration(0);
-        progress->setAutoClose(false);
-        progress->setAutoReset(false);
         progress->setFixedSize(560, 170);
         progress->setValue(0);
         progress->show();
@@ -1915,7 +1914,7 @@ void MainWindow::startImport(const QStringList &directories)
                     if (!label.isEmpty())
                         progress->setLabelText(tr("Importing: %1").arg(label));
                 });
-        connect(progress, &QProgressDialog::canceled, exec, [this, exec, progress]() {
+        connect(progress, &RhProgressDialog::canceled, exec, [this, exec, progress]() {
             exec->cancel();
             progress->setLabelText(tr("Canceling…"));
             progress->setCancelButton(nullptr);

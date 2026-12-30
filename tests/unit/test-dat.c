@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "dat.h"
+#include "rh-path.h"
 #include "rh-test-main.h"
 #include "store.h"
 
@@ -696,10 +697,14 @@ static void test_reimport_unchanged(void)
     g_assert_cmpint(stats.entry_count, ==, 4);
     g_assert_false(stats.unchanged);
 
+    /* 文件已归档进缓存目录，索引记录的就是缓存里的那份。 */
+    gchar *cache_dir = rh_path_dat_cache_dir();
+    gchar *cached = g_build_filename(cache_dir, "again.dat", NULL);
+
     gchar *sha1_before = NULL;
     gint64 dat_id_before = 0;
     gint64 entries_before = 0;
-    g_assert_cmpint(store_dat_lookup(store, "gb", dat_path, &sha1_before,
+    g_assert_cmpint(store_dat_lookup(store, "gb", cached, &sha1_before,
                                      &dat_id_before, &entries_before), ==, RH_OK);
     g_assert_nonnull(sha1_before);
     g_assert_cmpint(entries_before, ==, 4);
@@ -717,7 +722,7 @@ static void test_reimport_unchanged(void)
     gchar *sha1_after = NULL;
     gint64 dat_id_after = 0;
     gint64 entries_after = 0;
-    g_assert_cmpint(store_dat_lookup(store, "gb", dat_path, &sha1_after,
+    g_assert_cmpint(store_dat_lookup(store, "gb", cached, &sha1_after,
                                      &dat_id_after, &entries_after), ==, RH_OK);
     g_assert_cmpstr(sha1_after, ==, sha1_before);
     g_assert_cmpint(dat_id_after, ==, dat_id_before);
@@ -748,7 +753,7 @@ static void test_reimport_unchanged(void)
     gchar *sha1_changed = NULL;
     gint64 dat_id_changed = 0;
     gint64 entries_changed = 0;
-    g_assert_cmpint(store_dat_lookup(store, "gb", dat_path, &sha1_changed,
+    g_assert_cmpint(store_dat_lookup(store, "gb", cached, &sha1_changed,
                                      &dat_id_changed, &entries_changed), ==, RH_OK);
     g_assert_cmpint(dat_id_changed, ==, dat_id_before);
     g_assert_cmpint(entries_changed, ==, 1);
@@ -759,6 +764,8 @@ static void test_reimport_unchanged(void)
     store_close(store);
     cleanup_dir(dir);
     g_free(dat_path);
+    g_free(cached);
+    g_free(cache_dir);
     g_free(dir);
 }
 
@@ -834,6 +841,85 @@ static void test_clrmamepro_text(void)
     g_free(dir);
 }
 
+/* 本地 DAT 导入后必须归档进缓存目录：库不再依赖外部路径，
+ * 同名不同内容不覆盖，同一内容只保留一条索引。 */
+static void test_import_copies_into_cache(void)
+{
+    gchar *cache = g_dir_make_tmp("romham-dat-cache-XXXXXX", NULL);
+    gchar *src = g_dir_make_tmp("romham-dat-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-dat-lib-XXXXXX", NULL);
+    g_setenv("ROM_HAMSTER_DAT_DIR", cache, TRUE);
+
+    RhStore *store = open_store_in(lib, NULL);
+    RhDatImportOptions options = { .platform = "nes" };
+    RhDatImportStats stats;
+
+    const char *dat_one =
+        "<?xml version=\"1.0\"?><datafile>"
+        "<header><name>Cache DAT</name></header>"
+        "<game name=\"G\"><rom name=\"g.nes\" size=\"3\" crc=\"352441c2\"/></game>"
+        "</datafile>";
+    gchar *outside = write_text(src, "cache-test.dat", dat_one);
+    rh_dat_import_stats_clear(&stats);
+    g_assert_cmpint(rh_dat_import(store, outside, &options, &stats), ==, RH_OK);
+    g_assert_cmpint(stats.entry_count, ==, 1);
+
+    RhErr err = RH_OK;
+    GPtrArray *rows = store_dat_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(rows->len, ==, 1);
+    const RhDatInfo *info = g_ptr_array_index(rows, 0);
+    gchar *copied = g_build_filename(cache, "cache-test.dat", NULL);
+    g_assert_cmpstr(info->path, ==, copied);
+    g_assert_true(g_file_test(copied, G_FILE_TEST_EXISTS));
+    g_ptr_array_unref(rows);
+
+    /* 同名不同内容 = 重导更新：覆盖归档，不产生 (2) 副本，记录仍是同一条。 */
+    const char *dat_two =
+        "<?xml version=\"1.0\"?><datafile>"
+        "<header><name>Cache DAT 2</name></header>"
+        "<game name=\"H\"><rom name=\"h.nes\" size=\"4\" crc=\"352441c2\"/></game>"
+        "</datafile>";
+    gchar *src2 = g_dir_make_tmp("romham-dat-src2-XXXXXX", NULL);
+    gchar *outside2 = write_text(src2, "cache-test.dat", dat_two);
+    g_assert_cmpint(rh_dat_import(store, outside2, &options, &stats), ==, RH_OK);
+    gchar *on_disk = NULL;
+    g_assert_true(g_file_get_contents(copied, &on_disk, NULL, NULL));
+    g_assert_cmpstr(on_disk, ==, dat_two);
+    g_free(on_disk);
+    rows = store_dat_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(rows->len, ==, 1);
+    g_ptr_array_unref(rows);
+
+    /* 同一份内容换个文件名再导入：旧归档记录被清掉，只留新的一份。 */
+    gchar *outside3 = write_text(src, "cache-test-copy.dat", dat_two);
+    g_assert_cmpint(rh_dat_import(store, outside3, &options, &stats), ==, RH_OK);
+    gchar *copied_copy = g_build_filename(cache, "cache-test-copy.dat", NULL);
+    rows = store_dat_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(rows->len, ==, 1);
+    const RhDatInfo *only = g_ptr_array_index(rows, 0);
+    g_assert_cmpstr(only->path, ==, copied_copy);
+    g_ptr_array_unref(rows);
+
+    store_close(store);
+    g_free(copied);
+    g_free(copied_copy);
+    g_free(outside);
+    g_free(outside2);
+    g_free(outside3);
+    cleanup_dir(cache);
+    cleanup_dir(src);
+    cleanup_dir(src2);
+    cleanup_dir(lib);
+    g_free(cache);
+    g_free(src);
+    g_free(src2);
+    g_free(lib);
+    g_unsetenv("ROM_HAMSTER_DAT_DIR");
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -847,5 +933,7 @@ int main(int argc, char **argv)
     g_test_add_func("/dat/invalid-bytes-escaped", test_invalid_bytes_escaped);
     g_test_add_func("/dat/disk-and-sample", test_disk_and_sample);
     g_test_add_func("/dat/reimport-unchanged", test_reimport_unchanged);
+    g_test_add_func("/dat/import-copies-into-cache",
+                    test_import_copies_into_cache);
     return g_test_run();
 }

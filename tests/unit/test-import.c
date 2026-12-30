@@ -494,13 +494,18 @@ static void test_execute(void)
                     ==, RH_OK);
     g_assert_cmpint(dat_stats.entry_count, ==, 1);
 
+    /* DAT 归档进缓存目录后，索引记录的是缓存里的那份。 */
+    gchar *dat_cache_dir = rh_path_dat_cache_dir();
+    gchar *cached_dat = g_build_filename(dat_cache_dir, "test.dat", NULL);
     gint64 dat_id = 0;
     gchar *stored_sha1 = NULL;
-    g_assert_cmpint(store_dat_lookup(store, "gb", dat_path, &stored_sha1,
+    g_assert_cmpint(store_dat_lookup(store, "gb", cached_dat, &stored_sha1,
                                      &dat_id, NULL), ==, RH_OK);
     g_assert_nonnull(stored_sha1);
     g_free(stored_sha1);
     g_assert_cmpint(dat_id, >, 0);
+    g_free(cached_dat);
+    g_free(dat_cache_dir);
 
     gint64 job_id = 0;
     g_assert_cmpint(store_job_create(store, "import", 1, &job_id), ==, RH_OK);

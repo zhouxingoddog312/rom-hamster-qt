@@ -7,6 +7,9 @@
 
 #include <glib/gstdio.h>
 
+#include "rh-hash.h"
+#include "rh-path.h"
+
 #define RH_DAT_DEFAULT_CHUNK (64u * 1024u)
 #define RH_DAT_DEFAULT_BATCH 2000u
 #define RH_DAT_SNIFF_BYTES   (64u * 1024u)
@@ -1065,9 +1068,150 @@ static void parse_state_clear(ParseState *state)
     reset_game(state);
 }
 
-RhErr rh_dat_import(RhStore *store, const char *path,
-                    const RhDatImportOptions *options,
-                    RhDatImportStats *out_stats)
+/* ===========================================================================
+ * 本地 DAT 归档：导入前统一放进缓存目录
+ * ========================================================================= */
+
+/* 两份文件内容是否相同：只比 SHA1，够用且不读第二遍到内存。 */
+static gboolean same_file_content(const char *a, const char *b)
+{
+    RhHashResult ha;
+    RhHashResult hb;
+    RhHashOptions opts = { .flags = RH_HASH_SHA1 };
+    if (rh_hash_file(a, &opts, &ha) != RH_OK)
+        return FALSE;
+    if (rh_hash_file(b, &opts, &hb) != RH_OK)
+        return FALSE;
+    return ha.has_sha1 && hb.has_sha1 && g_strcmp0(ha.sha1, hb.sha1) == 0;
+}
+
+/* 流式复制，先写 .part 再改名：中途失败不会留下半份 DAT。 */
+static RhErr copy_stream(const char *src, const char *dst)
+{
+    FILE *in = g_fopen(src, "rb");
+    if (in == NULL)
+        return RH_ERR_IO;
+    gchar *tmp = g_strconcat(dst, ".part", NULL);
+    FILE *out = g_fopen(tmp, "wb");
+    if (out == NULL) {
+        fclose(in);
+        g_free(tmp);
+        return RH_ERR_IO;
+    }
+
+    RhErr err = RH_OK;
+    gchar buf[64 * 1024];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            err = RH_ERR_IO;
+            break;
+        }
+    }
+    if (ferror(in))
+        err = RH_ERR_IO;
+    fclose(in);
+    if (fclose(out) != 0 && err == RH_OK)
+        err = RH_ERR_IO;
+    if (err == RH_OK && g_rename(tmp, dst) != 0)
+        err = RH_ERR_IO;
+    if (err != RH_OK)
+        g_remove(tmp);
+    g_free(tmp);
+    return err;
+}
+
+/*
+ * 本地 DAT 一律先复制进缓存目录再建索引：
+ *   - GUI 用户习惯把 .dat 直接丢进 dats 目录；
+ *   - CLI dat import 指向任意位置。
+ * 两种入口因此落在同一处，库不再依赖外部文件（移动/清理仓库不会丢索引来源）。
+ * 同名文件已存在时：内容相同直接复用，不同则加 (2)(3) 序号，不覆盖用户文件。
+ * 返回要索引的路径（新分配，调用方 g_free）；失败返回 NULL 并写 out_err。
+ */
+static gchar *cache_local_dat(const char *path, RhErr *out_err)
+{
+    *out_err = RH_OK;
+    gchar *dir = rh_path_dat_cache_dir();
+    gchar *abs = g_canonicalize_filename(path, NULL);
+    gchar *cache_abs = g_canonicalize_filename(dir, NULL);
+    gchar *prefix = g_strconcat(cache_abs, G_DIR_SEPARATOR_S, NULL);
+    const gboolean in_cache = g_str_has_prefix(abs, prefix);
+    g_free(prefix);
+    g_free(cache_abs);
+
+    if (in_cache) {
+        g_free(dir);
+        return abs;
+    }
+
+    if (g_mkdir_with_parents(dir, 0755) != 0) {
+        g_free(abs);
+        g_free(dir);
+        *out_err = RH_ERR_IO;
+        return NULL;
+    }
+
+    gchar *base = g_path_get_basename(abs);
+    gchar *target = g_build_filename(dir, base, NULL);
+    if (g_file_test(target, G_FILE_TEST_EXISTS) &&
+        same_file_content(abs, target)) {
+        /* 同一份内容已经归档：复用现有文件，不重复复制也不产生副本。 */
+        g_free(base);
+        g_free(abs);
+        g_free(dir);
+        return target;
+    }
+    /* 同名不同内容 = 用户重导了一份更新的 DAT：覆盖归档，保持「重导即替换」
+     * 的语义（与 dat update 一致），避免 dats 目录里堆积 (2)(3) 副本。 */
+
+    RhErr err = copy_stream(abs, target);
+    g_free(base);
+    g_free(abs);
+    g_free(dir);
+    if (err != RH_OK) {
+        g_free(target);
+        *out_err = err;
+        return NULL;
+    }
+    return target;
+}
+
+/*
+ * 同一个 DAT 内容只保留一条索引：旧版本把本地 DAT 索引在外部路径（如源码树
+ * fixtures 下），重新导入会把文件归档进 dats，于是同一内容出现两条记录。
+ * 成功导入后按 SHA1 清掉指向其他路径的同内容记录，让库收敛到缓存文件。
+ */
+static void drop_stale_dat_rows(RhStore *store, const char *platform,
+                                const char *keep_path)
+{
+    RhHashResult hash;
+    RhHashOptions opts = { .flags = RH_HASH_SHA1 };
+    if (rh_hash_file(keep_path, &opts, &hash) != RH_OK || !hash.has_sha1)
+        return;
+
+    RhErr err = RH_OK;
+    GPtrArray *rows = store_dat_list(store, &err);
+    if (err != RH_OK) {
+        g_ptr_array_unref(rows);
+        return;
+    }
+    for (guint i = 0; i < rows->len; i++) {
+        const RhDatInfo *info = g_ptr_array_index(rows, i);
+        if (g_strcmp0(info->platform, platform) != 0)
+            continue;
+        if (g_strcmp0(info->path, keep_path) == 0)
+            continue;
+        if (g_strcmp0(info->file_sha1, hash.sha1) != 0)
+            continue;
+        (void)store_dat_abort(store, info->id);
+    }
+    g_ptr_array_unref(rows);
+}
+
+static RhErr dat_import_file(RhStore *store, const char *path,
+                             const RhDatImportOptions *options,
+                             RhDatImportStats *out_stats)
 {
     RhDatImportStats stats;
     rh_dat_import_stats_clear(&stats);
@@ -1314,8 +1458,36 @@ RhErr rh_dat_import(RhStore *store, const char *path,
     decoder_clear(&dec);
     fclose(fp);
 
+    if (err == RH_OK) {
+        /* 同一份 DAT 内容只留一条索引：清掉旧版本索在外部路径的记录，
+         * 让库收敛到缓存目录中的这一份。 */
+        drop_stale_dat_rows(store, options->platform, path);
+        (void)store_games_reapply_dat_status(store, options->platform, NULL);
+    }
+
     if (out_stats != NULL)
         *out_stats = stats;
+    return err;
+}
+
+RhErr rh_dat_import(RhStore *store, const char *path,
+                    const RhDatImportOptions *options,
+                    RhDatImportStats *out_stats)
+{
+    /* 参数校验在实现里重复一次也没关系：非法参数时不该去复制文件。 */
+    if (store == NULL || path == NULL || options == NULL ||
+        options->platform == NULL || options->platform[0] == '\0')
+        return RH_ERR_INVALID;
+    if (!g_utf8_validate(path, -1, NULL))
+        return RH_ERR_INVALID;
+
+    RhErr copy_err = RH_OK;
+    gchar *index_path = cache_local_dat(path, &copy_err);
+    if (index_path == NULL)
+        return copy_err != RH_OK ? copy_err : RH_ERR_IO;
+
+    RhErr err = dat_import_file(store, index_path, options, out_stats);
+    g_free(index_path);
     return err;
 }
 

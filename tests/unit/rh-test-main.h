@@ -10,8 +10,29 @@
 #define RH_TEST_MAIN_H
 
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include "rh-path.h"
+
+/* 退出时清掉本次运行用的临时 DAT 缓存目录。 */
+static inline void rh_test_dat_cache_cleanup(void) G_GNUC_UNUSED;
+static inline void rh_test_dat_cache_cleanup(void)
+{
+    const char *dir = g_getenv("ROM_HAMSTER_DAT_DIR");
+    if (dir == NULL)
+        return;
+    GDir *d = g_dir_open(dir, 0, NULL);
+    if (d != NULL) {
+        const gchar *name;
+        while ((name = g_dir_read_name(d)) != NULL) {
+            gchar *path = g_build_filename(dir, name, NULL);
+            g_remove(path);
+            g_free(path);
+        }
+        g_dir_close(d);
+    }
+    g_rmdir(dir);
+}
 
 static inline void rh_test_init(int *argc, char ***argv)
 {
@@ -33,6 +54,20 @@ static inline void rh_test_init(int *argc, char ***argv)
 #endif
 
     g_test_init(argc, argv, NULL);
+
+    /*
+     * DAT 导入会把文件归档进缓存目录（rh_path_dat_cache_dir）。测试必须用
+     * 临时目录，否则会往用户真实的 %LOCALAPPDATA%\rom-hamster\dats 里塞文件。
+     */
+    if (g_getenv("ROM_HAMSTER_DAT_DIR") == NULL) {
+        gchar *dir = g_build_filename(g_get_tmp_dir(),
+                                      "romham-dat-cache-XXXXXX", NULL);
+        if (g_mkdtemp(dir) != NULL) {
+            g_setenv("ROM_HAMSTER_DAT_DIR", dir, TRUE);
+            g_atexit(rh_test_dat_cache_cleanup);
+        }
+        g_free(dir);
+    }
 }
 
 #endif /* RH_TEST_MAIN_H */

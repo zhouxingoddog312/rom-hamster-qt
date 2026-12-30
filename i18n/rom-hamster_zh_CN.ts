@@ -105,6 +105,65 @@ Save anyway?</source>
 <context>
     <name>DatDialog</name>
     <message>
+        <location filename="../src/gui/dat-dialog.cpp" line="+1"/>
+        <source>Index Local DAT</source>
+        <translation>索引本地 DAT</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Build library index for DAT files placed in the DAT folder but not indexed yet.</source>
+        <translation>为放入 DAT 目录但尚未建索引的 DAT 建立库索引。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The DAT folder does not exist yet: %1</source>
+        <translation>DAT 目录还不存在：%1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No platform list is available. Reload the DAT sources first.</source>
+        <translation>没有可用的平台列表，请先重新加载 DAT 源。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Cannot open the library: %1</source>
+        <translation>无法打开库：%1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Specify Platform</source>
+        <translation>指定平台</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1
+
+Choose the platform this DAT belongs to.</source>
+        <translation>%1
+
+选择这个 DAT 所属的平台。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 → %2 (%3 entries)</source>
+        <translation>%1 → %2（%3 条）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 → failed: %2</source>
+        <translation>%1 → 失败：%2</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Indexed %1 DAT file(s); %2 already indexed, %3 skipped, %4 failed.</source>
+        <translation>已索引 %1 个 DAT 文件；%2 个已索引、%3 个跳过、%4 个失败。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Library index updated from the DAT folder.</source>
+        <translation>已按 DAT 目录更新库索引。</translation>
+    </message>
+    <message>
         <location filename="../src/gui/dat-dialog.cpp" line="+173"/>
         <location line="+134"/>
         <location line="+80"/>
@@ -2513,4 +2572,12 @@ Choose a library directory to get started — rom-hamster will create its databa
         <translation>发现新版本 %1，是否打开下载页？</translation>
     </message>
 </context>
+    <context>
+        <name>RhProgressDialog</name>
+        <message>
+            <location filename="../src/gui/progress-dialog.cpp" line="+1"/>
+            <source>Cancel</source>
+            <translation>取消</translation>
+        </message>
+    </context>
 </TS>

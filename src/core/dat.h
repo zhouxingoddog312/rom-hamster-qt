@@ -77,6 +77,11 @@ void rh_dat_import_stats_clear(RhDatImportStats *stats);
  * 结构错误不整体失败：能解析的部分照常入库，out_stats->xml_error 为 TRUE；
  * 一条都没解析出来时返回 RH_ERR_INVALID。
  *
+ * 本地文件先复制进缓存目录（rh_path_dat_cache_dir）再建索引：GUI 用户把
+ * .dat 直接放进 dats 目录、CLI 指向任意路径，最终都索引缓存里的那份，
+ * 库不再依赖外部文件；同名不同内容时加 (2)(3) 序号，不覆盖已有文件。
+ * 同一内容若已索引在别处，导入成功后清掉旧路径的记录，只保留一条。
+ *
  * 同一 (platform, path) 重复导入是替换语义，dats.id 保持不变，
  * 已写入的 roms.dat_id 仍然有效。文件内容哈希在解析时顺带计算；
  * 若与库中记录一致且未指定 force，则直接返回（stats.unchanged = TRUE），

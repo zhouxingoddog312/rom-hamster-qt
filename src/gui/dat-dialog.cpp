@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLocale>
@@ -284,6 +285,11 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     connect(openDirButton, &QPushButton::clicked, this, [this]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_dir));
     });
+    /* 与命令行 dat import 对等：放进 dats 目录的文件在这里补建索引。 */
+    m_indexButton = new QPushButton(tr("Index Local DAT"), this);
+    m_indexButton->setToolTip(
+        tr("Build library index for DAT files placed in the DAT folder but "
+           "not indexed yet."));
     m_cancelButton = new QPushButton(tr("Cancel Download"), this);
     m_closeButton = new QPushButton(tr("Close"), this);
     m_closeButton->setToolTip(tr("Close this window."));
@@ -294,6 +300,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_updateButton);
     buttons->addWidget(m_deleteButton);
+    buttons->addWidget(m_indexButton);
     buttons->addWidget(openDirButton);
     buttons->addStretch();
     buttons->addWidget(m_cancelButton);
@@ -309,6 +316,7 @@ DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
 
     connect(m_updateButton, &QPushButton::clicked, this, &DatDialog::updateSelected);
     connect(m_deleteButton, &QPushButton::clicked, this, &DatDialog::deleteSelected);
+    connect(m_indexButton, &QPushButton::clicked, this, &DatDialog::indexLocalDat);
     connect(m_cancelButton, &QPushButton::clicked, this, &DatDialog::cancel);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
     connect(m_selectAll, &QCheckBox::clicked, this, [this](bool checked) {
@@ -479,6 +487,139 @@ void DatDialog::updateSelected()
         return;
     }
     start(false, true, rows);
+}
+
+/* 用户自己放进 dats 目录的 DAT：补建索引。与 CLI 的 dat import 等价，
+ * 只是平台从清单里推断、推断不出时让用户选。 */
+void DatDialog::indexLocalDat()
+{
+    QDir dir(m_dir);
+    if (!dir.exists()) {
+        QMessageBox::information(
+            this, tr("DAT Sources"),
+            tr("The DAT folder does not exist yet: %1")
+                .arg(QDir::toNativeSeparators(m_dir)));
+        return;
+    }
+
+    QStringList platforms;
+    for (guint i = 0; m_sources != nullptr && i < m_sources->len; i++) {
+        const RhDatSource *source = static_cast<const RhDatSource *>(
+            g_ptr_array_index(m_sources, i));
+        const QString platform = QString::fromUtf8(source->platform);
+        if (!platform.isEmpty() && !platforms.contains(platform))
+            platforms.append(platform);
+    }
+    platforms.sort();
+    if (platforms.isEmpty()) {
+        QMessageBox::information(
+            this, tr("DAT Sources"),
+            tr("No platform list is available. Reload the DAT sources first."));
+        return;
+    }
+
+    RhErr err = RH_OK;
+    const QByteArray db = m_dbPath.toUtf8();
+    RhStore *store = store_open(db.constData(), &err);
+    if (store == nullptr) {
+        QMessageBox::warning(this, tr("DAT Sources"),
+                             tr("Cannot open the library: %1")
+                                 .arg(QString::fromUtf8(rh_err_str(err))));
+        return;
+    }
+
+    /* 已经索引过的路径不再重复导入。 */
+    QStringList indexed;
+    GPtrArray *rows = store_dat_list(store, &err);
+    if (err == RH_OK) {
+        for (guint i = 0; i < rows->len; i++) {
+            const RhDatInfo *info = static_cast<const RhDatInfo *>(
+                g_ptr_array_index(rows, i));
+            if (info->path != nullptr)
+                indexed.append(QDir::cleanPath(QString::fromUtf8(info->path)));
+        }
+    }
+    g_ptr_array_unref(rows);
+
+    const QFileInfoList files = dir.entryInfoList(
+        {QStringLiteral("*.dat"), QStringLiteral("*.xml")}, QDir::Files,
+        QDir::Name);
+
+    int imported = 0;
+    int failed = 0;
+    int skipped = 0;
+    int already = 0;
+    QStringList details;
+    for (const QFileInfo &file : files) {
+        const QString abs = QDir::cleanPath(file.absoluteFilePath());
+        if (indexed.contains(abs, Qt::CaseInsensitive)) {
+            already++;
+            continue;
+        }
+
+        /* 清单里有同名文件时用它的平台做默认值；否则默认第一项，由用户确认。 */
+        QString guess;
+        for (guint i = 0; m_sources != nullptr && i < m_sources->len; i++) {
+            const RhDatSource *source = static_cast<const RhDatSource *>(
+                g_ptr_array_index(m_sources, i));
+            if (source->file != nullptr &&
+                QString::fromUtf8(source->file)
+                        .compare(file.fileName(), Qt::CaseInsensitive) == 0) {
+                guess = QString::fromUtf8(source->platform);
+                break;
+            }
+        }
+        if (guess.isEmpty())
+            guess = platforms.first();
+
+        bool ok = false;
+        const QString platform = QInputDialog::getItem(
+            this, tr("Specify Platform"),
+            tr("%1\n\nChoose the platform this DAT belongs to.")
+                .arg(file.fileName()),
+            platforms, platforms.indexOf(guess), false, &ok);
+        if (!ok || platform.isEmpty()) {
+            skipped++;
+            continue;
+        }
+
+        QByteArray platformUtf8 = platform.toUtf8();
+        QByteArray pathUtf8 = abs.toUtf8();
+        RhDatImportOptions options = {0};
+        options.platform = platformUtf8.constData();
+        RhDatImportStats stats;
+        rh_dat_import_stats_clear(&stats);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const RhErr rc = rh_dat_import(store, pathUtf8.constData(), &options,
+                                       &stats);
+        QApplication::restoreOverrideCursor();
+        if (rc == RH_OK) {
+            imported++;
+            details << tr("%1 → %2 (%3 entries)")
+                           .arg(file.fileName(), platform)
+                           .arg(stats.entry_count);
+        } else {
+            failed++;
+            details << tr("%1 → failed: %2")
+                           .arg(file.fileName(),
+                                QString::fromUtf8(rh_err_str(rc)));
+        }
+    }
+
+    store_close(store);
+
+    QString summary = tr("Indexed %1 DAT file(s); %2 already indexed, "
+                         "%3 skipped, %4 failed.")
+                          .arg(imported).arg(already).arg(skipped).arg(failed);
+    if (!details.isEmpty())
+        summary += QStringLiteral("\n\n") + details.join(QLatin1Char('\n'));
+    QMessageBox::information(this, tr("Index Local DAT"), summary);
+
+    if (imported > 0) {
+        populate();
+        m_status->setText(tr("Library index updated from the DAT folder."));
+        emit datIndexed();
+    }
 }
 
 void DatDialog::deleteSelected()
@@ -665,6 +806,7 @@ void DatDialog::setRunning(bool running)
     /* 下载中只保留「取消下载」和「后台运行」：后台运行 = 窗口隐藏、下载继续，
      * 取消 = 真中止。空闲时右下角按钮就是普通的关闭。 */
     m_cancelButton->setEnabled(running);
+    m_indexButton->setEnabled(!running);
     m_closeButton->setEnabled(true);
     m_closeButton->setText(running ? tr("Run in Background") : tr("Close"));
     m_closeButton->setToolTip(
