@@ -8,6 +8,8 @@
 #include "rh-fname.h"
 #include "rh-hash.h"
 #include "rh-str.h"
+#include "rh-archive.h"
+#include "classify.h"
 
 static const char *const snes_exts[] = {
     ".smc", ".sfc", ".fig", ".swc", ".bs"
@@ -319,17 +321,87 @@ RhErr rh_dedup_report(RhStore *store, const RhDedupOptions *options,
     return RH_OK;
 }
 
+static gboolean hash_equal_nonempty(const gchar *a, const gchar *b)
+{
+    return a != NULL && a[0] != '\0' && b != NULL && b[0] != '\0' &&
+           g_strcmp0(a, b) == 0;
+}
+
+gboolean rh_dedup_hashes_overlap(const char *whole_a, const char *canon_a,
+                                 const char *whole_b, const char *canon_b)
+{
+    return hash_equal_nonempty(whole_a, whole_b) ||
+           hash_equal_nonempty(whole_a, canon_b) ||
+           hash_equal_nonempty(canon_a, whole_b) ||
+           hash_equal_nonempty(canon_a, canon_b);
+}
+
+/* 与导入落盘时的 canon 口径一致：只有包内恰好一个 ROM 时才取包内摘要。
+ * 多 ROM/混装包返回 NULL，不会为了查重解压整个大压缩包。 */
+static gchar *archive_single_rom_entry(const RhPlatformRules *rules,
+                                       const gchar *archive_path)
+{
+    RhArchiveList *list = NULL;
+    if (rh_archive_list(archive_path, &list) != RH_OK || list == NULL)
+        return NULL;
+
+    gchar *found = NULL;
+    for (guint i = 0; i < list->entries->len; i++) {
+        RhArchiveEntry *item = g_ptr_array_index(list->entries, i);
+        if (item->is_dir)
+            continue;
+        RhClassifyResult *result = rh_classify_file(rules, item->pathname);
+        gboolean is_rom = result != NULL && result->kind == RH_CLASSIFY_ROM;
+        rh_classify_result_free(result);
+        if (!is_rom)
+            continue;
+        if (found != NULL) {
+            g_free(found);
+            found = NULL;
+            break;
+        }
+        found = g_strdup(item->pathname);
+    }
+    rh_archive_list_free(list);
+    return found;
+}
+
+static void apply_archive_canon(const RhPlatformRules *rules,
+                                const gchar *path, const gchar *filename,
+                                gchar **canon)
+{
+    if (rules == NULL || canon == NULL ||
+        !rh_platform_is_archive(rules, filename))
+        return;
+    gchar *inner = archive_single_rom_entry(rules, path);
+    if (inner == NULL)
+        return;
+
+    guint32 inner_crc = 0;
+    gint64 inner_size = 0;
+    gchar *inner_sha1 = NULL;
+    if (rh_archive_hash_entry(path, inner, &inner_crc, &inner_sha1,
+                              &inner_size) == RH_OK) {
+        g_free(*canon);
+        *canon = g_strdup(inner_sha1);
+    }
+    g_free(inner_sha1);
+    g_free(inner);
+}
+
 RhErr rh_dedup_check_file(RhStore *store, const char *root,
                           const char *abs_path, const char *platform,
                           const char *rel_name, RhDupMember **out_match)
 {
     return rh_dedup_check_file_ex(store, root, abs_path, platform, rel_name,
-                                  out_match, NULL, NULL, NULL);
+                                  NULL, out_match, NULL, NULL, NULL);
 }
 
 RhErr rh_dedup_check_file_ex(RhStore *store, const char *root,
                              const char *abs_path, const char *platform,
-                             const char *rel_name, RhDupMember **out_match,
+                             const char *rel_name,
+                             const RhPlatformRules *rules,
+                             RhDupMember **out_match,
                              gchar **out_whole_sha1,
                              gchar **out_canon_sha1,
                              gint64 *out_size)
@@ -358,6 +430,9 @@ RhErr rh_dedup_check_file_ex(RhStore *store, const char *root,
         g_free(canon);
         return err;
     }
+    /* 压缩包整包摘要用于识别同一个 zip，包内单 ROM 摘要用于识别 zip 与
+     * 解压出来的同一个游戏；库内与批次内匹配都用这两种口径交叉比较。 */
+    apply_archive_canon(rules, abs_path, rh_str_basename(name), &canon);
     if (out_whole_sha1 != NULL)
         *out_whole_sha1 = g_strdup(whole.sha1);
     if (out_canon_sha1 != NULL)
@@ -433,12 +508,8 @@ RhErr rh_dedup_check_file_ex(RhStore *store, const char *root,
                 continue;
         }
 
-        const gchar *key = candidate->canon_sha1 != NULL &&
-                           candidate->canon_sha1[0] != '\0'
-                               ? candidate->canon_sha1
-                               : candidate->sha1;
-        if (g_strcmp0(key, canon) == 0 ||
-            g_strcmp0(candidate->sha1, whole.sha1) == 0) {
+        if (rh_dedup_hashes_overlap(candidate->sha1, candidate->canon_sha1,
+                                    whole.sha1, canon)) {
             *out_match = copy_member(candidate);
             break;
         }

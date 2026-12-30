@@ -463,34 +463,25 @@ void DetailWindow::buildContent()
     addRow(tr("Players"), game->players > 0 ? QString::number(game->players) : QString());
     addRow(tr("Region"), QString::fromUtf8(game->region != nullptr ? game->region : ""));
     addRow(tr("Rating"), game->rating > 0.0 ? QString::number(game->rating, 'f', 2) : QString());
-    /* 没有任何 ROM 行时 rom_format 的默认值 raw 没有意义，显示“未知”；
-     * 有 ROM 后按容器后缀/真实格式显示。 */
-    QString romFormat;
-    if (m_detail != nullptr && m_detail->roms != nullptr
-        && m_detail->roms->len > 0) {
-        romFormat = QString::fromUtf8(
-            game->rom_format != nullptr ? game->rom_format : "");
-        if (romFormat.isEmpty() || romFormat == QLatin1String("raw")) {
-            const RhRomFile *first = static_cast<const RhRomFile *>(
-                g_ptr_array_index(m_detail->roms, 0));
+    /* rom_format 的 raw 是内部枚举（非容器），直接拿给用户看没有信息量。
+     * 元数据按实际 ROM 后缀显示；同一游戏同时有裸文件与压缩包时如实列出
+     * 两种格式，例如 nes + zip。 */
+    QStringList romFormats;
+    if (m_detail != nullptr && m_detail->roms != nullptr) {
+        for (guint i = 0; i < m_detail->roms->len; i++) {
+            const auto *rom = static_cast<const RhRomFile *>(
+                g_ptr_array_index(m_detail->roms, i));
             const QString suffix =
-                first->filename != nullptr
-                    ? QFileInfo(QString::fromUtf8(first->filename)).suffix().toLower()
+                rom->filename != nullptr
+                    ? QFileInfo(QString::fromUtf8(rom->filename)).suffix().toLower()
                     : QString();
-            if (suffix == QLatin1String("zip") || suffix == QLatin1String("7z")
-                || suffix == QLatin1String("chd") || suffix == QLatin1String("cso")
-                || suffix == QLatin1String("wbfs") || suffix == QLatin1String("iso")
-                || suffix == QLatin1String("rvz") || suffix == QLatin1String("gcz")
-                || suffix == QLatin1String("ciso") || suffix == QLatin1String("3ds")
-                || suffix == QLatin1String("3dz") || suffix == QLatin1String("cci")
-                || suffix == QLatin1String("cxi"))
-                romFormat = suffix;
-            else if (romFormat.isEmpty())
-                romFormat = QStringLiteral("raw");
+            const QString format = suffix.isEmpty() ? QStringLiteral("raw") : suffix;
+            if (!romFormats.contains(format))
+                romFormats.append(format);
         }
-    } else {
-        romFormat = tr("Unknown");
     }
+    const QString romFormat = romFormats.isEmpty()
+        ? tr("Unknown") : romFormats.join(QStringLiteral(" + "));
     addRow(tr("ROM Format"), romFormat);
     /* rom_status 是 DAT 校验结论，直接显示 good/baddump/unknown 用户看不懂 */
     QString romStatus = QString::fromUtf8(game->rom_status != nullptr ? game->rom_status : "");

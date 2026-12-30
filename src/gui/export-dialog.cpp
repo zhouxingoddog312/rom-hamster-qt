@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
@@ -127,6 +128,13 @@ ExportDialog::ExportDialog(const QString &dbPath, const QString &root,
     auto *outRow = new QHBoxLayout();
     m_output = new QLineEdit(this);
     m_output->setPlaceholderText(tr("Choose an output directory…"));
+    /* 导出与导入采用同一套可预期规则：优先回到上次同用途目录；
+     * 首次使用才回退到文档目录。 */
+    QSettings settings;
+    const QString lastOutput =
+        settings.value(QStringLiteral("export/lastOutputDir")).toString();
+    if (!lastOutput.isEmpty())
+        m_output->setText(QDir::toNativeSeparators(lastOutput));
     outRow->addWidget(m_output, 1);
     auto *browseOutput = new QPushButton(tr("Browse"), this);
     outRow->addWidget(browseOutput);
@@ -175,14 +183,21 @@ ExportDialog::~ExportDialog()
 
 void ExportDialog::chooseSpec()
 {
-    const QString start = m_spec->count() > 0
+    QSettings settings;
+    const QString lastSpecDir =
+        settings.value(QStringLiteral("export/lastSpecDir")).toString();
+    QString start = m_spec->count() > 0
         ? QFileInfo(m_spec->currentData().toString()).absolutePath()
-        : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        : lastSpecDir;
+    if (start.isEmpty() || !QFileInfo(start).isDir())
+        start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const QString path = QFileDialog::getOpenFileName(
         this, tr("Select Front-end Specification"), start,
         tr("Front-end specs (*.conf);;All files (*)"));
     if (path.isEmpty())
         return;
+    settings.setValue(QStringLiteral("export/lastSpecDir"),
+                      QFileInfo(path).absolutePath());
 
     int index = m_spec->findData(path);
     if (index < 0) {
@@ -195,13 +210,17 @@ void ExportDialog::chooseSpec()
 
 void ExportDialog::chooseOutput()
 {
-    const QString start = m_output->text().isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-        : m_output->text();
+    QString start = QDir::fromNativeSeparators(m_output->text().trimmed());
+    if (start.isEmpty() || !QFileInfo(start).isDir())
+        start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const QString dir = QFileDialog::getExistingDirectory(
         this, tr("Select Export Output Directory"), start);
-    if (!dir.isEmpty())
-        m_output->setText(QDir::toNativeSeparators(dir));
+    if (dir.isEmpty())
+        return;
+    m_output->setText(QDir::toNativeSeparators(dir));
+    QSettings settings;
+    settings.setValue(QStringLiteral("export/lastOutputDir"),
+                      QDir::fromNativeSeparators(dir));
 }
 
 void ExportDialog::startExport()
@@ -246,6 +265,10 @@ void ExportDialog::startExport()
                                  .arg(QDir::toNativeSeparators(outputDir)));
         return;
     }
+
+    /* 即使目录是手工输入而不是通过选择器选的，下次也从这里开始。 */
+    QSettings settings;
+    settings.setValue(QStringLiteral("export/lastOutputDir"), outputDir);
 
     m_running = true;
     m_export->setEnabled(false);

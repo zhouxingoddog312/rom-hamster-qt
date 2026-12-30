@@ -5,16 +5,42 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <new>
 
 namespace {
+
+QString importPickerStartDir()
+{
+    /* 与主窗口导入一致：优先上次导入来源，首次回退文档目录，避免 Qt
+     * 按进程当前目录随机选择起点。 */
+    QSettings settings;
+    const QString last = settings.value(QStringLiteral("import/lastSource")).toString();
+    if (!last.isEmpty() && QFileInfo(last).isDir())
+        return last;
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+}
+
+void rememberImportPicker(const QString &path)
+{
+    if (path.isEmpty())
+        return;
+    const QFileInfo info(path);
+    const QString dir = info.isDir() ? path : info.absolutePath();
+    if (!dir.isEmpty()) {
+        QSettings settings;
+        settings.setValue(QStringLiteral("import/lastSource"), dir);
+    }
+}
 
 struct QtUiState {
     QWidget      *parent = nullptr;
@@ -116,9 +142,12 @@ GPtrArray *on_pick_files(void *ud, const char *title, int multiple)
     QtUiState *state = static_cast<QtUiState *>(ud);
     QStringList files = QFileDialog::getOpenFileNames(
         state != nullptr ? state->parent : nullptr,
-        title != nullptr ? QString::fromUtf8(title) : QString());
+        title != nullptr ? QString::fromUtf8(title) : QString(),
+        importPickerStartDir());
     if (!multiple && files.size() > 1)
         files = files.mid(0, 1);
+    if (!files.isEmpty())
+        rememberImportPicker(files.first());
 
     GPtrArray *result = g_ptr_array_new_with_free_func(g_free);
     for (const QString &file : files)
@@ -131,7 +160,10 @@ char *on_pick_dir(void *ud, const char *title)
     QtUiState *state = static_cast<QtUiState *>(ud);
     QString dir = QFileDialog::getExistingDirectory(
         state != nullptr ? state->parent : nullptr,
-        title != nullptr ? QString::fromUtf8(title) : QString());
+        title != nullptr ? QString::fromUtf8(title) : QString(),
+        importPickerStartDir());
+    if (!dir.isEmpty())
+        rememberImportPicker(dir);
     return dir.isEmpty() ? nullptr : g_strdup(dir.toUtf8().constData());
 }
 

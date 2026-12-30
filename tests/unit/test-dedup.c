@@ -816,11 +816,28 @@ static void test_platform_scoped_groups(void)
     g_free(c);
 }
 
+static void test_hash_overlap(void)
+{
+    /* zip 的 canon 是包内完整 ROM，带头裸文件的 whole 是同一摘要、canon
+     * 则是去头摘要；交叉组合必须命中，不能只比较同名字段。 */
+    g_assert_true(rh_dedup_hashes_overlap("zip-whole", "inner-full",
+                                          "inner-full", "raw-tail"));
+    g_assert_true(rh_dedup_hashes_overlap("zip-whole", "inner-full",
+                                          "other", "zip-whole"));
+    g_assert_true(rh_dedup_hashes_overlap(NULL, "inner-full",
+                                          "inner-full", NULL));
+    g_assert_false(rh_dedup_hashes_overlap("zip-whole", "inner-full",
+                                           "other", "raw-tail"));
+    g_assert_false(rh_dedup_hashes_overlap("", NULL, "", NULL));
+    g_assert_false(rh_dedup_hashes_overlap(NULL, NULL, NULL, NULL));
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
     g_test_add_func("/dedup/header-skip", test_header_skip);
     g_test_add_func("/dedup/hash-skip", test_hash_skip);
+    g_test_add_func("/dedup/hash-overlap", test_hash_overlap);
     g_test_add_func("/dedup/report-and-backfill", test_report_and_backfill);
     g_test_add_func("/dedup/check-file", test_check_file);
     g_test_add_func("/dedup/platform-scoped-groups", test_platform_scoped_groups);

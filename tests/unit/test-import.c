@@ -2335,6 +2335,131 @@ static void test_multidisc_dup_set_classification(void)
     g_ptr_array_free(entry.roms, TRUE);
 }
 
+/* DAT 命中包内 ROM 后，zip 行的整文件 SHA1 仍必须是磁盘 zip 自身的摘要；
+ * 否则同 zip 再导入无法被查重识别。 */
+static void test_zip_dat_reimport_keeps_whole_hash(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+
+    gchar *zip = g_build_filename(src, "gb", "Tetris (World).zip", NULL);
+    gchar *parent = g_path_get_dirname(zip);
+    g_mkdir_with_parents(parent, 0755);
+    g_free(parent);
+    const gchar *members[] = { "Tetris (World).gb", NULL };
+    build_zip(zip, members);
+    g_free(zip);
+
+    /* 条目内容是 abc：整文件与包内 ROM 的 DAT 摘要都按它填写。 */
+    write_file(lib, "zip.dat",
+               "<?xml version=\"1.0\"?><datafile>"
+               "<header><name>Zip DAT</name></header>"
+               "<game name=\"Tetris\"><rom name=\"Tetris (World).gb\" size=\"3\" "
+               "crc=\"352441c2\" "
+               "sha1=\"a9993e364706816aba3e25717850c26c9cd0d89d\"/>"
+               "</game></datafile>");
+    RhStore *store = open_store_at(lib);
+    gchar *dat_path = g_build_filename(lib, "zip.dat", NULL);
+    RhDatImportOptions dat_options = { .platform = "gb" };
+    RhDatImportStats dat_stats;
+    g_assert_cmpint(rh_dat_import(store, dat_path, &dat_options, &dat_stats),
+                    ==, RH_OK);
+    g_free(dat_path);
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    RhImportExecOptions options = {0};
+    options.root = lib;
+    options.source_dir = src;
+    options.match_dat = TRUE;
+    RhImportExecStats stats;
+    g_assert_cmpint(rh_import_execute(store, rules, plan, &options, &stats),
+                    ==, RH_OK);
+    g_assert_cmpuint(stats.imported, ==, 1);
+    rh_import_plan_free(plan);
+
+    RhGameFilter filter = {0};
+    GPtrArray *games = store_games_list(store, &filter, &err);
+    g_assert_cmpuint(games->len, ==, 1);
+    const RhGame *game = g_ptr_array_index(games, 0);
+    GPtrArray *roms = store_roms_for_game(store, game->id, &err);
+    g_assert_cmpuint(roms->len, ==, 1);
+    const RhRomFile *rom = g_ptr_array_index(roms, 0);
+    gchar *stored = g_build_filename(lib, game->dir_path, rom->filename, NULL);
+    RhHashResult disk_hash;
+    RhHashOptions hash_options = { .flags = RH_HASH_CRC32 | RH_HASH_SHA1 };
+    g_assert_cmpint(rh_hash_file(stored, &hash_options, &disk_hash), ==, RH_OK);
+    g_assert_cmpstr(rom->sha1, ==, disk_hash.sha1);
+    g_assert_cmpstr(rom->canon_sha1, ==,
+                    "a9993e364706816aba3e25717850c26c9cd0d89d");
+    g_free(stored);
+    g_ptr_array_unref(roms);
+    g_ptr_array_unref(games);
+
+    RhImportPlan *again = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(again, store, lib, rules,
+                                                     &err), ==, RH_OK);
+    RhImportPlanEntry *entry = find_entry(again, "Tetris (World)");
+    g_assert_nonnull(entry);
+    g_assert_cmpuint(entry->dups->len, ==, 1);
+    RhImportDup *dup = g_ptr_array_index(entry->dups, 0);
+    g_assert_false(dup->from_batch);
+    g_assert_cmpstr(dup->existing_filename, ==, "Tetris (World).zip");
+    rh_import_plan_free(again);
+
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
+/* 同批次的单 ROM zip 与解压出的裸 ROM 也是重复，不只识别 zip↔zip。 */
+static void test_batch_archive_raw_duplicates(void)
+{
+    RhPlatformRules *rules = load();
+    gchar *src = g_dir_make_tmp("romham-src-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-lib-XXXXXX", NULL);
+
+    gchar *zip = g_build_filename(src, "gb", "Alpha", "Alpha.zip", NULL);
+    gchar *parent = g_path_get_dirname(zip);
+    g_mkdir_with_parents(parent, 0755);
+    g_free(parent);
+    const gchar *members[] = { "Alpha.gb", NULL };
+    build_zip(zip, members); /* 包内与裸文件均为 abc */
+    g_free(zip);
+    write_file(src, "gb/Beta/Beta.gb", "abc");
+
+    RhErr err = RH_OK;
+    RhImportPlan *plan = rh_import_plan_scan(rules, src, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(plan->entries->len, ==, 2);
+    RhStore *store = open_store_at(lib);
+    g_assert_cmpint(rh_import_plan_detect_duplicates(plan, store, lib, rules,
+                                                     &err), ==, RH_OK);
+
+    RhImportPlanEntry *alpha = find_entry(plan, "Alpha");
+    RhImportPlanEntry *beta = find_entry(plan, "Beta");
+    g_assert_nonnull(alpha);
+    g_assert_nonnull(beta);
+    g_assert_cmpuint(alpha->dups->len, ==, 0);
+    g_assert_cmpuint(beta->dups->len, ==, 1);
+    RhImportDup *dup = g_ptr_array_index(beta->dups, 0);
+    g_assert_true(dup->from_batch);
+    g_assert_cmpstr(dup->existing_filename, ==, "Alpha.zip");
+
+    rh_import_plan_free(plan);
+    store_close(store);
+    rh_platform_rules_free(rules);
+    remove_tree(src);
+    remove_tree(lib);
+    g_free(src);
+    g_free(lib);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -2361,6 +2486,10 @@ int main(int argc, char **argv)
     g_test_add_func("/import/dup-reimport-overwrite", test_dup_reimport_overwrite);
     g_test_add_func("/import/dup-reimport-coexist", test_dup_reimport_coexist);
     g_test_add_func("/import/batch-duplicates", test_batch_duplicates);
+    g_test_add_func("/import/batch-archive-raw-duplicates",
+                    test_batch_archive_raw_duplicates);
+    g_test_add_func("/import/zip-dat-reimport-keeps-whole-hash",
+                    test_zip_dat_reimport_keeps_whole_hash);
     g_test_add_func("/import/multidisc-dup-set", test_multidisc_dup_set_classification);
     g_test_add_func("/import/multidisc-partial-fill", test_multidisc_partial_fill);
     g_test_add_func("/import/multidisc-reimport-coexist", test_reimport_multidisc_coexist);

@@ -1639,11 +1639,8 @@ static gboolean batch_seen_matches(const BatchSeen *seen, const gchar *platform,
 {
     if (g_strcmp0(seen->platform, platform) != 0)
         return FALSE;
-    if (canon_sha1 != NULL && seen->canon_sha1 != NULL &&
-        g_strcmp0(canon_sha1, seen->canon_sha1) == 0)
-        return TRUE;
-    return whole_sha1 != NULL && seen->whole_sha1 != NULL &&
-        g_strcmp0(whole_sha1, seen->whole_sha1) == 0;
+    return rh_dedup_hashes_overlap(seen->whole_sha1, seen->canon_sha1,
+                                   whole_sha1, canon_sha1);
 }
 
 static gboolean dup_entry_candidate(const RhImportPlanEntry *entry)
@@ -1732,7 +1729,7 @@ RhErr rh_import_plans_detect_duplicates_full(GPtrArray *plans, RhStore *store,
                 gchar *canon_sha1 = NULL;
                 gint64 size = 0;
                 RhErr err = rh_dedup_check_file_ex(
-                    store, root, src, entry->platform, rel, &match,
+                    store, root, src, entry->platform, rel, rules, &match,
                     &whole_sha1, &canon_sha1, &size);
                 g_free(src);
                 if (err != RH_OK) {
@@ -2309,9 +2306,12 @@ static gboolean probe_dat(RhStore *store, const RhImportPlanEntry *entry,
         rom->dat_id = match->dat_id;
         if (match->entry->rom_name != NULL)
             rom->dat_name = g_strdup(match->entry->rom_name);
-        if (match->entry->sha1 != NULL)
+        /* DAT 描述的是标准 ROM（压缩包时是包内文件），不能覆盖磁盘文件的
+         * 真实整文件摘要，否则 zip 会变成「整包 CRC + 包内 SHA1」的混合行，
+         * 再次导入时按整包 SHA1 查重永远命不中。只在原值为空时补全。 */
+        if (rom->sha1 == NULL && match->entry->sha1 != NULL)
             rom->sha1 = g_strdup(match->entry->sha1);
-        if (match->entry->md5 != NULL)
+        if (rom->md5 == NULL && match->entry->md5 != NULL)
             rom->md5 = g_strdup(match->entry->md5);
         if (game->dat_source == NULL)
             game->dat_source = g_strdup(match->dat_name);

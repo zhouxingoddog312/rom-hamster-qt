@@ -23,7 +23,8 @@ SettingsDialog::SettingsDialog(const QString &dbPath, const QString &root,
     setWindowTitle(tr("Program Settings"));
     resize(680, 0);
 
-    m_rootEdit = new QLineEdit(root, this);
+    /* 展示层统一用当前系统的原生分隔符；内部路径仍保持 '/'，不写回配置。 */
+    m_rootEdit = new QLineEdit(QDir::toNativeSeparators(root), this);
     m_rootEdit->setReadOnly(true);
     auto *switchButton = new QPushButton(tr("Switch Library Directory"), this);
     auto *rootRow = new QHBoxLayout();
