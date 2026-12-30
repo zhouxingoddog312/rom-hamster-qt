@@ -146,13 +146,8 @@ QVariant GameTableModel::data(const QModelIndex &index, int role) const
         return QVariant();
 
     if (role == Qt::TextAlignmentRole) {
-        switch (index.column()) {
-        case ColYear:
-        case ColRating:
-            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
-        default:
-            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
-        }
+        /* 验收反馈（第 14 批）：主列表所有单元格统一水平+垂直居中。 */
+        return static_cast<int>(Qt::AlignCenter);
     }
 
     if (role != Qt::DisplayRole)
@@ -195,7 +190,11 @@ QVariant GameTableModel::data(const QModelIndex &index, int role) const
 QVariant GameTableModel::headerData(int section, Qt::Orientation orientation,
                                     int role) const
 {
-    if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
+    if (orientation != Qt::Horizontal)
+        return QVariant();
+    if (role == Qt::TextAlignmentRole)
+        return static_cast<int>(Qt::AlignCenter);
+    if (role != Qt::DisplayRole)
         return QVariant();
 
     switch (section) {

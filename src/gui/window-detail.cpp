@@ -501,7 +501,8 @@ void DetailWindow::buildContent()
     else if (romStatus == QLatin1String("unknown"))
         romStatus = tr("Not verified");
     addRow(tr("DAT Verification"), romStatus);
-    addRow(tr("DAT Source"), QString::fromUtf8(game->dat_source != nullptr ? game->dat_source : ""));
+    /* 第 14 批验收：元数据页不再显示「DAT 来源」行——来源平台对用户没有意义，
+     * 来源信息仍可在 DAT Sources 对话框与 CLI dat detail 中查看。 */
     addRow(tr("Patch Type"), QString::fromUtf8(game->patch_type != nullptr ? game->patch_type : ""));
     addRow(tr("Multi-disc"), game->is_multi_disc ? tr("Yes") : QString());
     addRow(tr("Arcade"), game->is_arcade ? tr("Yes") : QString());

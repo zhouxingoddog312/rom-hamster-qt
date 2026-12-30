@@ -121,7 +121,8 @@ MainWindow::MainWindow(RhStore *store, const QString &dbPath, const QString &roo
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_table->verticalHeader()->setDefaultSectionSize(24);
     m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    /* 第 14 批验收：表头与内容统一居中（model 的 TextAlignmentRole 也返回居中）。 */
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
     setCentralWidget(m_table);
 
     m_statusLabel = new QLabel(this);
