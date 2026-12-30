@@ -920,6 +920,54 @@ static void test_import_copies_into_cache(void)
     g_unsetenv("ROM_HAMSTER_DAT_DIR");
 }
 
+/* 同一个平台可以同时索引多份内容不同的 DAT：校验按并集，不会互相覆盖。 */
+static void test_two_dats_same_platform_coexist(void)
+{
+    gchar *src = g_dir_make_tmp("romham-dat-two-XXXXXX", NULL);
+    gchar *lib = g_dir_make_tmp("romham-dat-two-lib-XXXXXX", NULL);
+    RhStore *store = open_store_in(lib, NULL);
+
+    const char *dat_a =
+        "<?xml version=\"1.0\"?><datafile>"
+        "<header><name>Official</name></header>"
+        "<game name=\"A\"><rom name=\"a.nes\" size=\"3\" crc=\"352441c2\"/></game>"
+        "</datafile>";
+    const char *dat_b =
+        "<?xml version=\"1.0\"?><datafile>"
+        "<header><name>Supplement</name></header>"
+        "<game name=\"B\"><rom name=\"b.nes\" size=\"4\" crc=\"11111111\"/></game>"
+        "</datafile>";
+
+    RhDatImportOptions options = { .platform = "nes" };
+    RhDatImportStats stats;
+    gchar *path_a = write_text(src, "official.dat", dat_a);
+    gchar *path_b = write_text(src, "supplement.dat", dat_b);
+    g_assert_cmpint(rh_dat_import(store, path_a, &options, &stats), ==, RH_OK);
+    g_assert_cmpint(rh_dat_import(store, path_b, &options, &stats), ==, RH_OK);
+
+    RhErr err = RH_OK;
+    GPtrArray *rows = store_dat_list(store, &err);
+    g_assert_cmpint(err, ==, RH_OK);
+    g_assert_cmpuint(rows->len, ==, 2);
+
+    /* 两份 DAT 的条目都留在库中：total entries 相加，任一份都没被清掉。 */
+    gint64 total = 0;
+    for (guint i = 0; i < rows->len; i++) {
+        const RhDatInfo *row = g_ptr_array_index(rows, i);
+        total += row->entry_count;
+        g_assert_cmpstr(row->platform, ==, "nes");
+    }
+    g_assert_cmpint(total, ==, 2);
+    g_ptr_array_unref(rows);
+
+    store_close(store);
+    cleanup_dir(lib);
+    g_free(path_a);
+    g_free(path_b);
+    g_free(src);
+    g_free(lib);
+}
+
 int main(int argc, char **argv)
 {
     rh_test_init(&argc, &argv);
@@ -935,5 +983,7 @@ int main(int argc, char **argv)
     g_test_add_func("/dat/reimport-unchanged", test_reimport_unchanged);
     g_test_add_func("/dat/import-copies-into-cache",
                     test_import_copies_into_cache);
+    g_test_add_func("/dat/two-dats-coexist",
+                    test_two_dats_same_platform_coexist);
     return g_test_run();
 }

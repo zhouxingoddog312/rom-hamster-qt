@@ -9,6 +9,8 @@
 #ifndef RH_TEST_MAIN_H
 #define RH_TEST_MAIN_H
 
+#include <stdlib.h>
+
 #include <glib.h>
 #include <glib/gstdio.h>
 
@@ -64,7 +66,7 @@ static inline void rh_test_init(int *argc, char ***argv)
                                       "romham-dat-cache-XXXXXX", NULL);
         if (g_mkdtemp(dir) != NULL) {
             g_setenv("ROM_HAMSTER_DAT_DIR", dir, TRUE);
-            g_atexit(rh_test_dat_cache_cleanup);
+            atexit(rh_test_dat_cache_cleanup);
         }
         g_free(dir);
     }
