@@ -1964,10 +1964,15 @@ void MainWindow::startImport(const QStringList &directories)
 
             QString text = tr("Import finished: %1 succeeded, %2 skipped, %3 failed.")
                                .arg(stats.imported).arg(stats.skipped).arg(stats.failed);
-            if (stats.cancelled)
-                text = tr("Import canceled.") + text;
-            else if (failed)
+            if (stats.cancelled) {
+                /* 取消是「不再开始新的条目」，正在写入的那条会照常完成，所以汇总里
+                 * 出现「成功 N」是预期的，必须写清楚，否则看起来像取消失败。 */
+                text = tr("Import canceled — no further entries were started. "
+                          "Entries already being written were completed.\n%1")
+                           .arg(text);
+            } else if (failed) {
                 text += tr("\nError: %1").arg(error);
+            }
 
             /* 逐条结果：成功/跳过/失败及原因，避免只看到聚合数字。 */
             QString detail;

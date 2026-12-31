@@ -925,7 +925,7 @@ DAT（例如 `gb`、`gba`、`pbp`）在 GUI 里选不到平台，只能退回 CL
 > 本轮改动：删除末条游戏后的列表刷新、查重/扫描阶段取消的反馈、图标多帧 ICO
 > 与 Linux 全尺寸安装。
 > 新构建已同步：`%LOCALAPPDATA%\Programs\rom-hamster\bin` 三件套为新版
-> （GUI SHA256 前缀 `75BFC7BC`）；`build\stage-windows\bin` 里还有一个
+> （GUI SHA256 前缀 `6E2F9D13`）；`build\stage-windows\bin` 里还有一个
 > 19:15 启动的旧 GUI 进程（PID 5544）占着 exe，复制被拒绝，该目录的
 > `rom-hamster-gui.exe` 暂时仍是旧版；关掉它之后重跑一次拷贝即可
 > （`rom-hamster.exe` 与 `libromham.dll` 两处已一致）。
@@ -949,7 +949,10 @@ DAT（例如 `gb`、`gba`、`pbp`）在 GUI 里选不到平台，只能退回 CL
 - [ ] 8. **取消后可重来**：第 6 步取消后再次导入同一目录 → 正常重新走
       查重 → 确认 → 执行，不出现「已有导入任务在进行」
 - [ ] 9. **执行阶段取消回归**：确认后进入「Importing…」再点取消 → 按钮变灰、
-      显示「Canceling…」、结束弹汇总（「Import canceled. … 成功 N 条」）与第 17 批一致
+      显示「Canceling…」、结束弹汇总；汇总首行写明「Import canceled — no further
+      entries were started. Entries already being written were completed.」，
+      下面才是「成功 N / 跳过 N / 失败 N」（取消是逐条目的，已开始写入的条目会保留，
+      所以「成功 N」属正常，不是取消失败）
 - [ ] 10. **空平台不再留在下拉里**：把某平台删到 0 条后，平台下拉里不应再出现
       「该平台 (0)」；「全部平台」计数与库内总数一致
 - [ ] 11. **任务栏/资源管理器图标**：把 `rom-hamster-gui.exe` 固定到任务栏，
@@ -1027,7 +1030,12 @@ zip64/分卷/加密/7z/rar 与包内套包、失败后的已导入清单与重�
 2. **扫描阶段取消**：`rh_import_plans_detect_duplicates_full` 返回
    `RH_ERR_CANCELLED` 后原来只 `rh_import_plans_free` + `return`，什么都没说。
    现在弹「Import Canceled」并给出取消前扫描的条目数/文件数，状态栏写
-   「Import canceled.」；执行阶段取消的原有汇总不变。
+   「Import canceled.」。
+   执行阶段取消另修了文案：原来把「Import canceled.」直接拼在
+   「Import finished: …」前面（连成一个词），现在首行改成
+   「Import canceled — no further entries were started. Entries already being
+   written were completed.」，换行后再给成功/跳过/失败计数，说明「成功 N」是
+   取消生效前已经在写的条目，不是取消失败。
 3. **图标**：
    - `tools/make-ico.c` 改为多帧（用法变成 `make-ico <output.ico> <in.png>...`，
      1–16 帧，单帧限制 ≤256×256），`rom-hamster.ico` 现为 16/32/48/256 四帧；
