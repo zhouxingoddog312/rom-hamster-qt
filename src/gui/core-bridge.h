@@ -23,6 +23,7 @@ extern "C" {
 #include "query.h"
 #include "rh-ctx.h"
 #include "rh-err.h"
+#include "rh-hash.h"
 #include "rh-path.h"
 #include "rh-records.h"
 #include "rh-str.h"

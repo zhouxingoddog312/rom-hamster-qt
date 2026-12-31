@@ -20,6 +20,7 @@
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSet>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
@@ -492,6 +493,21 @@ void DatDialog::updateSelected()
 
 /* 用户自己放进 dats 目录的 DAT：补建索引。与 CLI 的 dat import 等价，
  * 只是平台从清单里推断、推断不出时让用户选。 */
+/* DAT 文件自身的 SHA1（小写）。用于「同一份内容只保留一条索引」：
+ * 目录里同内容异名的副本如果也去导入，会把当前那条索引顶掉。 */
+static bool dat_file_sha1(const QString &path, QString *out)
+{
+    RhHashOptions options = {};
+    options.flags = RH_HASH_SHA1;
+    RhHashResult hash;
+    const QByteArray utf8 = path.toUtf8();
+    if (rh_hash_file(utf8.constData(), &options, &hash) != RH_OK ||
+        !hash.has_sha1)
+        return false;
+    *out = QString::fromLatin1(hash.sha1).toLower();
+    return true;
+}
+
 void DatDialog::indexLocalDat()
 {
     QDir dir(m_dir);
@@ -546,8 +562,11 @@ void DatDialog::indexLocalDat()
         return;
     }
 
-    /* 已经索引过的路径不再重复导入。 */
+    /* 已经索引过的路径不再重复导入；同一份内容已有一条索引时也跳过。
+     * 后者是必需的：库内同一内容只留一条记录，若把目录里同内容的另一份
+     * 也导进去，当前那条会被顶掉，再点一次又反过来，来回抖动。 */
     QStringList indexed;
+    QSet<QString> indexedContent;
     GPtrArray *rows = store_dat_list(store, &err);
     if (err == RH_OK) {
         for (guint i = 0; i < rows->len; i++) {
@@ -555,6 +574,8 @@ void DatDialog::indexLocalDat()
                 g_ptr_array_index(rows, i));
             if (info->path != nullptr)
                 indexed.append(QDir::cleanPath(QString::fromUtf8(info->path)));
+            if (info->file_sha1 != nullptr && info->file_sha1[0] != '\0')
+                indexedContent.insert(QString::fromLatin1(info->file_sha1));
         }
     }
     g_ptr_array_unref(rows);
@@ -575,6 +596,15 @@ void DatDialog::indexLocalDat()
             continue;
         }
 
+        QString contentSha1;
+        const bool hashed = dat_file_sha1(abs, &contentSha1);
+        if (hashed && indexedContent.contains(contentSha1)) {
+            skipped++;
+            details << tr("%1 → skipped (same content already indexed)")
+                           .arg(file.fileName());
+            continue;
+        }
+
         /* 清单里有同名文件时用它的平台做默认值；否则默认第一项，由用户确认。 */
         QString guess;
         for (guint i = 0; m_sources != nullptr && i < m_sources->len; i++) {
@@ -590,13 +620,23 @@ void DatDialog::indexLocalDat()
         if (guess.isEmpty())
             guess = platforms.first();
 
-        bool ok = false;
-        const QString platform = QInputDialog::getItem(
-            this, tr("Specify Platform"),
-            tr("%1\n\nChoose the platform this DAT belongs to.")
-                .arg(file.fileName()),
-            platforms, platforms.indexOf(guess), false, &ok);
-        if (!ok || platform.isEmpty()) {
+        /* QInputDialog::getItem 的按钮走 Qt 自带文案（英文 OK/Cancel），
+         * 这里自己建一个，标题、标签、按钮文案都走本程序的翻译。
+         * 平台可能上百个，用列表视图比下拉框好找。 */
+        QInputDialog pick(this);
+        pick.setWindowTitle(tr("Specify Platform"));
+        pick.setLabelText(tr("%1\n\nChoose the platform this DAT belongs to.")
+                              .arg(file.fileName()));
+        pick.setComboBoxItems(platforms);
+        pick.setComboBoxEditable(false);
+        pick.setOption(QInputDialog::UseListViewForComboBoxItems);
+        pick.setTextValue(guess);
+        pick.setOkButtonText(tr("OK"));
+        pick.setCancelButtonText(tr("Cancel"));
+        const QString platform =
+            pick.exec() == QDialog::Accepted ? pick.textValue().trimmed()
+                                             : QString();
+        if (platform.isEmpty()) {
             skipped++;
             continue;
         }
@@ -613,6 +653,8 @@ void DatDialog::indexLocalDat()
         QApplication::restoreOverrideCursor();
         if (rc == RH_OK) {
             imported++;
+            if (hashed)
+                indexedContent.insert(contentSha1);
             details << tr("%1 → %2 (%3 entries)")
                            .arg(file.fileName(), platform)
                            .arg(stats.entry_count);

@@ -155,6 +155,16 @@ Choose the platform this DAT belongs to.</source>
     </message>
     <message>
         <location line="+1"/>
+        <source>%1 → skipped (same content already indexed)</source>
+        <translation>%1 → 跳过（与已索引的 DAT 内容相同）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>OK</source>
+        <translation>确定</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Indexed %1 DAT file(s); %2 already indexed, %3 skipped, %4 failed.</source>
         <translation>已索引 %1 个 DAT 文件；%2 个已索引、%3 个跳过、%4 个失败。</translation>
     </message>
