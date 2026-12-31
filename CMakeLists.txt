@@ -285,6 +285,19 @@ add_custom_command(
 )
 add_custom_target(icon ALL DEPENDS "${RH_ICO_OUT}")
 
+# Windows 的任务栏、资源管理器、固定到任务栏、任务管理器都读可执行文件的资源段；
+# 运行期的 QApplication::setWindowIcon 只影响窗口标题栏与 Alt-Tab。没编资源段时
+# 这些位置全是通用图标（GUI 的标题栏却是对的），所以把生成的 .ico 编进 exe。
+if(WIN32 AND RH_GUI AND TARGET rom-hamster-gui)
+    enable_language(RC)
+    file(TO_CMAKE_PATH "${RH_ICO_OUT}" RH_ICO_CMAKE_PATH)
+    set(RH_GUI_RC "${CMAKE_BINARY_DIR}/rom-hamster-gui.rc")
+    file(WRITE "${RH_GUI_RC}" "IDI_APPICON ICON \"${RH_ICO_CMAKE_PATH}\"\n")
+    set_source_files_properties("${RH_GUI_RC}" PROPERTIES
+        OBJECT_DEPENDS "${RH_ICO_OUT}")
+    target_sources(rom-hamster-gui PRIVATE "${RH_GUI_RC}")
+endif()
+
 # ---------------------------------------------------------------------------
 # 测试
 # ---------------------------------------------------------------------------
