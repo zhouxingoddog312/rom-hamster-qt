@@ -66,7 +66,8 @@ class DatDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit DatDialog(const QString &dbPath, QWidget *parent = nullptr);
+    explicit DatDialog(const QString &dbPath, const RhPlatformRules *rules,
+                       QWidget *parent = nullptr);
     ~DatDialog() override;
 
 signals:
@@ -100,6 +101,8 @@ private:
 
     QString m_dbPath;
     QString m_dir;
+    /* 平台规则（platforms.conf）：索引本地 DAT 时补全可选平台。 */
+    const RhPlatformRules *m_rules = nullptr;
     char *m_manifest = nullptr;
     GPtrArray *m_sources = nullptr;
     DatFetchThread *m_thread = nullptr;

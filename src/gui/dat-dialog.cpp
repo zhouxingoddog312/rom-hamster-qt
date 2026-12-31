@@ -226,8 +226,9 @@ void DatFetchThread::run()
                          cancelled, m_checkOnly);
 }
 
-DatDialog::DatDialog(const QString &dbPath, QWidget *parent)
-    : QDialog(parent), m_dbPath(dbPath)
+DatDialog::DatDialog(const QString &dbPath, const RhPlatformRules *rules,
+                     QWidget *parent)
+    : QDialog(parent), m_dbPath(dbPath), m_rules(rules)
 {
     setWindowTitle(tr("DAT Sources"));
     resize(820, 520);
@@ -511,6 +512,23 @@ void DatDialog::indexLocalDat()
             platforms.append(platform);
     }
     platforms.sort();
+    /* 源清单只覆盖「有下载地址」的平台；用户自己放进 dats 目录的 DAT 可能
+     * 属于清单里没有的平台（如 gb）。清单里的排在前面（常用、顺序熟悉），
+     * 其余按 ID 追加在后面，避免一上来就是上百项。 */
+    const GPtrArray *known =
+        m_rules != nullptr ? rh_platform_all(m_rules) : nullptr;
+    QStringList extra;
+    for (guint i = 0; known != nullptr && i < known->len; i++) {
+        const RhPlatform *platform =
+            static_cast<const RhPlatform *>(g_ptr_array_index(known, i));
+        if (platform->id == nullptr || platform->id[0] == '\0')
+            continue;
+        const QString id = QString::fromUtf8(platform->id);
+        if (!platforms.contains(id) && !extra.contains(id))
+            extra.append(id);
+    }
+    extra.sort();
+    platforms.append(extra);
     if (platforms.isEmpty()) {
         QMessageBox::information(
             this, tr("DAT Sources"),

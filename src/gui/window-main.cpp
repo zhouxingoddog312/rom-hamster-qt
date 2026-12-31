@@ -244,7 +244,7 @@ void MainWindow::buildActions()
             m_datDialog->activateWindow();
             return;
         }
-        m_datDialog = new DatDialog(m_dbPath, this);
+        m_datDialog = new DatDialog(m_dbPath, m_rules, this);
         m_datDialog->setAttribute(Qt::WA_DeleteOnClose);
         connect(m_datDialog, &QObject::destroyed, this,
                 [this]() { m_datDialog = nullptr; });

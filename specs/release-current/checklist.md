@@ -840,6 +840,27 @@ Linux 26/26 再次通过）。
 > 中文翻译已重新编译（477 条）。
 > 第 1–4 项建议用测试库做，并先备份 `%LOCALAPPDATA%\rom-hamster\dats`。
 
+**2026-12-31 修正（测试中发现的可用性缺陷，已修）**
+
+「索引本地 DAT」的平台下拉原先只取 DAT 源清单（`sources.conf`）里的平台，
+而源清单只收录「有下载地址」的平台。用户自己放进 dats 目录、平台不在清单里的
+DAT（例如 `gb`、`gba`、`pbp`）在 GUI 里选不到平台，只能退回 CLI 导入。
+现改为「源清单 ∪ `platforms.conf` 全部平台 ID」：源清单里的排前面（常用、
+顺序熟悉），其余按 ID 追加在后（本机 platforms.conf 共 101 个平台）。
+该修复单独构建过一次，Windows 24/24、Linux 26/26 均通过；
+`build\stage-windows\bin` 已同步，安装目录那份因 GUI 正在运行未能覆盖，
+关闭程序后再同步即可。
+
+据此调整复测口径：
+
+- 第 4 项「同内容异名收敛」必须复制**缓存里当前那份**（即已经改过版本号的文件）
+  另存新名再导入；复制源码树里的原始文件属于「同名不同内容 → 并存」，测的是
+  另一条规则（本轮实际就落在这条上，两条 nes 记录并存是正确结果）。
+- 第 5、7 项观察「校验状态翻转」要用**当前未校验的平台**（本库是 `gb`：
+  `热斗 侍魂斩红郎无双剑`）：先索引一份命中它的 GB DAT → 未校验变校验一致；
+  nes 的《Ninja Gaiden II》早已被两份 DAT 命中，再导入任何包含它的 DAT 都不会
+  改变显示，不适合用来判断「是否自动刷新」。
+
 - [ ] 1. 用 CLI 导入源码树里的自测 DAT：
       `rom-hamster dat import "...\specs\release-current\fixtures\NES-verify.dat" --platform nes --db "<库>"`：
       导入成功后 `%LOCALAPPDATA%\rom-hamster\dats\NES-verify.dat` 应出现，
