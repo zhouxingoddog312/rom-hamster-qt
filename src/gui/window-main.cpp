@@ -501,6 +501,12 @@ void MainWindow::refreshPlatforms()
     const int index = m_platformBox->findData(current);
     m_platformBox->setCurrentIndex(index < 0 ? 0 : index);
     m_platformBox->blockSignals(false);
+
+    /* 原来筛选的平台可能已经空了（删掉该平台最后一条游戏、或还原/导入改变了
+     * 平台清单）：下拉框回落到「全部平台」，但被屏蔽的信号不会通知 model，
+     * 列表就一直是空的，必须切到别的平台再切回来才恢复。这里显式同步一次。 */
+    if (m_model != nullptr && m_store != nullptr)
+        m_model->setPlatform(m_platformBox->currentData().toString());
 }
 
 void MainWindow::updateStatus()
@@ -1633,6 +1639,16 @@ void MainWindow::startImport(const QStringList &directories)
         if (dupCancelled) {
             rh_import_plans_free(plans);
             m_importing = false;
+            /* 查重阶段还没有任何写入，但进度框一关就没下文会让用户以为任务丢了：
+             * 明确告诉用户「已取消、什么都没导入」以及取消前扫描了多少。 */
+            statusBar()->showMessage(tr("Import canceled."), 8000);
+            QMessageBox::information(
+                this, tr("Import Canceled"),
+                tr("Import canceled during the duplicate check. "
+                   "%1 entries / %2 files were scanned before the cancel; "
+                   "nothing was imported.")
+                    .arg(entries)
+                    .arg(filesScanned));
             return;
         }
         if (duplicateCount > 0) {

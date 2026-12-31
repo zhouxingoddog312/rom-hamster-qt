@@ -272,15 +272,22 @@ if(RH_GUI)
 endif()
 
 # ---------------------------------------------------------------------------
-# 开发工具：从 256 PNG 生成 Windows ICO（纯 C，无外部依赖）
+# 开发工具：多张 PNG 合成 Windows ICO（纯 C，无外部依赖）
 # ---------------------------------------------------------------------------
 add_executable(make-ico tools/make-ico.c)
 set(RH_ICO_OUT "${CMAKE_BINARY_DIR}/rom-hamster.ico")
+# 16/32/48/256 各写一帧：单帧 256 会让任务栏（32）与资源管理器（48）去缩放，
+# 缩小后的边缘发虚。
+set(RH_ICO_FRAMES
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-16.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-32.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-48.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-256.png")
 add_custom_command(
     OUTPUT "${RH_ICO_OUT}"
-    COMMAND make-ico "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-256.png" "${RH_ICO_OUT}"
-    DEPENDS make-ico "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-256.png"
-    COMMENT "生成 rom-hamster.ico"
+    COMMAND make-ico "${RH_ICO_OUT}" ${RH_ICO_FRAMES}
+    DEPENDS make-ico ${RH_ICO_FRAMES}
+    COMMENT "生成 rom-hamster.ico（16/32/48/256 四帧）"
     VERBATIM
 )
 add_custom_target(icon ALL DEPENDS "${RH_ICO_OUT}")
@@ -419,11 +426,17 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check-no-gui-linkage.cmake"
     )
 
+    # 多帧 ICO：工具自己报写了几帧，帧数被截断（例如只写了一帧）时这条会失败。
     add_test(NAME tools/make-ico
         COMMAND make-ico
-            "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-256.png"
             "${CMAKE_BINARY_DIR}/test-rom-hamster.ico"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-16.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-32.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-48.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/rom-hamster-256.png"
     )
+    set_tests_properties(tools/make-ico PROPERTIES
+        PASS_REGULAR_EXPRESSION "wrote 4 frames")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -523,15 +536,17 @@ if(RH_GUI)
     set_target_properties(rom-hamster-gui PROPERTIES
         INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}/rom-hamster;$ORIGIN/../lib/rom-hamster/qt6")
 
-    # 素材是 Qt 工程布局；安装时映射成 FDO hicolor，保证桌面能取到图标
-    foreach(size 16 32 48 256)
+    # 素材是 Qt 工程布局；安装时映射成 FDO hicolor，保证桌面能取到图标。
+    # 8 档全装：少哪档，桌面就只能把邻近的一档放大或缩小，菜单（24）与
+    # 高分屏（128/512）会明显发虚。24/64/128/512 由 256/48 降采样得到，
+    # 512 取自 resources/icons/rom-hamster.svg 内嵌的 512 位图。
+    foreach(size 16 24 32 48 64 128 256 512)
         install(FILES "resources/icons/rom-hamster-${size}.png"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps"
             RENAME rom-hamster.png)
     endforeach()
-    install(FILES "resources/icons/rom-hamster.svg"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
-        RENAME rom-hamster.svg)
+    # scalable/apps 不装：rom-hamster.svg 只是「内嵌 512 位图的伪矢量」，
+    # 桌面按矢量渲染等于把位图放大；等有真矢量素材后再挂到 scalable。
 
     install(FILES data/io.github.goddog312.RomHamster.desktop
         DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
