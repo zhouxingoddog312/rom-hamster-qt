@@ -848,8 +848,8 @@ DAT（例如 `gb`、`gba`、`pbp`）在 GUI 里选不到平台，只能退回 CL
 现改为「源清单 ∪ `platforms.conf` 全部平台 ID」：源清单里的排前面（常用、
 顺序熟悉），其余按 ID 追加在后（本机 platforms.conf 共 101 个平台）。
 该修复单独构建过一次，Windows 24/24、Linux 26/26 均通过；
-`build\stage-windows\bin` 已同步，安装目录那份因 GUI 正在运行未能覆盖，
-关闭程序后再同步即可。
+`build\stage-windows\bin` 与 `%LOCALAPPDATA%\Programs\rom-hamster\bin`
+两处三件套均已同步（关闭 GUI 后补齐），SHA256 与构建目录一致。
 
 据此调整复测口径：
 
